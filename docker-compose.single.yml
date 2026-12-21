@@ -63,7 +63,7 @@ services:
       - "/tmp:mode=1777,size=96m"
     logging:
       driver: json-file
-      options: {max-size: "10m", max-file: "3"}
+      options: { max-size: "10m", max-file: "3" }
 
 volumes:
   fleet-mqtt-data:

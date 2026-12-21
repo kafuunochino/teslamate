@@ -136,6 +136,19 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     refute_received {:outgoing, _, _, _}
   end
 
+  test "the LiveView form sends a signed request once and replaces the form with a receipt",
+       ctx do
+    {:ok, view, _} = live(ctx.conn, "/controls?car=#{ctx.car.id}&action=door_lock")
+    refute_received {:outgoing, _, _, _}
+    view |> form("#command-door_lock", %{"verification" => @yes}) |> render_submit()
+    assert render_async(view) =~ "Tesla 已受理"
+    refute has_element?(view, "#command-door_lock")
+    assert_received {:outgoing, :get, @api <> @vin, nil}
+    assert_received {:outgoing, :post, @api <> "fleet_status", _}
+    assert_received {:outgoing, :post, @proxy <> @vin <> "/command/door_lock", "{}"}
+    refute_received {:outgoing, _, _, _}
+  end
+
   test "one explicit confirmation sends one signed command and cannot be replayed", ctx do
     intent = ticket(ctx, "door_lock")
     assert {:error, :confirmation_required} = submit(ctx, "door_lock", intent, %{}, %{})
@@ -247,6 +260,112 @@ defmodule TeslaMateWeb.FleetOperationsTest do
              Activity.timeline(car.id, DateTime.add(DateTime.utc_now(), -10)),
              & &1.kind
            )
+  end
+
+  test "disconnect during a slow status check cancels the task before it can request details",
+       ctx do
+    car = update_enabled(ctx.car)
+    owner = self()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn
+      :get, @api <> @vin, _, nil ->
+        send(owner, {:checking, self()})
+
+        receive do
+          :continue -> {:ok, %{"response" => %{"vin" => @vin, "state" => "online"}}}
+        after
+          4000 -> {:error, :timeout}
+        end
+
+      _, path, _, _ ->
+        send(owner, {:unexpected_request, path})
+        {:error, :unexpected_call}
+    end)
+
+    pid = start_supervised!({TeslaMate.Vehicles.Vehicle, car: car, name: :fleet_disconnect_test})
+    assert :ok = ingest("BMSState", "BMSStateDrive")
+    assert_receive {:checking, task}, 1500
+    ref = Process.monitor(task)
+    stamp = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+    assert :ok =
+             Activity.ingest(
+               @vin,
+               Jason.encode!(%{"Status" => "DISCONNECTED", "CreatedAt" => stamp})
+             )
+
+    assert_receive {:DOWN, ^ref, :process, ^task, _}, 1500
+    assert {:start, %{task: nil, window: %{deadline: nil}}} = :sys.get_state(pid)
+    refute_receive {:unexpected_request, _}, 50
+    events = Activity.timeline(car.id, DateTime.add(DateTime.utc_now(), -10))
+    assert Enum.any?(events, &(&1.kind == "capture_offline"))
+  end
+
+  test "a parked snapshot in an open recording window starts one tail; standby closes it", ctx do
+    car = update_enabled(ctx.car)
+    owner = self()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn
+      :get, @api <> @vin, _, nil ->
+        send(owner, :check_status)
+        {:ok, %{"response" => %{"vin" => @vin, "state" => "online"}}}
+
+      :get, @api <> @vin <> "/vehicle_data?" <> _, _, nil ->
+        send(owner, :detail)
+        ts = System.system_time(:millisecond)
+
+        {:ok,
+         %{
+           "response" => %{
+             "id" => 300,
+             "vehicle_id" => 301,
+             "vin" => @vin,
+             "state" => "online",
+             "vehicle_config" => %{"car_type" => "model3", "timestamp" => ts},
+             "vehicle_state" => %{
+               "timestamp" => ts,
+               "car_version" => "2026.32 0000",
+               "locked" => true
+             },
+             "drive_state" => %{
+               "timestamp" => ts,
+               "latitude" => 30.2,
+               "longitude" => 111.3,
+               "shift_state" => "P",
+               "speed" => 0
+             },
+             "climate_state" => %{"timestamp" => ts, "is_preconditioning" => false},
+             "charge_state" => %{
+               "timestamp" => ts,
+               "charging_state" => "Disconnected",
+               "battery_level" => 66
+             }
+           }
+         }}
+
+      _, _, _, _ ->
+        send(owner, :unexpected_request)
+        {:error, :unexpected_call}
+    end)
+
+    TeslaMate.Vehicles.Vehicle.subscribe_to_summary(car.id)
+    pid = start_supervised!({TeslaMate.Vehicles.Vehicle, car: car, name: :fleet_tail_test})
+    assert :ok = ingest("DriverSeatOccupied", true)
+    assert_receive :check_status, 1500
+    assert_receive :detail, 1500
+    assert_receive %TeslaMate.Vehicles.Vehicle.Summary{state: :online}, 2000
+    assert {:online, %{window: %{activity: :tail, deadline: deadline}}} = :sys.get_state(pid)
+    assert DateTime.diff(deadline, DateTime.utc_now()) in 58..60
+    assert :ok = ingest("BMSState", "BMSStateStandby")
+    assert {:start, %{task: nil, window: %{deadline: nil}}} = :sys.get_state(pid)
+    assert Repo.aggregate(TeslaMate.Log.Position, :count) > 0
+    refute_receive :unexpected_request, 50
+    refute_receive :detail, 50
+
+    assert Enum.count(
+             Activity.timeline(car.id, DateTime.add(DateTime.utc_now(), -10)),
+             &(&1.kind == "capture_tail")
+           ) == 1
   end
 
   defp update_enabled(car) do

@@ -23,7 +23,7 @@ TeslaMate CN 基于 [TeslaMate](https://github.com/teslamate-org/teslamate) 的�
 
 ## 特友会 5.0
 
-[单容器部署与日常更新](deployment/single/README.md) · [历史迁移步骤](UPGRADE.zh-CN.md)
+[5.0 使用指南与演示截图](docs/teyouhui/v5.md) · [单容器部署与日常更新](deployment/single/README.md) · [历史迁移步骤](UPGRADE.zh-CN.md)
 
 ![特友会 5.0 首页，使用演示数据](docs/teyouhui/v5-dashboard.png)
 
