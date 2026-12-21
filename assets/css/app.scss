@@ -1746,53 +1746,7 @@ img.leaflet-tile {
   border-start-end-radius: none;
 }
 
-/* Driving dashboard and persistent desktop sidebar controls */
-.sidebar-desktop-toggle {
-  display: none;
-}
-
-@media (min-width: 981px) {
-  .platform-sidebar {
-    transition:
-      transform 180ms ease,
-      visibility 180ms;
-  }
-  .platform-main {
-    transition: margin-left 180ms ease;
-  }
-  .sidebar-desktop-toggle {
-    position: fixed;
-    left: calc(var(--platform-sidebar-width) - 14px);
-    top: calc(50vh - 30px);
-    z-index: 720;
-    display: grid;
-    width: 32px;
-    height: 60px;
-    place-items: center;
-    border: 1px solid var(--platform-border);
-    border-radius: 12px;
-    color: var(--platform-text);
-    background: var(--platform-surface);
-    box-shadow: var(--platform-shadow);
-    cursor: pointer;
-    font-size: 1.4rem;
-    transition: left 180ms ease;
-  }
-  .sidebar-collapsed {
-    .platform-sidebar {
-      transform: translateX(-105%);
-      visibility: hidden;
-    }
-    .platform-main {
-      margin-left: 0;
-    }
-    .sidebar-desktop-toggle {
-      left: 0;
-      border-radius: 0 12px 12px 0;
-    }
-  }
-}
-
+/* Driving dashboard */
 .driving-dashboard {
   gap: 20px;
   font-variant-numeric: tabular-nums;
@@ -2188,3 +2142,5 @@ img.leaflet-tile {
 @include meta.load-css("./auth");
 @include meta.load-css("./management");
 @include meta.load-css("./operations");
+
+@include meta.load-css("./cockpit");

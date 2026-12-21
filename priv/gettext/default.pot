@@ -100,17 +100,17 @@ msgstr ""
 msgid "unavailable"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:430
+#: lib/teslamate_web/live/settings_live/index.html.heex:460
 #, elixir-autogen
 msgid "Length"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:445
+#: lib/teslamate_web/live/settings_live/index.html.heex:475
 #, elixir-autogen
 msgid "Temperature"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:427
+#: lib/teslamate_web/live/settings_live/index.html.heex:457
 #, elixir-autogen
 msgid "Units"
 msgstr ""
@@ -132,7 +132,7 @@ msgstr ""
 msgid "Geo-Fences"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:183
+#: lib/teslamate_web/live/settings_live/index.html.heex:212
 #, elixir-autogen
 msgid "Idle Time Before Trying to Sleep"
 msgstr ""
@@ -165,7 +165,7 @@ msgstr ""
 msgid "Saving..."
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:157
+#: lib/teslamate_web/live/settings_live/index.html.heex:186
 #, elixir-autogen
 msgid "Time to Try Sleeping"
 msgstr ""
@@ -227,12 +227,12 @@ msgstr ""
 msgid "for"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:206
+#: lib/teslamate_web/live/settings_live/index.html.heex:235
 #, elixir-autogen
 msgid "Requirements"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:214
+#: lib/teslamate_web/live/settings_live/index.html.heex:243
 #, elixir-autogen
 msgid "Vehicle must be locked"
 msgstr ""
@@ -247,22 +247,22 @@ msgstr ""
 msgid "Charger Power"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:331
+#: lib/teslamate_web/live/settings_live/index.html.heex:361
 #, elixir-autogen
 msgid "Preferred Range"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:327
+#: lib/teslamate_web/live/settings_live/index.html.heex:357
 #, elixir-autogen
 msgid "Range"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:339
+#: lib/teslamate_web/live/settings_live/index.html.heex:369
 #, elixir-autogen
 msgid "ideal"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:340
+#: lib/teslamate_web/live/settings_live/index.html.heex:370
 #, elixir-autogen
 msgid "rated"
 msgstr ""
@@ -272,7 +272,7 @@ msgstr ""
 msgid "Range (ideal)"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:330
+#: lib/teslamate_web/live/settings_live/index.html.heex:360
 #, elixir-autogen
 msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
 msgstr ""
@@ -303,7 +303,7 @@ msgid "Outside Temperature"
 msgstr ""
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:474
-#: lib/teslamate_web/live/settings_live/index.html.heex:796
+#: lib/teslamate_web/live/settings_live/index.html.heex:826
 #, elixir-autogen
 msgid "Version"
 msgstr ""
@@ -323,29 +323,28 @@ msgstr ""
 msgid "Remaining Time"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:500
+#: lib/teslamate_web/live/settings_live/index.html.heex:530
 #, elixir-autogen
 msgid "Dashboards"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:478
+#: lib/teslamate_web/live/settings_live/index.html.heex:508
 #, elixir-autogen
 msgid "URLs"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:357
-#: lib/teslamate_web/live/settings_live/index.html.heex:481
+#: lib/teslamate_web/live/settings_live/index.html.heex:387
+#: lib/teslamate_web/live/settings_live/index.html.heex:511
 #, elixir-autogen
 msgid "Web App"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:70
-#: lib/teslamate_web/live/settings_live/index.html.heex:255
+#: lib/teslamate_web/live/settings_live/index.html.heex:285
 #, elixir-autogen
 msgid "Enabled"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:114
+#: lib/teslamate_web/live/settings_live/index.html.heex:129
 #, elixir-autogen
 msgid "Sleep Mode"
 msgstr ""
@@ -396,12 +395,12 @@ msgstr ""
 msgid "Fetching vehicle data ..."
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:372
+#: lib/teslamate_web/live/settings_live/index.html.heex:402
 #, elixir-autogen
 msgid "Addresses"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:353
+#: lib/teslamate_web/live/settings_live/index.html.heex:383
 #, elixir-autogen
 msgid "Language"
 msgstr ""
@@ -433,17 +432,17 @@ msgstr ""
 msgid "Time zone"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:230
+#: lib/teslamate_web/live/settings_live/index.html.heex:260
 #, elixir-autogen
 msgid "Charge cost"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:234
+#: lib/teslamate_web/live/settings_live/index.html.heex:264
 #, elixir-autogen
 msgid "Free Supercharging"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:302
+#: lib/teslamate_web/live/settings_live/index.html.heex:332
 #, elixir-autogen
 msgid "General Settings"
 msgstr ""
@@ -496,23 +495,23 @@ msgstr ""
 msgid "Mileage"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:251
+#: lib/teslamate_web/live/settings_live/index.html.heex:281
 #, elixir-autogen
 msgid "Streaming API"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:895
+#: lib/teslamate_web/live/settings_live/index.html.heex:925
 #, elixir-autogen
 msgid "Documentation"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:811
+#: lib/teslamate_web/live/settings_live/index.html.heex:841
 #, elixir-autogen
 msgid "GitHub"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:806
-#: lib/teslamate_web/templates/layout/root.html.heex:262
+#: lib/teslamate_web/live/settings_live/index.html.heex:836
+#: lib/teslamate_web/templates/layout/root.html.heex:221
 #, elixir-autogen
 msgid "Update available"
 msgstr ""
@@ -538,8 +537,8 @@ msgstr ""
 msgid "Software Update available (%{version})"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:913
-#: lib/teslamate_web/live/settings_live/index.html.heex:917
+#: lib/teslamate_web/live/settings_live/index.html.heex:943
+#: lib/teslamate_web/live/settings_live/index.html.heex:947
 #, elixir-autogen
 msgid "Sign out"
 msgstr ""
@@ -569,7 +568,7 @@ msgstr ""
 msgid "Downloading update"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:460
+#: lib/teslamate_web/live/settings_live/index.html.heex:490
 #, elixir-autogen
 msgid "Tire Pressure"
 msgstr ""
@@ -589,17 +588,17 @@ msgstr ""
 msgid "Expected Finish Time"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:66
+#: lib/teslamate_web/live/settings_live/index.html.heex:70
 #, elixir-autogen
 msgid "Data Collection"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:278
+#: lib/teslamate_web/live/settings_live/index.html.heex:308
 #, elixir-autogen
 msgid "Battery"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:282
+#: lib/teslamate_web/live/settings_live/index.html.heex:312
 #, elixir-autogen
 msgid "LFP Battery"
 msgstr ""
@@ -614,27 +613,27 @@ msgstr ""
 msgid "View car location on Google Maps"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:400
+#: lib/teslamate_web/live/settings_live/index.html.heex:430
 #, elixir-autogen
 msgid "Appearance"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:414
+#: lib/teslamate_web/live/settings_live/index.html.heex:444
 #, elixir-autogen
 msgid "Dark"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:412
+#: lib/teslamate_web/live/settings_live/index.html.heex:442
 #, elixir-autogen
 msgid "Follow System"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:413
+#: lib/teslamate_web/live/settings_live/index.html.heex:443
 #, elixir-autogen
 msgid "Light"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:397
+#: lib/teslamate_web/live/settings_live/index.html.heex:427
 #, elixir-autogen
 msgid "Theme"
 msgstr ""
@@ -654,43 +653,43 @@ msgstr ""
 msgid "Drive not found"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:821
+#: lib/teslamate_web/live/settings_live/index.html.heex:851
 #, elixir-autogen
 msgid "Project updates"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:834
+#: lib/teslamate_web/live/settings_live/index.html.heex:864
 #, elixir-autogen
 msgid "Check for updates"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:842
+#: lib/teslamate_web/live/settings_live/index.html.heex:872
 #, elixir-autogen
 msgid "Checking for updates…"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:849
+#: lib/teslamate_web/live/settings_live/index.html.heex:879
 #, elixir-autogen
 msgid "Already up to date (%{revision})"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:860
+#: lib/teslamate_web/live/settings_live/index.html.heex:890
 #, elixir-autogen
 msgid "Project differences found (%{revision})"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:863
-#: lib/teslamate_web/live/settings_live/index.html.heex:877
+#: lib/teslamate_web/live/settings_live/index.html.heex:893
+#: lib/teslamate_web/live/settings_live/index.html.heex:907
 #, elixir-autogen
 msgid "View changes"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:885
+#: lib/teslamate_web/live/settings_live/index.html.heex:915
 #, elixir-autogen
 msgid "Current source revision is unknown; rebuild from a Git checkout"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:889
+#: lib/teslamate_web/live/settings_live/index.html.heex:919
 #, elixir-autogen
 msgid "Update check failed; please try again later"
 msgstr ""

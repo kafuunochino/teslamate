@@ -14,65 +14,22 @@ const sidebarBackdrop = document.getElementById("sidebar-backdrop");
 const sidebarOpen = document.getElementById("sidebar-open");
 const sidebarClose = document.getElementById("sidebar-close");
 
-const sidebarToggle = document.getElementById("sidebar-desktop-toggle");
 const platformMain = document.querySelector(".platform-main");
-const desktopSidebar = window.matchMedia("(min-width: 981px)");
-let sidebarCollapsed = false;
-try {
-  sidebarCollapsed =
-    localStorage.getItem("teslamate:sidebar-collapsed") === "true";
-} catch (_error) {
-  // Browsers may disable storage; the toggle still works for this page.
-}
 
 function syncSidebarVisibility() {
   if (!sidebar) return;
-  const hidden = desktopSidebar.matches
-    ? sidebarCollapsed
-    : !sidebar.classList.contains("is-open");
+  const hidden = !sidebar.classList.contains("is-open");
   if (hidden && sidebar.contains(document.activeElement)) {
     if (platformMain) platformMain.inert = false;
-    (desktopSidebar.matches ? sidebarToggle : sidebarOpen)?.focus({
-      preventScroll: true,
-    });
+    sidebarOpen?.focus({ preventScroll: true });
   }
   sidebar.inert = hidden;
   sidebar.setAttribute("aria-hidden", String(hidden));
-  sidebarOpen?.setAttribute(
-    "aria-expanded",
-    String(!hidden && !desktopSidebar.matches),
-  );
-  if (platformMain) platformMain.inert = !desktopSidebar.matches && !hidden;
+  sidebarOpen?.setAttribute("aria-expanded", String(!hidden));
+  if (platformMain) platformMain.inert = !hidden;
 }
 
-function setSidebarCollapsed(collapsed) {
-  sidebarCollapsed = collapsed;
-  document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
-  if (sidebarToggle) {
-    const label = collapsed ? "展开侧栏" : "折叠侧栏";
-    sidebarToggle.setAttribute("aria-label", label);
-    sidebarToggle.setAttribute("title", label);
-    sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-    const icon = sidebarToggle.querySelector("i");
-    icon.classList.toggle("mdi-chevron-left", !collapsed);
-    icon.classList.toggle("mdi-chevron-right", collapsed);
-  }
-  syncSidebarVisibility();
-}
-
-setSidebarCollapsed(sidebarCollapsed);
-if (sidebarToggle) {
-  sidebarToggle.addEventListener("click", () => {
-    setSidebarCollapsed(!sidebarCollapsed);
-    try {
-      localStorage.setItem(
-        "teslamate:sidebar-collapsed",
-        String(sidebarCollapsed),
-      );
-    } catch (_error) {}
-  });
-}
-desktopSidebar.addEventListener("change", () => setSidebar(false));
+syncSidebarVisibility();
 
 function setSidebar(open) {
   if (!sidebar || !sidebarBackdrop) return;
@@ -80,7 +37,7 @@ function setSidebar(open) {
   sidebarBackdrop.classList.toggle("is-open", open);
   document.documentElement.classList.toggle("is-clipped", open);
   syncSidebarVisibility();
-  if (open && !desktopSidebar.matches) {
+  if (open) {
     sidebarClose?.focus({ preventScroll: true });
     const current = sidebar.querySelector(".is-active");
     if (current) current.parentElement.scrollTop = current.offsetTop - 186;
@@ -88,11 +45,7 @@ function setSidebar(open) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (
-    event.key === "Escape" &&
-    !desktopSidebar.matches &&
-    sidebar?.classList.contains("is-open")
-  ) {
+  if (event.key === "Escape" && sidebar?.classList.contains("is-open")) {
     event.preventDefault();
     setSidebar(false);
   }
@@ -113,10 +66,10 @@ function syncSidebarNavigation() {
   const selection =
     document.querySelector("[data-current-car]")?.dataset.currentCar;
   const dashboard =
-    /^\/(dashboard|driving|trips|battery|charging|analysis|calendar|sleep)$/;
+    /^\/(dashboard|driving|trips|battery|charging|analysis|calendar|sleep|controls|signals|journey|garage)$/;
   document
     .querySelectorAll(
-      ".sidebar-nav a[href], .mobile-tabs a[href], .sidebar-brand a[href]",
+      ".sidebar-nav a[href], [data-category], .section-switch a[href], .app-wordmark, .sidebar-brand a[href]",
     )
     .forEach((link) => {
       const target = new URL(link.href, window.location.href);
@@ -127,19 +80,39 @@ function syncSidebarNavigation() {
         else target.searchParams.delete("car");
         link.href = target.pathname + target.search + target.hash;
       }
-      if (link.closest(".sidebar-brand")) return;
+      if (
+        link.matches(".app-wordmark, [data-category]") ||
+        link.closest(".sidebar-brand")
+      )
+        return;
       const active =
         target.origin === window.location.origin &&
         (path === route || (route !== "/" && path.startsWith(route + "/")));
 
-      if (active && link.closest(".sidebar-nav")) {
-        const current = document.getElementById("current-section");
-        if (current) current.textContent = link.textContent.trim();
-      }
       link.classList.toggle("is-active", active);
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
+  let category = null;
+  for (const nav of document.querySelectorAll("[data-subnav]")) {
+    const here = nav.querySelector(".is-active");
+    nav.hidden = !here;
+    if (here) {
+      category = nav.dataset.subnav;
+      // Horizontal only. A vertical scroll here would reset the page on refresh.
+      if (
+        here.offsetLeft < nav.scrollLeft ||
+        here.offsetLeft + here.offsetWidth > nav.scrollLeft + nav.clientWidth
+      )
+        nav.scrollLeft = Math.max(0, here.offsetLeft - 16);
+    }
+  }
+  for (const link of document.querySelectorAll("[data-category]")) {
+    const current = link.dataset.category === category;
+    link.classList.toggle("is-active", current);
+    if (current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
 }
 
 syncSidebarNavigation();
@@ -195,9 +168,7 @@ if (quickNav?.showModal) {
 
   function filterPages() {
     const keyword = input.value.trim().toLowerCase();
-    const links = [
-      ...document.querySelectorAll(".sidebar-nav a, .topbar-account"),
-    ];
+    const links = [...document.querySelectorAll(".sidebar-nav a")];
     const matches = links.filter((link) =>
       [link.textContent.trim(), link.getAttribute("aria-label"), link.pathname]
         .join(" ")
@@ -220,7 +191,7 @@ if (quickNav?.showModal) {
   function showPages() {
     if (
       quickNav.open ||
-      document.querySelector("dialog[open], .modal.is-active")
+      document.querySelector("dialog[open], .modal.is-active, #command-overlay")
     )
       return;
     setSidebar(false);

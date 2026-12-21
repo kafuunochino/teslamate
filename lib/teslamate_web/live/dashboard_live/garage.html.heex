@@ -1,0 +1,152 @@
+<div id="vehicle-archive" class="platform-page" phx-hook="DrivingDashboard" data-keep-scroll>
+  <header class="page-heading">
+    <div>
+      <h1>车辆档案</h1>
+      <p>累计统计只包含已结束的记录。点击单次纪录可回看详情。</p>
+    </div>
+    <.vehicle_picker :if={@report.car} cars={@report.cars} current_car={@report.car} />
+  </header>
+  <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <%= if @report.car do %>
+    <% car = @report.car %>
+    <div class="archive-overview">
+      <section class="vehicle-file">
+        <small>VIN · <%= Fleet.vin_suffix(car) %></small>
+        <h2><%= Fleet.vehicle_label(car) %></h2>
+        <span><%= if @report.first, do: "首条用车记录 · " <> date_time(@report.first), else: "等待录入首条记录" %></span>
+        <div class="file-car" aria-hidden="true"></div>
+        <div class="car-equipment">
+          <span
+            :for={
+              value <- [car.marketing_name, car.trim_badging, car.exterior_color, car.wheel_type]
+            }
+            :if={value not in [nil, ""]}
+          ><%= value %></span>
+        </div>
+      </section>
+      <section class="metrics-grid archive-metrics" aria-label="累计用车数据">
+        <.metric_card
+          title="累计行驶"
+          value={distance(@report.trips.distance)}
+          hint={"共 #{@report.trips.count} 次行程"}
+          icon="road-variant"
+          tone="blue"
+        />
+        <.metric_card
+          title="驾驶时长"
+          value={duration(@report.trips.minutes)}
+          hint={"平均每程 #{distance(divide(@report.trips.distance,@report.trips.count))}"}
+          icon="clock-outline"
+          tone="violet"
+        />
+        <.metric_card
+          title="累计充入"
+          value={energy(@report.charges.energy)}
+          hint={"共 #{@report.charges.count} 次充电"}
+          icon="lightning-bolt-outline"
+          tone="green"
+        />
+        <.metric_card
+          title="已记充电费"
+          value={money(@report.charges.cost)}
+          hint={"有费用 #{@report.charges.priced} / #{@report.charges.count} 笔"}
+          icon="wallet-outline"
+          tone="amber"
+        />
+      </section>
+    </div>
+    <nav class="service-shortcuts" aria-label="车务服务">
+      <.link navigate={~p"/controls?car=#{car.id}&action=warranty_details"}><i class="mdi mdi-shield-check-outline"></i>保修详情</.link>
+      <.link navigate={~p"/controls?car=#{car.id}&action=service_history"}><i class="mdi mdi-car-wrench"></i>维保记录</.link>
+      <.link navigate={~p"/controls?car=#{car.id}&action=recent_alerts"}><i class="mdi mdi-alert-circle-outline"></i>近期警报</.link>
+      <.link navigate={~p"/controls?car=#{car.id}&group=access"}><i class="mdi mdi-key-variant"></i>钥匙与共享</.link>
+      <.link navigate={~p"/controls?car=#{car.id}&group=software"}><i class="mdi mdi-update"></i>软件与升级</.link>
+    </nav>
+    <div class="archive-columns">
+      <section class="data-card archive-months">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">按开始时间 · 北京时间</p><h2>月度里程与补能</h2>
+          </div>
+          <form
+            :if={@report.years != []}
+            phx-change="year"
+            id="archive-year"
+            phx-auto-recover="ignore"
+          >
+            <div class="select">
+              <select name="year" aria-label="选择年份">
+                <option :for={year <- @report.years} value={year} selected={year == @year}>
+                  <%= year %> 年
+                </option>
+              </select>
+            </div>
+          </form>
+        </div>
+        <div :if={@report.months == []} class="empty-inline">还没有完整的行程或充电记录</div>
+        <article :for={m <- @report.months} id={"usage-#{@year}-#{m.month}"}>
+          <strong><%= m.month %> 月</strong>
+          <div>
+            <b><%= distance(m.km) %></b>
+            <span class="km-track"><i style={"width: #{m.width}%"}></i></span>
+            <small><%= m.trips || 0 %> 次行程</small>
+          </div>
+          <div><b><%= energy(m.energy) %></b><small><%= m.sessions || 0 %> 次充电</small></div>
+          <div><b><%= money(m.cost) %></b><small><%= m.priced || 0 %> 笔已记账</small></div>
+        </article>
+      </section>
+      <div class="archive-insights">
+        <section class="data-card">
+          <div class="data-card__header">
+            <h2>单次纪录</h2><.link navigate={~p"/journey?car=#{car.id}"}>用车动态 →</.link>
+          </div>
+          <.link
+            :for={
+              {key, label} <- [
+                distance: "最远行程",
+                duration_min: "最长驾驶",
+                ascent: "最高累计爬升",
+                energy: "最多充入"
+              ]
+            }
+            :if={@report.records[key]}
+            class="record-row"
+            navigate={link_to(key, @report.records[key].id)}
+          >
+            <div>
+              <b><%= label %></b><small><%= date_time(@report.records[key].date) %></small>
+            </div>
+            <strong><%= number(key, @report.records[key].value) %>
+            <i class="mdi mdi-chevron-right"></i></strong>
+          </.link>
+          <div :if={!Enum.any?(@report.records, fn {_, v} -> v end)} class="empty-inline">
+            等待更多用车数据
+          </div>
+        </section>
+        <section class="data-card">
+          <div class="data-card__header">
+            <h2>软件与数据</h2><.link navigate={~p"/signals?car=#{car.id}"}>车辆信号 →</.link>
+          </div>
+          <div class="record-row">
+            <div><b>最近版本</b><small><%= version(@report) %></small></div>
+            <.link navigate={~p"/journey?car=#{car.id}&type=update"}>更新记录</.link>
+          </div>
+          <div class="record-row">
+            <div>
+              <b>遥测信号</b><small><%= if @report.reception,
+                do: "最后接收 " <> date_time(@report.reception.received_at),
+                else: "等待车辆上报" %></small>
+            </div>
+            <strong><%= if @report.reception, do: @report.reception.fields, else: 0 %> 项</strong>
+          </div>
+          <div class="record-row">
+            <div>
+              <b>采集模式</b><small><%= if car.settings.enabled, do: "已开启主动采集", else: "仅接收车辆上报" %></small>
+            </div>
+            <.link navigate={~p"/sleep?car=#{car.id}"}>唤醒线索</.link>
+          </div>
+        </section>
+      </div>
+    </div>
+  <% end %>
+</div>

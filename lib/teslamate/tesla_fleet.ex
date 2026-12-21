@@ -4,7 +4,7 @@ defmodule TeslaMate.TeslaFleet do
   alias TeslaMate.{Accounts, Repo}
   alias TeslaMate.Accounts.{User, UserCar}
   alias TeslaMate.Log.Car
-  alias TeslaMate.TeslaFleet.{Client, Config, Connection, Readings}
+  alias TeslaMate.TeslaFleet.{Client, Config, Connection, Readings, Scopes}
 
   # Compatibility for trusted maintenance callers; request handlers must pass a user.
   def connection, do: Repo.one(from c in Connection, order_by: c.id, limit: 1)
@@ -38,8 +38,12 @@ defmodule TeslaMate.TeslaFleet do
     end
   end
 
-  def start_authorization(session_token) when is_binary(session_token) do
-    with user when not is_nil(user) <- Accounts.get_user_by_session_token(session_token),
+  def start_authorization(session_token),
+    do: start_authorization(session_token, ["vehicle_location"])
+
+  def start_authorization(session_token, options) when is_binary(session_token) do
+    with {:ok, scopes} <- Scopes.requested(options),
+         user when not is_nil(user) <- Accounts.get_user_by_session_token(session_token),
          true <- Accounts.active?(user),
          {:ok, c} <- Config.get() do
       state = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
@@ -62,13 +66,13 @@ defmodule TeslaMate.TeslaFleet do
       )
 
       url =
-        c["auth"] <>
+        c["login"] <>
           "/oauth2/v3/authorize?" <>
           URI.encode_query(%{
             "client_id" => c["client_id"],
             "redirect_uri" => c["redirect_uri"],
             "response_type" => "code",
-            "scope" => Enum.join(Config.scopes(), " "),
+            "scope" => Enum.join(scopes, " "),
             "state" => state,
             "locale" => "zh-CN",
             "prompt_missing_scopes" => "true",
@@ -77,6 +81,7 @@ defmodule TeslaMate.TeslaFleet do
 
       {:ok, url, state}
     else
+      {:error, :invalid_scope} -> {:error, :invalid_scope}
       _ -> {:error, :not_configured}
     end
   end
@@ -111,8 +116,7 @@ defmodule TeslaMate.TeslaFleet do
     with true <- Accounts.active?(user),
          {:ok, tokens} <- Client.exchange(code),
          {:ok, attrs} <- token_attributes(tokens),
-         {:ok, %{"response" => vehicles}} when is_list(vehicles) <-
-           Client.request(:get, "/api/1/vehicles", attrs.access) do
+         {:ok, vehicles} <- list_vehicles(attrs.access, 1, []) do
       result =
         Repo.transaction(fn ->
           current = Repo.one(from u in User, where: u.id == ^user.id, lock: "FOR UPDATE")
@@ -129,7 +133,11 @@ defmodule TeslaMate.TeslaFleet do
 
           vehicles =
             Map.new(Enum.filter(vehicles, &valid_vehicle?/1), fn v ->
-              {v["vin"], Map.take(v, ~w(id vehicle_id display_name vin state))}
+              {v["vin"],
+               Map.take(
+                 v,
+                 ~w(id vehicle_id display_name vin state access_type granular_access in_service option_codes color)
+               )}
             end)
 
           Enum.each(vehicles, fn {vin, vehicle} ->
@@ -186,11 +194,50 @@ defmodule TeslaMate.TeslaFleet do
 
   def connect(_, _, _), do: {:error, :invalid_response}
 
+  # Follow only page numbers on the configured regional Fleet API. A failed
+  # or partial listing must never detach vehicles from the previous grant.
+  defp list_vehicles(access, page, acc) when page <= 100 do
+    path = if page == 1, do: "/api/1/vehicles", else: "/api/1/vehicles?page=#{page}"
+
+    with {:ok, %{"response" => vehicles} = response} when is_list(vehicles) <-
+           Client.request(:get, path, access),
+         true <- Enum.all?(vehicles, &valid_vehicle?/1) do
+      pagination = response["pagination"] || %{}
+      next = pagination["next"]
+      pages = pagination["pages"]
+      acc = [vehicles | acc]
+
+      cond do
+        (next == nil and pages == nil) or (pages == page and next == nil) ->
+          {:ok, Enum.concat(Enum.reverse(acc))}
+
+        (pages == nil or (is_integer(pages) and pages > page)) and
+          next in [page + 1, Integer.to_string(page + 1)] and vehicles != [] ->
+          list_vehicles(access, page + 1, acc)
+
+        page == 1 and pages == 0 and vehicles == [] ->
+          {:ok, []}
+
+        true ->
+          {:error, :invalid_response}
+      end
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp list_vehicles(_, _, _), do: {:error, :invalid_response}
+
   defp insert_vehicle!(%{"id" => eid, "vehicle_id" => vid, "vin" => vin} = vehicle)
        when is_integer(eid) and is_integer(vid) and eid > 0 and vid > 0 do
     %Car{
       fleet_api: true,
-      settings: %TeslaMate.Settings.CarSettings{use_streaming_api: false, polling_interval: 30}
+      settings: %{
+        TeslaMate.Settings.CarSettings.defaults()
+        | use_streaming_api: false,
+          polling_interval: 30
+      }
     }
     |> Car.changeset(%{eid: eid, vid: vid, vin: vin, name: vehicle["display_name"]})
     |> Repo.insert()
@@ -227,7 +274,12 @@ defmodule TeslaMate.TeslaFleet do
     end
   end
 
-  def with_token(%User{} = user, fun) when is_function(fun, 1) do
+  def with_token(%User{} = user, fun) when is_function(fun, 1),
+    do: with_grant(user, fn grant -> fun.(grant.access) end)
+
+  def with_token(_, _), do: {:error, :permission_denied}
+
+  def with_grant(%User{} = user, fun) when is_function(fun, 1) do
     result =
       Repo.transaction(fn ->
         # Always lock users before connections, matching OAuth and session changes.
@@ -236,7 +288,8 @@ defmodule TeslaMate.TeslaFleet do
             from u in User, where: u.id == ^user.id and u.status == :active, lock: "FOR SHARE"
           )
 
-        if is_nil(current), do: Repo.rollback(:permission_denied)
+        if is_nil(current) or current.auth_version != user.auth_version,
+          do: Repo.rollback(:permission_denied)
 
         case Repo.one(
                from c in Connection, where: c.authorized_by_id == ^current.id, lock: "FOR UPDATE"
@@ -246,12 +299,12 @@ defmodule TeslaMate.TeslaFleet do
 
           c ->
             if DateTime.diff(c.expires_at, DateTime.utc_now()) > 300 do
-              c.access
+              c
             else
               with {:ok, tokens} <- Client.refresh(c.refresh),
                    {:ok, attrs} <- token_attributes(tokens, c.scopes),
                    {:ok, c} <- Repo.update(Ecto.Changeset.change(c, attrs)) do
-                c.access
+                c
               else
                 {:error, reason} -> Repo.rollback(reason)
               end
@@ -260,13 +313,13 @@ defmodule TeslaMate.TeslaFleet do
       end)
 
     case result do
-      {:ok, token} when is_binary(token) -> fun.(token)
+      {:ok, %Connection{} = grant} -> fun.(grant)
       {:error, _} = error -> error
       _ -> {:error, :authorization_expired}
     end
   end
 
-  def with_token(_, _), do: {:error, :permission_denied}
+  def with_grant(_, _), do: {:error, :permission_denied}
 
   def refresh_if_needed do
     users =
@@ -307,8 +360,14 @@ defmodule TeslaMate.TeslaFleet do
     end
   end
 
-  def configure_vehicle(user, vin, interval) when interval in [5, 10, 30, 60, 300] do
+  def configure_vehicle(user, vin, interval), do: configure_vehicle(user, vin, interval, [])
+
+  def configure_vehicle(user, vin, interval, groups) when interval in [5, 10, 30, 60, 300] do
+    alias TeslaMate.TeslaFleet.Signals
+
     with :ok <- known_vehicle(user, vin),
+         true <- Signals.options_valid?(groups),
+         true <- "location" not in groups or Signals.location_authorized?(vin),
          {:ok, c} <- Config.get(),
          host when is_binary(host) and byte_size(host) > 0 <- c["telemetry_host"],
          port when is_integer(port) and port in 1..65535 <- c["telemetry_port"],
@@ -323,7 +382,12 @@ defmodule TeslaMate.TeslaFleet do
             "hostname" => host,
             "port" => port,
             "ca" => ca,
-            "fields" => Readings.field_config_for_vehicle(interval, info)
+            "fields" =>
+              Signals.configure(
+                Readings.field_config_for_vehicle(interval, info),
+                groups,
+                interval
+              )
           })
         end
       end)
@@ -380,6 +444,63 @@ defmodule TeslaMate.TeslaFleet do
   def fleet_collector?(id),
     do: Repo.exists?(from car in Car, where: car.eid == ^id and car.fleet_api)
 
+  # Event-driven installations use the owner's official grant even when
+  # historical TeslaMate rows still contain legacy API identifiers.
+  def active_snapshot(%Car{id: id, vin: vin}, deadline) do
+    owner =
+      Repo.one(
+        from car in Car,
+          join: settings in assoc(car, :settings),
+          join: b in UserCar,
+          on: b.car_id == car.id,
+          join: u in User,
+          on: u.id == b.user_id,
+          where:
+            car.id == ^id and car.vin == ^vin and is_nil(car.account_archived_at) and
+              settings.enabled and u.status == :active,
+          select: u
+      )
+
+    with %User{} = user <- owner,
+         :ok <- known_vehicle(user, vin) do
+      with_grant(user, fn grant ->
+        path = "/api/1/vehicles/" <> vin
+
+        scopes = Scopes.effective(grant)
+
+        with true <-
+               "vehicle_device_data" in scopes and Scopes.location?(scopes, grant.vehicles[vin]),
+             true <- DateTime.before?(DateTime.utc_now(), deadline),
+             {:ok, %{"response" => %{"vin" => ^vin, "state" => "online"} = status}} <-
+               Client.request(:get, path, grant.access),
+             true <-
+               status["in_service"] != true and Scopes.location?(scopes, status),
+             :ok <- known_vehicle(user, vin),
+             true <- DateTime.before?(DateTime.utc_now(), deadline),
+             {:ok, %{"response" => %{"vin" => ^vin} = body}} <-
+               Client.request(
+                 :get,
+                 path <>
+                   "/vehicle_data?endpoints=charge_state%3Bclimate_state%3Bdrive_state%3Bvehicle_config%3Bvehicle_state%3Blocation_data",
+                 grant.access
+               ) do
+          TeslaMate.Api.validate_snapshot({:ok, TeslaApi.Vehicle.result(body)})
+        else
+          {:error, _} = error ->
+            error
+
+          {:ok, %{"response" => %{"state" => state}}} when state in ["offline", "asleep"] ->
+            {:error, :resting}
+
+          _ ->
+            {:error, :permission_denied}
+        end
+      end)
+    else
+      _ -> {:error, :permission_denied}
+    end
+  end
+
   def collector_vehicle(id, with_state?) do
     owner =
       Repo.one(
@@ -394,16 +515,21 @@ defmodule TeslaMate.TeslaFleet do
 
     with {%User{} = user, vin} <- owner,
          :ok <- known_vehicle(user, vin) do
-      path =
-        "/api/1/vehicles/" <>
-          vin <>
-          if(with_state?,
-            do:
-              "/vehicle_data?endpoints=charge_state%3Bclimate_state%3Bdrive_state%3Bvehicle_config%3Bvehicle_state%3Blocation_data",
-            else: ""
-          )
+      with_grant(user, fn grant ->
+        access = grant.access
+        location = Scopes.location?(Scopes.effective(grant), grant.vehicles[vin])
+        sections = ~w(charge_state climate_state drive_state vehicle_config vehicle_state)
+        sections = if location, do: sections ++ ["location_data"], else: sections
 
-      with_token(user, fn access ->
+        path =
+          "/api/1/vehicles/" <>
+            vin <>
+            if(with_state?,
+              do:
+                "/vehicle_data?" <> URI.encode_query(%{"endpoints" => Enum.join(sections, ";")}),
+              else: ""
+            )
+
         case Client.request(:get, path, access) do
           {:ok, %{"response" => %{"vin" => ^vin} = vehicle}} ->
             {:ok, TeslaApi.Vehicle.result(vehicle)}
@@ -432,6 +558,7 @@ defmodule TeslaMate.TeslaFleet do
     end
   end
 
+  def error_message(:invalid_scope), do: "所选权限无效，请重新选择"
   def error_message(:not_configured), do: "尚未配置 Tesla 开发者应用"
   def error_message(:not_connected), do: "请先通过 Tesla 官网授权"
   def error_message(:archived_vehicle), do: "该车辆历史已归档，仅管理员可见。如需重新授权，请联系管理员"
@@ -452,8 +579,7 @@ defmodule TeslaMate.TeslaFleet do
          refresh when is_binary(refresh) and byte_size(refresh) > 0 <- tokens["refresh_token"],
          expires when is_integer(expires) and expires > 0 and expires <= 31_536_000 <-
            tokens["expires_in"] do
-      scopes =
-        if is_binary(tokens["scope"]), do: String.split(tokens["scope"]), else: previous_scopes
+      scopes = Scopes.granted(tokens, previous_scopes)
 
       {:ok,
        %{

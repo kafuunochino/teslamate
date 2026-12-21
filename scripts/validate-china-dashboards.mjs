@@ -513,17 +513,33 @@ const rootLayout = fs.readFileSync(
   ),
   "utf8",
 );
+const navigation = fs.readFileSync(
+  path.join(projectRoot, "lib", "teslamate_web", "views", "layout_view.ex"),
+  "utf8",
+);
+if (
+  !rootLayout.includes("sections(current_user)") ||
+  !rootLayout.includes("<.navigation_item") ||
+  !rootLayout.includes("data-subnav=")
+) {
+  errors.push("root.html.heex: shared navigation is not connected");
+}
 for (const [route, label] of [
-  [":home", "首页"],
-  [":trips", "行程轨迹"],
-  [":battery", "电池"],
-  [":charging", "充电"],
-  [":analysis", "分析"],
-  ['~p"/vehicles"', "车辆中心"],
-  ['~p"/admin/users"', "用户与权限"],
+  ["/dashboard", "首页"],
+  ["/journey", "用车动态"],
+  ["/controls", "车辆控制"],
+  ["/signals", "车辆信号"],
+  ["/trips", "行程轨迹"],
+  ["/battery", "电池"],
+  ["/charging", "充电"],
+  ["/analysis", "用车分析"],
+  ["/vehicles", "车辆中心"],
+  ["/admin/users", "用户与权限"],
+  ["/sleep", "休眠记录"],
+  ["/tesla-account", "Tesla 连接"],
 ]) {
-  if (!rootLayout.includes(route) || !rootLayout.includes(label)) {
-    errors.push(`root.html.heex: unified navigation omits ${label}`);
+  if (!navigation.includes('"' + route + '"') || !navigation.includes(label)) {
+    errors.push("layout_view.ex: unified navigation omits " + label);
   }
 }
 
@@ -535,6 +551,9 @@ for (const route of [
   'get "/sign_in"',
   'post "/sign_in"',
   'get "/register"',
+  'live "/journey"',
+  'live "/controls"',
+  'live "/signals"',
   'live "/trips"',
   'live "/battery"',
   'live "/charging"',

@@ -133,10 +133,19 @@ defmodule TeslaMateWeb.DashboardLive.Home do
     }
   end
 
+  defp shortcuts,
+    do: [
+      {"door_lock", "lock-outline", "锁车"},
+      {"flash_lights", "car-light-high", "闪灯寻车"},
+      {"auto_conditioning_start", "fan", "开启空调"},
+      {"set_sentry_mode", "shield-search", "哨兵模式"},
+      {"set_charge_limit", "battery-charging", "充电上限"}
+    ]
+
   defp switches(report) do
     for {key, icon, label, on, off} <- [
           {:locked, "lock-outline", "车锁", "已上锁", "未上锁"},
-          {:sentry_mode, "shield-eye-outline", "哨兵", "开启", "关闭"},
+          {:sentry_mode, "shield-search", "哨兵", "开启", "关闭"},
           {:is_climate_on, "fan", "空调", "开启", "关闭"},
           {:plugged_in, "ev-plug-type2", "充电枪", "已连接", "未连接"},
           {:doors_open, "car-door", "车门", "开启", "关闭"},

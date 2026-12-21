@@ -1,0 +1,70 @@
+#!/bin/bash
+# Install next to docker-compose.single.yml, keep the existing .env intact.
+set -euo pipefail
+umask 077
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+cd "$here"
+if [[ ! -f docker-compose.single.yml && -f ../../docker-compose.single.yml ]]; then
+  cd ../..
+fi
+compose=(docker compose --env-file .env)
+if [[ -f /opt/teslamate-fleet/compose.env ]]; then
+  compose+=(--env-file /opt/teslamate-fleet/compose.env)
+fi
+compose+=(-p teslamate-cn -f docker-compose.single.yml)
+if [[ -s .teslamate-image ]]; then
+  read -r TESLAMATE_IMAGE <.teslamate-image
+  export TESLAMATE_IMAGE
+fi
+backup() {
+  local db pg target
+  if [[ ! -s .teslamate-postgres ]]; then
+    echo '请把已有 PostgreSQL 容器名写入 .teslamate-postgres，再执行更新。' >&2
+    return 1
+  fi
+  read -r pg <.teslamate-postgres
+  [[ "$pg" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]]
+  db=$("${compose[@]}" config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["teslamate"]["environment"]["DATABASE_NAME"])')
+  [[ "$db" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+  target=$(mktemp -d "../teslamate-backup-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+  docker exec "$pg" sh -ec 'pg_dump -U "$POSTGRES_USER" -Fc -d "$1"' sh "$db" >"$target/teslamate.dump"
+  docker exec -i "$pg" pg_restore -f /dev/null <"$target/teslamate.dump"
+  cp -p .env docker-compose.single.yml .teslamate-postgres "$target/"
+  if [[ -s .teslamate-image ]]; then cp .teslamate-image "$target/"; fi
+  docker inspect teslamate-cn-teslamate-1 -f '{{.Image}}' >"$target/previous-image"
+  (cd "$target" && sha256sum teslamate.dump >SHA256SUMS)
+  echo "数据库备份已验证 $(realpath "$target")"
+}
+case "${1:-ps}" in
+  backup) backup ;;
+  update)
+    file=${2:?请指定已核对来源和校验值的 Docker 镜像文件}
+    [[ -f "$file" ]] || { echo "找不到 $file" >&2; exit 1; }
+    exec 9>.teslamate-update.lock
+    flock -n 9 || { echo '已有更新正在运行' >&2; exit 1; }
+    tag=$(python3 - "$file" <<'PY'
+import json, re, sys, tarfile
+with tarfile.open(sys.argv[1], mode="r|*") as archive:
+    for member in archive:
+        if member.name == "manifest.json" and member.isfile() and member.size < 524288:
+            (item,) = json.load(archive.extractfile(member))
+            (tag,) = item["RepoTags"]
+            if re.fullmatch(r"(?:docker.io/library/)?teslamate-cn:[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?", tag):
+                print(tag.removeprefix("docker.io/library/"))
+                break
+    else:
+        sys.exit("请选择单一版本的 teslamate-cn 镜像")
+PY
+    )
+    backup
+    docker load -i "$file"
+    [[ "$(docker image inspect -f '{{index .Config.Entrypoint 2}}' "$tag")" == /usr/local/bin/start.sh ]]
+    export TESLAMATE_IMAGE="$tag"
+    "${compose[@]}" config --quiet
+    printf '%s\n' "$tag" > .teslamate-image.next
+    mv .teslamate-image.next .teslamate-image
+    "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 teslamate
+    "${compose[@]}" ps teslamate
+    ;;
+  *) if (( $# == 0 )); then set -- ps; fi; exec "${compose[@]}" "$@" ;;
+esac

@@ -27,7 +27,7 @@ defmodule TeslaMate.Log do
   def get_car_by([{_key, _val}] = opts), do: Repo.get_by(Car, opts)
 
   def create_car(attrs) do
-    %Car{settings: %CarSettings{}}
+    %Car{settings: CarSettings.defaults()}
     |> Car.changeset(attrs)
     |> Repo.insert()
   end
@@ -98,6 +98,15 @@ defmodule TeslaMate.Log do
       {:error, reason} -> {:error, reason}
       _ -> :ok
     end
+  end
+
+  # Stop extending a measured state when data collection ends. We cannot
+  # assume the vehicle is asleep from a gap in telemetry.
+  def finish_observation(%Car{id: id}, now) do
+    from(s in State, where: s.car_id == ^id and is_nil(s.end_date) and s.start_date < ^now)
+    |> Repo.update_all(set: [end_date: now])
+
+    :ok
   end
 
   def complete_current_state(%Car{id: id} = car) do

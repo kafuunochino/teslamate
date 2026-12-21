@@ -75,3 +75,9 @@ config/*.env
 
 # Codegraph
 .codegraph/
+
+# Local single-container rollout state
+/.teslamate-image*
+/.teslamate-postgres
+/.teslamate-update.lock
+/teslamate-v5

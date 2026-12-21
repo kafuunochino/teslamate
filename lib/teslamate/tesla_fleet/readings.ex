@@ -2,6 +2,7 @@ defmodule TeslaMate.TeslaFleet.Readings do
   @moduledoc "Timestamped Fleet Telemetry readings. Unknown VINs and fields are never imported."
   import Ecto.Query
   alias TeslaMate.{Repo, TeslaFleet}
+  alias TeslaMate.TeslaFleet.Signals
 
   @fields %{
     "PackVoltage" => {:pack_voltage, :number, 0, 1500},
@@ -79,6 +80,7 @@ defmodule TeslaMate.TeslaFleet.Readings do
       # BMS transitions capture session boundaries; energy/SOC and charging
       # pairs retain the shared timestamp needed by derived calculations.
       fields
+      |> TeslaMate.TeslaFleet.Cells.companions()
       |> Map.update!("BMSState", &Map.put(&1, "include_fields", ["EnergyRemaining", "Soc"]))
       |> Map.update!("EnergyRemaining", &Map.put(&1, "include_fields", ["Soc"]))
       |> Map.update!("ACChargingEnergyIn", &Map.put(&1, "include_fields", ["DCChargingEnergyIn"]))
@@ -105,11 +107,13 @@ defmodule TeslaMate.TeslaFleet.Readings do
   defp version_parts(_), do: {0, 0, 0}
 
   def decode(field, %{"value" => raw, "created_at" => time}, now \\ DateTime.utc_now()) do
-    with {key, type, min, max} <- @fields[field],
+    with true <- Signals.known?(field),
          {:ok, date, _} <- DateTime.from_iso8601(time),
          true <- DateTime.diff(date, now) <= 60 and date.year >= 2020 do
-      value = normalize(raw, type, min, max, field)
-      {:ok, key, value, date}
+      case @fields[field] do
+        {key, type, min, max} -> {:ok, key, normalize(raw, type, min, max, field), date}
+        nil -> {:ok, field, Signals.normalize(field, raw), date}
+      end
     else
       _ -> {:error, :invalid_reading}
     end
@@ -121,6 +125,7 @@ defmodule TeslaMate.TeslaFleet.Readings do
     with {:ok, %{"value" => _, "created_at" => _} = data} <- Jason.decode(payload),
          {:ok, _key, value, date} <- decode(field, data),
          :ok <- TeslaFleet.known_vehicle(vin),
+         true <- Signals.accept?(field, vin),
          car_id when is_integer(car_id) <-
            Repo.one(from c in TeslaMate.Log.Car, where: c.vin == ^vin, select: c.id) do
       data = %{"value" => value, "invalid" => is_nil(value)}
@@ -140,9 +145,16 @@ defmodule TeslaMate.TeslaFleet.Readings do
               [car_id, field, data, date, DateTime.utc_now()]
             )
 
+          if changed == 1, do: TeslaMate.TeslaFleet.Activity.signal(car_id, field, value, date)
+          TeslaMate.TeslaFleet.Cells.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
           changed
         end)
+
+      if changed == 1 do
+        alias TeslaMate.Vehicles.ActivityWindow
+        ActivityWindow.notify(car_id, ActivityWindow.event(field, value), date)
+      end
 
       if changed == 1 and field == "BMSState" and value in ["BMSStateDrive", "BMSStateCharge"] and
            DateTime.diff(DateTime.utc_now(), date) in -5..30 do

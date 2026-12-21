@@ -7,7 +7,7 @@ defmodule TeslaMate.TeslaFleet.Config do
     "eu" =>
       {"https://fleet-auth.prd.vn.cloud.tesla.com", "https://fleet-api.prd.eu.vn.cloud.tesla.com"}
   }
-  @scopes ~w(openid offline_access vehicle_device_data vehicle_location)
+  alias TeslaMate.TeslaFleet.Scopes
 
   def get do
     case Application.get_env(:teslamate, :tesla_fleet_config) do
@@ -17,7 +17,7 @@ defmodule TeslaMate.TeslaFleet.Config do
   end
 
   def configured?, do: match?({:ok, _}, get())
-  def scopes, do: @scopes
+  def scopes, do: Scopes.default()
 
   defp load_file(""), do: {:error, :not_configured}
 
@@ -40,6 +40,11 @@ defmodule TeslaMate.TeslaFleet.Config do
       {:ok,
        Map.merge(config, %{
          "auth" => auth,
+         "login" =>
+           if(config["region"] == "cn",
+             do: "https://auth.tesla.cn",
+             else: "https://auth.tesla.com"
+           ),
          "api" => api,
          "origin" => String.trim_trailing(config["origin"], "/"),
          "redirect_uri" => String.trim_trailing(config["origin"], "/") <> "/auth/tesla/callback"

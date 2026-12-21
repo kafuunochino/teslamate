@@ -33,6 +33,70 @@ defmodule TeslaMateWeb.LayoutView do
     """
   end
 
+  # Single source for desktop, mobile and keyboard search. Non-LiveView
+  # pages use regular links so their HTTP session checks run on every visit.
+  def sections(user) do
+    admin =
+      if TeslaMate.Accounts.admin?(user) do
+        [
+          {"/admin/settings", "tune-variant", "系统设置"},
+          {"/admin/users", "account-lock-outline", "用户与权限"},
+          {"/admin/import", "database-import-outline", "数据导入"}
+        ]
+      else
+        []
+      end
+
+    [
+      {"car", "爱车", "car-outline",
+       [
+         {"/dashboard", "view-dashboard-outline", "首页"},
+         {"/controls", "car-key", "车辆控制"},
+         {"/driving", "gauge", "行车仪表盘"},
+         {"/signals", "pulse", "车辆信号"}
+       ]},
+      {"travel", "出行", "map-marker-path",
+       [
+         {"/journey", "timeline-clock-outline", "用车动态"},
+         {"/trips", "map-marker-path", "行程轨迹"},
+         {"/calendar", "calendar-month-outline", "用车日历"},
+         {"/geo-fences", "map-marker-radius", "地理围栏"}
+       ]},
+      {"energy", "能源", "lightning-bolt-outline",
+       [
+         {"/battery", "car-battery", "电池"},
+         {"/charging", "ev-station", "充电"},
+         {"/analysis", "chart-box-outline", "用车分析"}
+       ]},
+      {"service", "车务", "shield-car",
+       [
+         {"/garage", "car-info", "车辆档案"},
+         {"/sleep", "weather-night", "休眠记录"},
+         {"/vehicles", "car-multiple", "车辆中心"},
+         {"/tesla-account", "cloud-key-outline", "Tesla 连接"}
+       ]},
+      {"profile", "我的", "account-outline",
+       [{"/account", "account-circle-outline", "账号设置"} | admin]}
+    ]
+  end
+
+  def section_active?(conn, items),
+    do: Enum.any?(items, fn {path, _, _} -> nav_class(conn, path) end)
+
+  def navigation_item(assigns) do
+    ~H"""
+    <.link
+      navigate={if @path not in ["/account", "/tesla-account"], do: @path}
+      href={if @path in ["/account", "/tesla-account"], do: @path}
+      data-category={assigns[:category]}
+      class={@active && "is-active"}
+      aria-current={@active && "page"}
+    >
+      <i class={"mdi mdi-#{@icon}"} aria-hidden="true"></i><span><%= @label %></span>
+    </.link>
+    """
+  end
+
   def nav_class(conn, "/") do
     if conn.request_path == "/", do: "is-active", else: nil
   end

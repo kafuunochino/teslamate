@@ -29,6 +29,9 @@ defmodule TeslaMate.Settings.CarSettings do
     :lfp_battery
   ]
 
+  def passive_default?, do: Application.get_env(:teslamate, :passive_default, false)
+  def defaults, do: %__MODULE__{enabled: not passive_default?()}
+
   def polling_intervals, do: [0, 5, 10, 15, 30, 60, 120, 300]
 
   # Suspend time is converted to milliseconds for the state machine timer.

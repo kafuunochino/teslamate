@@ -1,11 +1,15 @@
 <div class="platform-page system-page" id="system-settings" data-keep-scroll>
+  <% gated = TeslaMate.Vehicles.ActivityWindow.configured?() %>
   <header class="page-heading">
     <div>
       <p class="page-kicker">系统管理</p>
       <h1>系统设置</h1>
       <p>每辆车可以单独设置采集策略。注册、地图和验证服务的设置对全站生效。</p>
     </div>
-    <a class="button" href="/admin/tesla-account"><i class="mdi mdi-connection"></i> 兼容采集器连接</a>
+    <a :if={gated} class="button" href="/tesla-account"><i class="mdi mdi-cloud-key-outline"></i>
+    Tesla 连接</a>
+    <a :if={!gated} class="button" href="/admin/tesla-account"><i class="mdi mdi-connection"></i>
+    兼容采集器连接</a>
   </header>
 
   <nav class="section-nav is-sticky" aria-label="系统设置快捷入口">
@@ -31,7 +35,7 @@
         <%= if @saved == {:car, @car}, do: "已保存这辆车的设置", else: "修改后自动保存" %>
       </span>
     </div>
-    <p :if={!@car} class="help">尚无车辆。可在 <a href="/tesla-account">Tesla 连接</a> 中授权，或通过兼容采集器接入。</p>
+    <p :if={!@car} class="help">尚无车辆。可在 <a href="/tesla-account">Tesla 连接</a> 中授权并关联车辆。</p>
     <%= if Enum.count(@car_settings) > 0 do %>
       <%= if Enum.count(@car_settings) > 1 do %>
         <nav class="tabs collector-tabs" aria-label="选择要设置的车辆">
@@ -67,13 +71,14 @@
             </h3>
             <div class="field is-horizontal center-vertically">
               <div class="field-label is-normal is-paddingless">
-                <%= label(f, :enabled, gettext("Enabled"), class: "label") %>
+                <%= label(f, :enabled, "主动采集", class: "label") %>
               </div>
               <div class="field-body">
                 <div class="field">
                   <div class="control">
                     <%= checkbox(f, :enabled, class: "switch is-rounded is-success") %>
                     <%= label(f, :enabled, nil) %>
+                    <p class="help">关闭后只接收车辆已配置的遥测，保留全部历史。开启后才会查询车辆、记录完整行程，可能增加耗电和 API 费用。</p>
                   </div>
                 </div>
               </div>
@@ -90,15 +95,25 @@
                         f,
                         :polling_interval,
                         Enum.map(CarSettings.polling_intervals(), fn
-                          0 -> {"自动（按车辆状态调整）", 0}
-                          seconds -> {"每 #{seconds} 秒", seconds}
+                          0 ->
+                            {if(gated, do: "自动（每 15 秒）", else: "自动（按车辆状态调整）"), 0}
+
+                          seconds when gated and seconds > 45 ->
+                            {"每 #{seconds} 秒（主动采集时按 45 秒）", seconds}
+
+                          seconds ->
+                            {"每 #{seconds} 秒", seconds}
                         end),
                         aria_describedby: "collection-interval-help"
                       ) %>
                     </div>
                   </div>
                   <p class="help" id="collection-interval-help">
-                    在线采集间隔从下一轮起生效。间隔越短，请求越多。静置、离线或接口限流时会延长等待，实时推送照常接收。
+                    <%= if gated do %>
+                      仅在采集期间生效。每次读取详情前先检查车辆在线状态，超过 45 秒的旧设置按 45 秒执行。
+                    <% else %>
+                      在线采集间隔从下一轮起生效。间隔越短，请求越多。静置、离线或接口限流时会延长等待，实时推送照常接收。
+                    <% end %>
                     页面刷新只读本地数据。
                   </p>
                   <p class="help is-danger"><%= error_tag(f, :polling_interval) %></p>
@@ -113,48 +128,23 @@
             <h3 class="title is-4">
               <i class="mdi mdi-power-sleep"></i> <%= gettext("Sleep Mode") %>
             </h3>
-            <% default = TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %>
-            <% override = Ecto.Changeset.get_field(f.source, :wake_confirm_seconds) %>
-            <div class="field is-horizontal center-vertically">
-              <div class="field-label is-normal">
-                <%= label(f, :wake_confirm_seconds, "在线确认", class: "label") %>
-              </div>
-              <div class="field-body">
-                <div class="field">
-                  <div class="control">
-                    <div class="select is-fullwidth">
-                      <%= select(
-                        f,
-                        :wake_confirm_seconds,
-                        confirmation_options(default, override),
-                        value: override || "",
-                        aria_describedby: "wake-confirm-help"
-                      ) %>
-                    </div>
-                  </div>
-                  <p class="help is-danger"><%= error_tag(f, :wake_confirm_seconds) %></p>
+            <%= if gated do %>
+              <div class="sleep-settings-notice" id="activity-window-help">
+                <i class="mdi mdi-power-sleep"></i>
+                <div>
+                  <strong>随车采集 · 停止后最多保留 60 秒</strong>
+                  <p>开启后等待车辆主动上报驾驶员在座、行驶或充电。网页打开、遥测重连、静置在线和零功率不会触发采集。</p>
+                  <p>停车或充电结束后最多再采集 1 分钟。待机、休眠、断连或离线立即停止。不会自动唤醒，也不会为了查找车辆而定时轮询。</p>
+                  <p>完整行程需要官方车辆数据、位置权限和有效的遥测配置。未上报活动时仅显示已有记录。</p>
+                  <.link navigate={~p"/sleep?car=#{@car}"}>查看采集和唤醒线索 →</.link>
                 </div>
               </div>
-            </div>
-            <div class="sleep-settings-notice" id="wake-confirm-help">
-              <i class="mdi mdi-weather-night" aria-hidden="true"></i>
-              <div>
-                <% confirmation = override || default %>
-                <strong>
-                  <%= if confirmation == 0, do: "在线确认等待已关闭", else: "静置保护 · 在线确认 #{confirmation} 秒" %>
-                </strong>
-                <p :if={confirmation > 0}>
-                  车辆报告在线时，每隔 <%= TeslaMate.Vehicles.Vehicle.asleep_interval() %> 秒轻量确认一次。收到有效实时功率或近期行驶、充电信号可提前确认。等待越长，越可能漏记短途开头。
-                </p>
-                <p :if={confirmation == 0}>车辆报告在线时可立即请求详情，短暂上线时也可能延长清醒时间。</p>
-                <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>
-              </div>
-            </div>
-
-            <%= unless Ecto.Changeset.get_field(f.source, :use_streaming_api) do %>
+            <% else %>
+              <% default = TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %>
+              <% override = Ecto.Changeset.get_field(f.source, :wake_confirm_seconds) %>
               <div class="field is-horizontal center-vertically">
                 <div class="field-label is-normal">
-                  <%= label(f, :suspend_min, gettext("Time to Try Sleeping"), class: "label") %>
+                  <%= label(f, :wake_confirm_seconds, "在线确认", class: "label") %>
                 </div>
                 <div class="field-body">
                   <div class="field">
@@ -162,65 +152,105 @@
                       <div class="select is-fullwidth">
                         <%= select(
                           f,
-                          :suspend_min,
-                          sleep_options(
+                          :wake_confirm_seconds,
+                          confirmation_options(default, override),
+                          value: override || "",
+                          aria_describedby: "wake-confirm-help"
+                        ) %>
+                      </div>
+                    </div>
+                    <p class="help is-danger"><%= error_tag(f, :wake_confirm_seconds) %></p>
+                  </div>
+                </div>
+              </div>
+              <div class="sleep-settings-notice" id="wake-confirm-help">
+                <i class="mdi mdi-weather-night" aria-hidden="true"></i>
+                <div>
+                  <% confirmation = override || default %>
+                  <strong>
+                    <%= if confirmation == 0,
+                      do: "在线确认等待已关闭",
+                      else: "静置保护 · 在线确认 #{confirmation} 秒" %>
+                  </strong>
+                  <p :if={confirmation > 0}>
+                    车辆报告在线时，每隔 <%= TeslaMate.Vehicles.Vehicle.asleep_interval() %> 秒轻量确认一次。收到有效实时功率或近期行驶、充电信号可提前确认。等待越长，越可能漏记短途开头。
+                  </p>
+                  <p :if={confirmation == 0}>车辆报告在线时可立即请求详情，短暂上线时也可能延长清醒时间。</p>
+                  <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>
+                </div>
+              </div>
+
+              <%= unless Ecto.Changeset.get_field(f.source, :use_streaming_api) do %>
+                <div class="field is-horizontal center-vertically">
+                  <div class="field-label is-normal">
+                    <%= label(f, :suspend_min, gettext("Time to Try Sleeping"), class: "label") %>
+                  </div>
+                  <div class="field-body">
+                    <div class="field">
+                      <div class="control">
+                        <div class="select is-fullwidth">
+                          <%= select(
                             f,
                             :suspend_min,
-                            Enum.to_list(12..30//3) ++ Enum.to_list(35..90//5)
-                          )
-                        ) %>
+                            sleep_options(
+                              f,
+                              :suspend_min,
+                              Enum.to_list(12..30//3) ++ Enum.to_list(35..90//5)
+                            )
+                          ) %>
+                        </div>
                       </div>
+                      <p class="help is-danger"><%= error_tag(f, :suspend_min) %></p>
                     </div>
-                    <p class="help is-danger"><%= error_tag(f, :suspend_min) %></p>
                   </div>
                 </div>
-              </div>
-              <div class="field is-horizontal center-vertically">
-                <div class="field-label is-normal">
-                  <%= label(
-                    f,
-                    :suspend_after_idle_min,
-                    gettext("Idle Time Before Trying to Sleep"),
-                    class: "label"
-                  ) %>
+                <div class="field is-horizontal center-vertically">
+                  <div class="field-label is-normal">
+                    <%= label(
+                      f,
+                      :suspend_after_idle_min,
+                      gettext("Idle Time Before Trying to Sleep"),
+                      class: "label"
+                    ) %>
+                  </div>
+                  <div class="field-body">
+                    <div class="field">
+                      <div class="control">
+                        <div class="select is-fullwidth">
+                          <%= select(
+                            f,
+                            :suspend_after_idle_min,
+                            sleep_options(f, :suspend_after_idle_min, [3 | Enum.to_list(5..60//5)])
+                          ) %>
+                        </div>
+                      </div>
+                      <p class="help is-danger"><%= error_tag(f, :suspend_after_idle_min) %></p>
+                    </div>
+                  </div>
+                </div>
+              <% end %>
+
+              <div class="field is-horizontal mb-0">
+                <div class="field-label is-normal is-paddingless">
+                  <%= label(f, :req_not_unlocked, gettext("Requirements"), class: "label") %>
                 </div>
                 <div class="field-body">
-                  <div class="field">
+                  <div class="field settings-wide-control">
                     <div class="control">
-                      <div class="select is-fullwidth">
-                        <%= select(
-                          f,
-                          :suspend_after_idle_min,
-                          sleep_options(f, :suspend_after_idle_min, [3 | Enum.to_list(5..60//5)])
-                        ) %>
+                      <div class="columns is-multiline is-mobile is-gapless">
+                        <div class="column is-full">
+                          <label class="checkbox">
+                            <%= checkbox(f, :req_not_unlocked) %>&nbsp; <%= gettext(
+                              "Vehicle must be locked"
+                            ) %>
+                          </label>
+                        </div>
                       </div>
                     </div>
-                    <p class="help is-danger"><%= error_tag(f, :suspend_after_idle_min) %></p>
                   </div>
                 </div>
               </div>
             <% end %>
-
-            <div class="field is-horizontal mb-0">
-              <div class="field-label is-normal is-paddingless">
-                <%= label(f, :req_not_unlocked, gettext("Requirements"), class: "label") %>
-              </div>
-              <div class="field-body">
-                <div class="field settings-wide-control">
-                  <div class="control">
-                    <div class="columns is-multiline is-mobile is-gapless">
-                      <div class="column is-full">
-                        <label class="checkbox">
-                          <%= checkbox(f, :req_not_unlocked) %>&nbsp; <%= gettext(
-                            "Vehicle must be locked"
-                          ) %>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -245,7 +275,7 @@
           </div>
         </div>
 
-        <div class="columns is-mobile is-centered settings-layout">
+        <div :if={!gated} class="columns is-mobile is-centered settings-layout">
           <div class="column">
             <h3 class="title is-4">
               <i class="mdi mdi-broadcast"></i> <%= gettext("Streaming API") %>

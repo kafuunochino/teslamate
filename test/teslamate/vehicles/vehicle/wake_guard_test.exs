@@ -241,13 +241,13 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
 
     :ok = start_vehicle(name, events, settings: %{use_streaming_api: true})
     assert_receive {ApiMock, {:stream, _, receiver}}
-    {:stream, sample} = stream(0)
+    {:stream, sample} = stream(-2)
     receiver.(sample)
     assert_receive {:start_state, _, :asleep, []}, 1_000
     refute_received {:start_state, _, :online, _}
   end
 
-  test "stale, future and nil power cannot promote a probe; fresh numeric power can" do
+  test "stale, future, nil and idle power cannot promote a probe; charging can" do
     state = {:offline, 30}
     data = data(stream_pid: self(), pre_online_check: :probing, online_since: 0)
     assert :keep_state_and_data = Vehicle.handle_event(:info, stream(1, -60), state, data)
@@ -263,8 +263,12 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
     assert checked.pre_online_check == :confirmed_fake
     assert {:state_timeout, 30, :fetch} in actions
 
+    for power <- [0, 1, 3] do
+      assert :keep_state_and_data = Vehicle.handle_event(:info, stream(power), state, checked)
+    end
+
     assert {:keep_state, confirmed, {:state_timeout, 0, :fetch}} =
-             Vehicle.handle_event(:info, stream(0), state, checked)
+             Vehicle.handle_event(:info, stream(-2), state, checked)
 
     assert confirmed.pre_online_check == :confirmed_real
     assert confirmed.confirmed_by == :stream

@@ -1,6 +1,5 @@
 defmodule TeslaMate.VehiclesTest do
   use TeslaMate.VehicleCase
-  use TeslaMate.DataCase
 
   alias TeslaMate.Vehicles.Vehicle
   alias TeslaMate.Vehicles

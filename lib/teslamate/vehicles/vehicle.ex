@@ -4,6 +4,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
   require Logger
 
   alias __MODULE__.{Summary, WakeLog}
+  alias TeslaMate.TeslaFleet.Activity
+  alias TeslaMate.Vehicles.ActivityWindow
   alias TeslaMate.{Vehicles, Api, Log, Locations, Settings, Convert, Repo, Terrain}
   alias TeslaMate.Settings.CarSettings
   alias TeslaMate.Log.Car
@@ -23,18 +25,19 @@ defmodule TeslaMate.Vehicles.Vehicle do
               deps: %{},
               task: nil,
               import?: false,
+              window: nil,
               stream_pid: nil,
               # pre_online_check tracks whether an apparent online event is a real wakeup or a brief
               # subsystem check. Some vehicles (especially MCU2-upgraded cars) wake briefly (~2-3 min)
               # each hour for subsystem checks and report online, but requesting vehicle_data causes a
               # full wakeup (~15 min). The distinguishing signal is the streaming API: power=nil means
-              # a subsystem check (fake online), a numeric power value means a genuine wakeup (real online).
+              # a subsystem check. Zero or positive idle power alone is not proof of a drive.
               #
               # Values:
               #   :idle             – no pre-online check in progress (default)
               #   :probing          – stream connected, waiting for first power reading
               #   :confirmed_fake   – stream reported power=nil, treating as fake online
-              #   :confirmed_real   – stream reported numeric power, treating as real online
+              #   :confirmed_real   – motion, charge, telemetry or the confirmation window permits a read
               pre_online_check: :idle,
               online_since: nil,
               confirmed_by: nil,
@@ -292,11 +295,17 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
     :ok = call(deps.settings, :subscribe_to_changes, [car])
 
-    if car.fleet_api and not data.import? do
-      Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:activity:#{car.id}")
-    end
+    if ActivityWindow.configured?() and not data.import? and deps.api == Api do
+      Process.flag(:trap_exit, true)
+      Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:window:#{car.id}")
+      {:ok, :start, %{data | window: ActivityWindow.new()}}
+    else
+      if car.fleet_api and not data.import? do
+        Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:activity:#{car.id}")
+      end
 
-    {:ok, :start, data, {:next_event, :internal, :fetch}}
+      {:ok, :start, data, {:next_event, :internal, :fetch}}
+    end
   end
 
   ## Calls
@@ -325,6 +334,12 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event({:call, from}, :busy?, _state, %Data{task: task}) do
     {:keep_state_and_data, {:reply, from, task != nil}}
+  end
+
+  # Manual controls never act as evidence of activity.
+  def handle_event({:call, from}, command, _, %Data{window: %ActivityWindow{}})
+      when command in [:resume_logging, :suspend_logging] do
+    {:keep_state_and_data, {:reply, from, {:error, :activity_only}}}
   end
 
   ### resume_logging
@@ -407,6 +422,75 @@ defmodule TeslaMate.Vehicles.Vehicle do
   def handle_event(:cast, :authorized, _state, _data), do: :keep_state_and_data
 
   ## Info
+
+  # With a Fleet receiver we can be completely idle until a real vehicle
+  # message arrives. The only timer in standby is local housekeeping.
+  def handle_event(
+        :info,
+        {:fleet_signal, signal, at},
+        state,
+        %Data{window: %ActivityWindow{} = prior} = data
+      ) do
+    window = ActivityWindow.observe(prior, signal, at)
+    data = %{data | window: window}
+
+    cond do
+      window == prior ->
+        :keep_state_and_data
+
+      not ActivityWindow.open?(window) ->
+        stop_activity(state, %{data | window: %{window | activity: prior.activity}}, :resting)
+
+      not ActivityWindow.open?(prior) and is_nil(data.task) ->
+        Activity.record(data.car.id, "capture_start", "collector")
+        {:keep_state, data, [{:next_event, :internal, :fetch}, deadline_timer(window)]}
+
+      true ->
+        if window.activity == :tail and prior.activity != :tail,
+          do: Activity.record(data.car.id, "capture_tail", "collector")
+
+        {:keep_state, data, deadline_timer(window)}
+    end
+  end
+
+  def handle_event(
+        {:timeout, :fleet_deadline},
+        :close_window,
+        state,
+        %Data{window: %ActivityWindow{} = window} = data
+      ) do
+    if ActivityWindow.open?(window),
+      do: {:keep_state_and_data, deadline_timer(window)},
+      else: stop_activity(state, data, :finished)
+  end
+
+  def handle_event(
+        :info,
+        {ref, result},
+        state,
+        %Data{window: %ActivityWindow{} = window, task: %Task{ref: ref}} = data
+      )
+      when is_reference(ref) do
+    data = %{data | task: nil}
+
+    with {:ok, vehicle} <- result,
+         {:ok, updated} <- ActivityWindow.snapshot(window, vehicle) do
+      if updated.activity == :tail and window.activity != :tail,
+        do: Activity.record(data.car.id, "capture_tail", "collector")
+
+      {:keep_state, %{data | window: updated, last_response: vehicle},
+       [
+         broadcast_fetch(false),
+         deadline_timer(updated),
+         {:next_event, :internal, {:update, {:online, vehicle}}}
+       ]}
+    else
+      {:error, :resting} -> stop_activity(state, data, :resting)
+      {:error, :rate_limited} -> stop_activity(state, data, :rate_limited)
+      :stop -> stop_activity(state, data, :finished)
+      _ -> stop_activity(state, data, :failed)
+    end
+  end
 
   # A valid, newly persisted BMS transition can shorten the scheduled
   # suspension. Check light status first and recheck telemetry before details.
@@ -615,7 +699,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
       is_nil(sample.power) ->
         {:keep_state, %{data | pre_online_check: :confirmed_fake, confirmed_by: nil}}
 
-      is_number(sample.power) and data.pre_online_check != :confirmed_real ->
+      (sample.shift_state in ~w(D N R) or (is_number(sample.speed) and sample.speed > 0) or
+         (is_number(sample.power) and sample.power < 0)) and
+          data.pre_online_check != :confirmed_real ->
         Logger.info("Vehicle activity confirmed by stream", car_id: data.car.id)
 
         {:keep_state, %{data | pre_online_check: :confirmed_real, confirmed_by: :stream},
@@ -832,6 +918,19 @@ defmodule TeslaMate.Vehicles.Vehicle do
     :keep_state_and_data
   end
 
+  # On an abnormal exit no task may restart a fetch on its own.
+  def handle_event(
+        :info,
+        {:DOWN, ref, :process, _, _},
+        state,
+        %Data{window: %ActivityWindow{}, task: %Task{ref: ref}} = data
+      ) do
+    stop_activity(state, %{data | task: nil}, :failed)
+  end
+
+  def handle_event(:info, {:EXIT, _, _}, _, %Data{window: %ActivityWindow{}}),
+    do: :keep_state_and_data
+
   def handle_event(:info, %CarSettings{} = settings, state, %Data{} = data) do
     Logger.debug("Received settings: #{inspect(settings, pretty: true)}", car_id: data.car.id)
 
@@ -878,6 +977,22 @@ defmodule TeslaMate.Vehicles.Vehicle do
   ### Fetch
 
   @impl true
+  def handle_event(
+        event,
+        :fetch,
+        state,
+        %Data{window: %ActivityWindow{} = window, task: nil} = data
+      )
+      when event in [:state_timeout, :internal] do
+    if ActivityWindow.open?(window) do
+      car = data.car
+      task = Task.async(fn -> TeslaMate.TeslaFleet.active_snapshot(car, window.deadline) end)
+      {:keep_state, %{data | task: task}, broadcast_fetch(true)}
+    else
+      stop_activity(state, data, :finished)
+    end
+  end
+
   def handle_event(event, :fetch, _state, %Data{awaiting_auth?: true})
       when event in [:state_timeout, :internal], do: :keep_state_and_data
 
@@ -1115,6 +1230,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
              last_used: DateTime.utc_now(),
              stream_pid: nil
          }, [broadcast_summary(), schedule_collection(5, data), schedule_position_storing()]}
+
+      _ when not is_nil(data.window) ->
+        {:keep_state, data, [broadcast_summary(), schedule_collection(15, data)]}
 
       _ ->
         try_to_suspend(vehicle, state, data)
@@ -1572,6 +1690,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp reset_probe(%Data{} = data, outcome \\ :interrupted) do
+    if match?([%{outcome: :checking} | _], data.wake_log), do: Activity.probe(data, outcome)
+
     %{
       data
       | online_since: nil,
@@ -1645,6 +1765,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
     # Check the complete confirmation window only on a new online status.
     # Never promote just because a timer fired or a stream stopped reporting.
+    if not match?([%{outcome: :checking} | _], data.wake_log), do: Activity.probe(data, :start)
     data = %{data | wake_log: WakeLog.observe(data.wake_log)}
     window = wake_confirmation_seconds(data.car.settings)
 
@@ -2177,6 +2298,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   # Fleet has no legacy streaming credentials. Also handle old saved
   # preferences and transient stream errors without restarting this logger.
+  defp try_stream(%Data{window: %ActivityWindow{}}), do: nil
   defp try_stream(%Data{car: %Car{fleet_api: true}}), do: nil
 
   defp try_stream(%Data{} = data) do
@@ -2242,6 +2364,88 @@ defmodule TeslaMate.Vehicles.Vehicle do
   defp date_opts(%Vehicle{}), do: []
 
   defp parse_timestamp(ts), do: DateTime.from_unix!(ts, :millisecond)
+
+  @impl true
+  def terminate(reason, state, %Data{window: %ActivityWindow{}} = data)
+      when reason in [:normal, :shutdown] do
+    if data.task, do: Task.shutdown(data.task, :brutal_kill)
+
+    if data.window.activity || state != :start do
+      now = DateTime.utc_now()
+      Log.finish_observation(data.car, now)
+      Activity.record(data.car.id, "capture_end", "collector", now)
+
+      case state do
+        {:driving, _, %Log.Drive{} = drive} -> Log.close_drive(drive, lookup_address: false)
+        {:charging, process} -> Log.complete_charging_process(process)
+        _ -> :ok
+      end
+    end
+
+    :ok
+  end
+
+  def terminate(_, _, _), do: :ok
+
+  defp deadline_timer(window),
+    do:
+      {{:timeout, :fleet_deadline},
+       max(0, DateTime.diff(window.deadline, DateTime.utc_now(), :millisecond)), :close_window}
+
+  defp stop_activity(state, data, reason) do
+    if data.task, do: Task.shutdown(data.task, :brutal_kill)
+
+    case state do
+      {:driving, _, %Log.Drive{} = drv} -> timeout_drive(drv, data)
+      {:charging, cproc} -> call(data.deps.log, :complete_charging_process, [cproc])
+      _ -> :ok
+    end
+
+    if data.window.activity || state != :start do
+      Log.finish_observation(data.car, DateTime.utc_now())
+
+      label =
+        case reason do
+          :resting -> "capture_offline"
+          :finished -> "capture_end"
+          _ -> "capture_blocked"
+        end
+
+      Activity.record(data.car.id, label, "collector")
+    end
+
+    delay =
+      case reason do
+        :rate_limited -> 300
+        :failed -> 60
+        _ -> 0
+      end
+
+    cleared = %{
+      data
+      | window: ActivityWindow.halt(data.window, delay),
+        task: nil,
+        last_response: nil,
+        last_state_change: DateTime.utc_now(),
+        geofence: nil
+    }
+
+    {:next_state, :start, cleared,
+     [
+       {{:timeout, :fleet_deadline}, :cancel},
+       {:state_timeout, :cancel},
+       {{:timeout, :store_position}, :cancel},
+       broadcast_fetch(false),
+       broadcast_summary()
+     ]}
+  end
+
+  defp schedule_collection(
+         _default,
+         %Data{window: %ActivityWindow{}, car: %{settings: settings}} = data
+       ) do
+    schedule_fetch(ActivityWindow.interval(settings), data)
+  end
 
   defp schedule_collection(default, %Data{car: %Car{settings: settings}} = data) do
     interval =

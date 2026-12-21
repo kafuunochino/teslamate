@@ -5,7 +5,7 @@
       <p class="page-kicker">权限与归属</p>
       <h1>车辆中心</h1>
       <p>
-        可查看 <%= length(@cars) %> 辆车 · 已启用采集 <%= Enum.count(@cars, &collecting?/1) %> 辆。查看本页仅使用已有数据。
+        可查看 <%= length(@cars) %> 辆车 · 已开启主动采集 <%= Enum.count(@cars, &collecting?/1) %> 辆。查看本页仅使用已有数据。
       </p>
     </div>
     <a class="button is-primary" href="/tesla-account">
@@ -99,7 +99,9 @@
                   <% car.account_archived_at -> %>
                     历史已归档
                   <% !collecting?(car) -> %>
-                    采集已暂停
+                    仅被动接收
+                  <% TeslaMate.Vehicles.ActivityWindow.configured?() -> %>
+                    随车采集 · Fleet API
                   <% car.fleet_api -> %>
                     Fleet API
                   <% true -> %>
@@ -114,11 +116,14 @@
           </div>
           <div>
             <dt>软件版本</dt>
-            <dd><%= (report.update && report.update.version) || "—" %></dd>
+            <dd>
+              <%= snapshot_value(report, :version) || (report.update && report.update.version) ||
+                "—" %>
+            </dd>
           </div>
           <div>
             <dt>最后数据</dt>
-            <dd><%= date_time(telemetry_time(report)) %></dd>
+            <dd><%= date_time(latest_sample(report)) %></dd>
           </div>
         </dl>
       </div>
@@ -129,6 +134,7 @@
         >
           进入车辆首页
         </.link>
+        <.link navigate={~p"/controls?car=#{car.id}"} class="button is-light">车辆控制</.link>
         <.link navigate={~p"/sleep?car=#{car.id}"} class="button is-light">休眠记录</.link>
         <.link
           :if={TeslaMate.Accounts.admin?(@current_user)}

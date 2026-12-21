@@ -1,17 +1,20 @@
 defmodule TeslaMateWeb.TeslaFleetController do
   use TeslaMateWeb, :controller
   alias TeslaMate.{Accounts, TeslaFleet}
-  alias TeslaMate.TeslaFleet.{Config, Readings}
+  alias TeslaMate.TeslaFleet.{Config, Readings, Scopes}
   @cookie "_teslamate_fleet_oauth"
   @secure_cookie Mix.env() == :prod
   @page "/tesla-account"
 
   def index(conn, _params), do: render_page(conn)
 
-  def start(conn, _params) do
+  def start(conn, params) do
     token = conn.assigns.current_user_session_token
 
-    case TeslaFleet.start_authorization(token) do
+    options =
+      if conn.method == "POST", do: Map.get(params, "scopes", []), else: ["vehicle_location"]
+
+    case TeslaFleet.start_authorization(token, options) do
       {:ok, url, state} ->
         cookie =
           Jason.encode!(%{"state" => state, "token" => Base.url_encode64(token, padding: false)})
@@ -72,12 +75,17 @@ defmodule TeslaMateWeb.TeslaFleetController do
 
   def check(conn, _), do: failure(conn, :unknown_vehicle)
 
-  def configure(conn, %{"vin" => vin, "interval" => interval})
+  def configure(conn, %{"vin" => vin, "interval" => interval} = params)
       when is_binary(interval) and byte_size(interval) <= 3 do
     result =
       case Integer.parse(interval) do
         {seconds, ""} when seconds in [5, 10, 30, 60, 300] ->
-          TeslaFleet.configure_vehicle(conn.assigns.current_user, vin, seconds)
+          TeslaFleet.configure_vehicle(
+            conn.assigns.current_user,
+            vin,
+            seconds,
+            params["groups"] || []
+          )
 
         _ ->
           {:error, :invalid_interval}
@@ -97,6 +105,26 @@ defmodule TeslaMateWeb.TeslaFleetController do
 
       {:error, reason} ->
         failure(conn, reason)
+    end
+  end
+
+  def invoice(conn, params) do
+    case TeslaMate.TeslaFleet.Invoice.fetch(
+           conn.assigns.current_user,
+           conn.assigns.current_user_session_token,
+           params["ticket"]
+         ) do
+      {:ok, pdf} ->
+        conn
+        |> put_resp_header("cache-control", "private, no-store")
+        |> put_resp_header("x-content-type-options", "nosniff")
+        |> send_download({:binary, pdf},
+          filename: "tesla-invoice.pdf",
+          content_type: "application/pdf"
+        )
+
+      _ ->
+        conn |> put_flash(:error, "发票凭证已失效，请重新查询账单") |> redirect(to: "/controls?group=bills")
     end
   end
 
@@ -136,6 +164,8 @@ defmodule TeslaMateWeb.TeslaFleetController do
       page_title: "Tesla 连接",
       configured: c != %{},
       connected: connected,
+      scope_choices: Scopes.choices(),
+      granted: Scopes.effective(TeslaFleet.connection(conn.assigns.current_user)),
       cars: cars,
       reception: reception,
       pairing_url:

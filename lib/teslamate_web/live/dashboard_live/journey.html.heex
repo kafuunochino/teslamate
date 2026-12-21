@@ -1,0 +1,59 @@
+<div id="journey" class="platform-page route-diary" phx-hook="DrivingDashboard" data-keep-scroll>
+  <header class="page-heading">
+    <div>
+      <h1>用车动态</h1><p>按出发、充电和系统更新的时间回顾每一天。</p>
+    </div>
+    <.vehicle_picker :if={@report.car} cars={@report.cars} current_car={@report.car} />
+  </header>
+  <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <%= if @report.car do %>
+    <nav class="diary-switch" aria-label="动态类型">
+      <.link
+        :for={{type, label, icon} <- @filters}
+        patch={~p"/journey?car=#{@car_id}&type=#{type}"}
+        class={type == @type && "is-active"}
+      >
+        <i class={"mdi mdi-#{icon}"}></i><%= label %>
+      </.link>
+    </nav>
+    <div :if={@days == []} class="empty-inline">本页没有符合条件的动态</div>
+    <section :for={group <- @days} class="diary-day">
+      <% date = day(elem(hd(group), 1).start_date) %>
+      <h2>
+        <time datetime={Date.to_iso8601(date)}><strong><%= Calendar.strftime(date, "%m / %d") %></strong>
+        <small><%= date.year %> 年 · 星期<%= Enum.at(~w(一 二 三 四 五 六 日), Date.day_of_week(date) - 1) %></small></time>
+      </h2>
+      <div>
+        <article :for={{type, row} <- group} data-type={type} id={"journey-#{type}-#{row.id}"}>
+          <% {_, label, icon} = List.keyfind(@filters, type, 0) %>
+          <time datetime={DateTime.to_iso8601(row.start_date)}><%= clock(row.start_date) %></time>
+          <i class={"mdi mdi-#{icon}"}></i>
+          <div>
+            <small><%= label %></small><h3><%= title(type, row) %></h3><p>
+              <%= description(type, row) %>
+            </p>
+          </div>
+          <b><%= number(type, row) %></b>
+          <.link
+            :if={type != "update"}
+            navigate={link_to(type, row.id)}
+            aria-label={"打开 #{label} · #{title(type,row)}"}
+          ><i class="mdi mdi-chevron-right"></i></.link>
+        </article>
+      </div>
+    </section>
+    <nav :if={@page > 1 || @report.next} class="diary-pages" aria-label="动态翻页">
+      <.link
+        :if={@page > 1}
+        class="button"
+        patch={~p"/journey?car=#{@car_id}&type=#{@type}&page=#{@page - 1}"}
+      >上一页</.link>
+      <span>第 <%= @page %> 页</span>
+      <.link
+        :if={@report.next}
+        class="button"
+        patch={~p"/journey?car=#{@car_id}&type=#{@type}&page=#{@page + 1}"}
+      >下一页</.link>
+    </nav>
+  <% end %>
+</div>

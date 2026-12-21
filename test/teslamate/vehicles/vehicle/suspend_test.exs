@@ -3,6 +3,18 @@ defmodule TeslaMate.Vehicles.Vehicle.SuspendTest do
 
   alias TeslaMate.Vehicles.Vehicle.Summary
 
+  # Test mode maps seconds to milliseconds. Set the observed idle duration
+  # when a sample arrives so VM scheduling cannot move it past the cutoff.
+  defp after_idle(name, seconds, snapshot) do
+    fn ->
+      :sys.replace_state(name, fn {state, data} ->
+        {state, %{data | last_used: DateTime.add(DateTime.utc_now(), -seconds, :millisecond)}}
+      end)
+
+      {:ok, snapshot}
+    end
+  end
+
   test "suspends when idling", %{test: name} do
     now_ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
 
@@ -15,14 +27,9 @@ defmodule TeslaMate.Vehicles.Vehicle.SuspendTest do
     end
 
     events = [
-      {:ok, suspendable.(now_ts + 0)},
-      {:ok, suspendable.(now_ts + 1)},
+      {:ok, suspendable.(now_ts)},
+      after_idle(name, 181, suspendable.(now_ts + 1)),
       {:ok, suspendable.(now_ts + 2)},
-      {:ok, suspendable.(now_ts + 3)},
-      {:ok, suspendable.(now_ts + 4)},
-      {:ok, suspendable.(now_ts + 5)},
-      {:ok, suspendable.(now_ts + 6)},
-      {:ok, suspendable.(now_ts + 7)},
       {:ok, %TeslaApi.Vehicle{state: "asleep"}},
       fn -> Process.sleep(10_000) end
     ]
@@ -60,12 +67,12 @@ defmodule TeslaMate.Vehicles.Vehicle.SuspendTest do
 
     events = [
       {:ok, suspendable.(now_ts + 0, 10.0)},
-      {:ok, suspendable.(now_ts + 1, 10.1)},
-      {:ok, suspendable.(now_ts + 2, 10.2)},
-      {:ok, suspendable.(now_ts + 3, 10.3)},
-      {:ok, suspendable.(now_ts + 4, 10.4)},
-      {:ok, suspendable.(now_ts + 5, 10.5)},
-      {:ok, suspendable.(now_ts + 6, 10.6)},
+      after_idle(name, 30, suspendable.(now_ts + 1, 10.1)),
+      after_idle(name, 60, suspendable.(now_ts + 2, 10.2)),
+      after_idle(name, 90, suspendable.(now_ts + 3, 10.3)),
+      after_idle(name, 120, suspendable.(now_ts + 4, 10.4)),
+      after_idle(name, 150, suspendable.(now_ts + 5, 10.5)),
+      after_idle(name, 180, suspendable.(now_ts + 6, 10.6)),
       {:ok, suspendable.(now_ts + 7, 10.7)},
       {:ok, suspendable.(now_ts + 8, 10.8)},
       {:ok, suspendable.(now_ts + 9, 10.9)},

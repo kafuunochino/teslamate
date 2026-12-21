@@ -107,7 +107,23 @@ defmodule TeslaMateWeb.PortalPreview do
               <button id="sidebar-open" type="button" aria-label="示例菜单">
                 <i class="mdi mdi-menu"></i>
               </button>
-              <strong>特友会</strong>
+              <a class="app-wordmark"><span class="brand-mark"></span>特友会</a>
+              <nav class="primary-tabs" aria-label="主要分类">
+                <a
+                  :for={
+                    {name, icon, pages} <- [
+                      {"爱车", "car-outline", ["home"]},
+                      {"出行", "map-marker-path", ["trips"]},
+                      {"能源", "lightning-bolt-outline", ["charging"]},
+                      {"车务", "shield-car", []},
+                      {"我的", "account-outline", []}
+                    ]
+                  }
+                  class={@page in pages && "is-active"}
+                >
+                  <i class={"mdi mdi-#{icon}"}></i><span><%= name %></span>
+                </a>
+              </nav>
               <div class="topbar-actions">
                 <TeslaMateWeb.LayoutView.theme_controls />
                 <a class="topbar-account" aria-label="示例账号设置">
@@ -193,6 +209,7 @@ defmodule TeslaMateWeb.PortalPreview do
       today: DateTime.to_date(time()),
       daily_distance:
         bars([40.5, 14, 56, 20.1, 13.8, 17.1, 78.2, 48, 13, 0, 35.2, 18.8, 28.4, 42.6]),
+      signals: %{},
       pressures: %{fl: 2.9, fr: 2.9, rl: 2.9, rr: 2.9, measured_at: time()},
       update: %{version: "2026.26"},
       position: %{

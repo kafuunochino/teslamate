@@ -31,6 +31,13 @@
       </button>
     </div>
     <TeslaMateWeb.EnergyOverview.summary report={@report} mode={:charging} />
+    <nav class="service-shortcuts" aria-label="补能服务">
+      <.link navigate={~p"/controls?car=#{@report.car.id}&group=power"}><i class="mdi mdi-ev-station"></i>充电控制</.link>
+      <.link navigate={~p"/controls?car=#{@report.car.id}&group=plan"}><i class="mdi mdi-calendar-clock"></i>预约出发</.link>
+      <.link navigate={~p"/controls?car=#{@report.car.id}&action=nearby_charging_sites"}><i class="mdi mdi-map-marker-radius"></i>附近充电站</.link>
+      <.link navigate={~p"/controls?car=#{@report.car.id}&group=bills"}><i class="mdi mdi-receipt-text-outline"></i>超充与发票</.link>
+      <.link navigate={~p"/controls?car=#{@report.car.id}&group=energy"}><i class="mdi mdi-home-lightning-bolt-outline"></i>家庭能源</.link>
+    </nav>
     <.battery_panel data={@report.battery_data} mode="charging" />
     <TeslaMateWeb.ChargingHistory.history
       report={@report}

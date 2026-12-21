@@ -78,6 +78,8 @@ defmodule TeslaMate.Api do
   # Only validate live detail responses. Imports have their own older schema,
   # and the light endpoint intentionally has no drive_state. An incomplete
   # snapshot cannot be stored or used as another online confirmation.
+  def validate_snapshot(result), do: detail_response(result)
+
   defp detail_response({:ok, %TeslaApi.Vehicle{state: "online"} = car} = result) do
     with %Drive{latitude: lat, longitude: lng, timestamp: ts} <- car.drive_state,
          true <- is_number(lat) and lat >= -90 and lat <= 90,
@@ -159,7 +161,10 @@ defmodule TeslaMate.Api do
     state = %State{name: name, deps: deps}
 
     state =
-      case call(deps.auth, :get_tokens) do
+      case if(name == @name and TeslaMate.Vehicles.ActivityWindow.configured?(),
+             do: nil,
+             else: call(deps.auth, :get_tokens)
+           ) do
         %Tokens{access: at, refresh: rt} when is_binary(at) and is_binary(rt) ->
           restored_tokens = %Auth{token: at, refresh_token: rt, expires_in: 10 * 60}
 

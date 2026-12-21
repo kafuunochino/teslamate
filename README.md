@@ -21,7 +21,19 @@ TeslaMate CN 基于 [TeslaMate](https://github.com/teslamate-org/teslamate) 的�
 > [!CAUTION]
 > 平台保存车辆精确位置、完整轨迹和加密的 Tesla API Token。生产环境只能将应用绑定到 `127.0.0.1:3000`，公网必须通过 HTTPS 反向代理访问。不要直接公开 PostgreSQL、MQTT、旧 Grafana 或 4000 端口。
 
-## 4.2 更新
+## 特友会 5.0
+
+[单容器部署与日常更新](deployment/single/README.md) · [历史迁移步骤](UPGRADE.zh-CN.md)
+
+![特友会 5.0 首页，使用演示数据](docs/teyouhui/v5-dashboard.png)
+
+新版按「爱车、出行、能源、车务、我的」组织功能。首页按车辆局部更新，出行时间线串联行程、充电和软件升级。车辆档案展示年度月报与历史记录。车辆控制根据 Tesla 官网实际授权、钥匙和车辆状态检查可用性。车辆信号可以按类别、是否收到和新鲜程度筛选。
+
+[车辆档案](docs/teyouhui/v5-garage.png) · [用车动态](docs/teyouhui/v5-journey.png) · [电池与极值](docs/teyouhui/v5-battery.png) · [唤醒线索](docs/teyouhui/v5-sleep.png)
+
+单容器版默认被动接收。管理员按车开启主动采集后，驾驶员在座、行驶或充电等新鲜信号可触发记录。停止后最多保留 60 秒，休眠、待机或断连立即停止。打开仪表盘不发起取车请求。原数据库独立保留，兼容早期分体部署的配置和钥匙。
+
+## 历史版本 4.2 与分体部署
 
 ![特友会首页示例，使用虚构车辆和行程](docs/teyouhui/dashboard.png)
 
@@ -42,7 +54,7 @@ TeslaMate CN 基于 [TeslaMate](https://github.com/teslamate-org/teslamate) 的�
 | 账号设置                       | 修改资料、密码和两步验证，查看登录设备，撤销会话或申请注销                                       |
 | 系统管理                       | 管理注册邀请、账号、车辆归属、审计事件、采集参数、兼容采集器和历史导入                           |
 
-### 降低停车时的唤醒风险
+### 分体版的历史轮询策略
 
 管理员可在“系统设置”中按车设置在线确认时间，留空时继承 `POLLING_WAKE_CONFIRM_SECONDS`，默认 180 秒。对于休眠、离线或刚启动的采集器，先通过轻量接口观察车辆状态。新鲜的有效流式数据或 Fleet 行驶、充电信号可以提前确认活动。手动暂停不会发起 `vehicle_data` 详情请求。
 
@@ -94,6 +106,8 @@ Internet ──HTTPS──> 1Panel/Nginx ──HTTP──> 127.0.0.1:3000
 宿主机不应再监听 TeslaMate 4000。
 
 ## 选择部署方式
+
+已部署 Fleet 且希望只运行一个应用容器时，请使用 [5.0 单容器版](deployment/single/README.md)。下方是标准版的独立部署方式。
 
 ### 从现有 1Panel 部署升级
 
@@ -259,7 +273,9 @@ docker compose -f "$COMPOSE_FILE" exec \
 unset ADMIN_PASSWORD
 ```
 
-## 日常更新
+## 标准版日常更新
+
+单容器版使用 [teslamate-v5 更新命令](deployment/single/README.md)，不需要启动旧服务。
 
 现有 1Panel 部署第一次迁移前必须使用 [无损升级指南](UPGRADE.zh-CN.md)，不能直接套用本节。
 

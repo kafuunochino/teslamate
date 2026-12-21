@@ -1,0 +1,73 @@
+name: teslamate-cn
+
+services:
+  teslamate:
+    image: ${TESLAMATE_IMAGE:-teslamate-cn:5.0.0}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt: [no-new-privileges:true]
+    extra_hosts:
+      - "fleet-proxy:127.0.0.1"
+      - "fleet-mqtt:127.0.0.1"
+    environment:
+      PORT: 3000
+      POLLING_WAKE_CONFIRM_SECONDS: ${POLLING_WAKE_CONFIRM_SECONDS:-180}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?请在 .env 中设置 ENCRYPTION_KEY}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?请在 .env 中设置 SECRET_KEY_BASE}
+      SIGNING_SALT: ${SIGNING_SALT:?请在 .env 中设置 SIGNING_SALT}
+      DATABASE_USER: ${DATABASE_USER:-teslamate}
+      DATABASE_PASS: ${DATABASE_PASS:?请在 .env 中设置 DATABASE_PASS}
+      DATABASE_NAME: ${DATABASE_NAME:-teslamate}
+      DATABASE_HOST: ${DATABASE_HOST:-postgres}
+      DATABASE_PORT: ${DATABASE_PORT:-5432}
+      DISABLE_MQTT: "true"
+      TESLAMATE_ACTIVITY_ONLY: "true"
+      TESLAMATE_DEFAULT_PASSIVE: "true"
+      TESLAMATE_PASSIVE_ON_UPGRADE: ${TESLAMATE_PASSIVE_ON_UPGRADE:-true}
+      TESLAMATE_BUNDLED_FLEET: "true"
+      TESLA_FLEET_CONFIG: /run/tesla-fleet/client.json
+      DEFAULT_LOCALE: ${DEFAULT_LOCALE:-zh_Hans}
+      TZ: ${TZ:-Asia/Shanghai}
+      VIRTUAL_HOST: ${VIRTUAL_HOST:-localhost}
+      CHECK_ORIGIN: ${CHECK_ORIGIN:-true}
+      TESLAMATE_ACCOUNT_SESSION_DAYS: ${TESLAMATE_ACCOUNT_SESSION_DAYS:-30}
+      TESLAMATE_TRUSTED_PROXIES: ${TESLAMATE_TRUSTED_PROXIES:-}
+      TESLAMATE_FORCE_SSL: ${TESLAMATE_FORCE_SSL:-false}
+      TESLAMATE_HSTS: ${TESLAMATE_HSTS:-false}
+      TESLAMATE_API_ORIGIN_CHECK: "true"
+      TESLAMATE_LOGIN_MAX_PER_IP: ${TESLAMATE_LOGIN_MAX_PER_IP:-10}
+      TESLAMATE_LOGIN_MAX_PER_EMAIL: ${TESLAMATE_LOGIN_MAX_PER_EMAIL:-5}
+      TESLAMATE_LOGIN_WINDOW_SECONDS: ${TESLAMATE_LOGIN_WINDOW_SECONDS:-600}
+      TESLAMATE_LOGIN_AUDIT_CAPACITY: ${TESLAMATE_LOGIN_AUDIT_CAPACITY:-100}
+      TESLAMATE_TURNSTILE_ENABLED: ${TESLAMATE_TURNSTILE_ENABLED:-false}
+      TESLAMATE_TURNSTILE_SITE_KEY: ${TESLAMATE_TURNSTILE_SITE_KEY:-}
+      TESLAMATE_TURNSTILE_SECRET_KEY: ${TESLAMATE_TURNSTILE_SECRET_KEY:-}
+      TESLAMATE_TURNSTILE_HOSTNAMES: ${TESLAMATE_TURNSTILE_HOSTNAMES:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "${TESLA_TELEMETRY_PORT:-8444}:8444"
+    volumes:
+      - ./import:/opt/app/import
+      - ${TESLA_FLEET_DIR:-/opt/teslamate-fleet}/app-config:/run/tesla-fleet:ro
+      - ${TESLA_FLEET_DIR:-/opt/teslamate-fleet}/receiver:/config:ro
+      - ${TESLA_FLEET_DIR:-/opt/teslamate-fleet}/proxy:/run/tesla-proxy:ro
+      - ${TESLA_FLEET_DIR:-/opt/teslamate-fleet}/mqtt:/mosquitto/config:ro
+      - fleet-mqtt-data:/mosquitto/data
+    networks:
+      - 1panel-network
+    cap_drop:
+      - all
+    cap_add: [SETUID, SETGID, KILL]
+    tmpfs: [/tmp:mode=1777,size=96m]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  fleet-mqtt-data:
+
+networks:
+  1panel-network:
+    external: true
+    name: ${PANEL_NETWORK:-1panel-network}

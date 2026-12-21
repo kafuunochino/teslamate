@@ -30,17 +30,36 @@
     </div>
   </section>
   <div class="content-grid">
-    <section class="data-card settings-card">
+    <section class="data-card settings-card" id="permissions">
       <div class="connection-step">
         <span>1</span>
         <h2>官方账号授权</h2>
       </div>
-      <p>请在 Tesla 官方页面输入车辆账号密码。本系统申请车辆信息和位置读取权限，车辆数据仅对所属账号和管理员开放。</p>
-      <p>更换账号会保留历史记录，其他用户的车辆归属不变。</p>
-      <a :if={@configured} class="button is-primary" href="/auth/tesla/start">
-        <%= if @connected, do: "重新通过 Tesla 官网授权", else: "前往 Tesla 官网授权" %>
-        <i class="mdi mdi-arrow-top-right"></i>
-      </a>
+      <p>登录凭据只在 Tesla 官网输入。基础授权用于读取车辆信息、维持连接。其他权限按需勾选，最终以官网实际授予的权限为准。</p>
+      <.form
+        :if={@configured}
+        for={%{}}
+        action="/auth/tesla/start"
+        method="post"
+        class="grant-options"
+      >
+        <label :for={{scope, title, help} <- @scope_choices} class="grant-option">
+          <input
+            type="checkbox"
+            name="scopes[]"
+            value={scope}
+            checked={scope in @granted or (!@connected and scope == "vehicle_location")}
+          />
+          <span><b><%= title %></b><small><%= help %></small></span>
+          <small :if={scope in @granted} class="scope-ok">已授权</small>
+        </label>
+        <p :if={@connected && @granted == []}>旧版连接没有保存权限清单。已有记录不受影响，使用控制功能前请重新授权。</p>
+        <button class="button is-primary" type="submit">
+          <%= if @connected, do: "重新通过 Tesla 官网授权", else: "前往 Tesla 官网授权" %>
+          <i class="mdi mdi-arrow-top-right"></i>
+        </button>
+      </.form>
+      <p>更换账号会保留历史记录，其他用户的车辆归属不变。要撤销既有权限，请在 Tesla 账户的第三方应用中管理。</p>
       <p :if={!@configured} class="fleet-notice">请联系管理员配置 Tesla Fleet API 应用后再授权。</p>
       <details :if={@connected} class="mt-4">
         <summary>解除本账号授权</summary>
@@ -121,10 +140,25 @@
               </option>
             </select>
           </div>
+          <fieldset class="telemetry-groups">
+            <legend>选配信号</legend>
+            <label><input type="checkbox" name="groups[]" value="essential" />
+            常用状态（挡位、胎压、车锁、车门、充电和续航）</label>
+            <label :for={{id, title, _} <- TeslaMate.TeslaFleet.Signals.groups()}>
+              <input
+                type="checkbox"
+                name="groups[]"
+                value={id}
+                disabled={id == "location" and "vehicle_location" not in @granted}
+              />
+              <%= title %>
+            </label>
+          </fieldset>
+          <p>每次提交会覆盖本应用原有配置。保留基础电池信号，选配项可能增加用量。适配的车机将同步发送电压、温度与极值编号。位置与媒体涉及个人隐私，请按需开启。</p>
           <button
             class="button is-primary"
             type="submit"
-            data-confirm="确认将所选遥测间隔提交给 Tesla？遥测使用可能产生费用。"
+            data-confirm="确认用所选信号和采集间隔覆盖本应用的遥测配置？遥测使用可能产生费用。"
           >
             启用 / 更新电池遥测
           </button>

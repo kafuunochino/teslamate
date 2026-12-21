@@ -131,8 +131,17 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
       {report.position && report.position.date, report.position && Map.get(report.position, key)}
     ]
 
-    if snapshot_fresh?(report, now) do
-      samples
+    active = snapshot_fresh?(report, now)
+    values = if active, do: samples, else: []
+
+    values =
+      case get_in(report, [:signals, key]) do
+        %{at: at, value: n} -> [{at, n} | values]
+        _ -> values
+      end
+
+    if active or values != [] do
+      values
       |> Enum.filter(fn {timestamp, value} ->
         is_number(value) and match?(%DateTime{}, timestamp) and
           DateTime.diff(now, timestamp) in -5..30

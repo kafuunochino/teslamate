@@ -39,7 +39,7 @@ defmodule TeslaMate.TeslaFleet.Supervisor do
                       host: c["mqtt_host"], port: c["mqtt_port"] || 1883},
                    user_name: c["mqtt_username"],
                    password: c["mqtt_password"],
-                   subscriptions: [{"fleet/+/v/+", 1}],
+                   subscriptions: [{"fleet/+/v/+", 1}, {"fleet/+/connectivity", 1}],
                    handler: {TeslaMate.TeslaFleet.MqttHandler, []}
                  ]},
                 id: :tesla_fleet_mqtt
@@ -61,6 +61,11 @@ defmodule TeslaMate.TeslaFleet.MqttHandler do
   @impl true
   def handle_message(["fleet", vin, "v", field], payload, state) do
     TeslaMate.TeslaFleet.Readings.ingest(vin, field, payload)
+    {:ok, state}
+  end
+
+  def handle_message(["fleet", vin, "connectivity"], payload, state) do
+    TeslaMate.TeslaFleet.Activity.ingest(vin, payload)
     {:ok, state}
   end
 

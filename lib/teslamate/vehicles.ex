@@ -210,6 +210,26 @@ defmodule TeslaMate.Vehicles do
   end
 
   defp list_vehicles! do
+    if CarSettings.passive_default?() or TeslaMate.Vehicles.ActivityWindow.configured?() do
+      # In passive mode even a transient restart or a refreshed token must
+      # not cause vehicle discovery. Manual per-car opt-ins survive restarts.
+      saved =
+        from(c in Car,
+          join: s in assoc(c, :settings),
+          where: s.enabled and is_nil(c.account_archived_at)
+        )
+
+      Repo.all(saved) |> Enum.map(&stored_vehicle/1)
+    else
+      discover_vehicles()
+    end
+  end
+
+  defp stored_vehicle(car) do
+    %TeslaApi.Vehicle{id: car.eid, vehicle_id: car.vid, vin: car.vin, display_name: car.name}
+  end
+
+  defp discover_vehicles do
     case TeslaMate.Api.list_vehicles() do
       {:error, :not_signed_in} ->
         fallback_vehicles()
@@ -301,6 +321,6 @@ defmodule TeslaMate.Vehicles do
           %CarSettings{}
       end
 
-    %Car{settings: settings}
+    %Car{settings: %{settings | enabled: not CarSettings.passive_default?()}}
   end
 end

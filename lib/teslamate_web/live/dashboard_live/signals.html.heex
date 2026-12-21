@@ -1,0 +1,82 @@
+<div
+  class="platform-page signal-page"
+  id="vehicle-signals"
+  data-keep-scroll
+  phx-hook="DrivingDashboard"
+>
+  <header class="page-heading">
+    <div>
+      <h1>车辆信号</h1><p>仅从本地读取。车辆在数值变化时上报，较早的记录不代表当前状态。</p>
+    </div>
+    <.vehicle_picker :if={@car} cars={@cars} current_car={@car} />
+  </header>
+  <.no_vehicle :if={!@car} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <%= if @car do %>
+    <section class="signal-overview">
+      <div><span>已接收信号</span><b><%= @received %></b></div>
+      <div><span>近 2 分钟更新</span><b><%= @fresh %></b></div>
+      <div><span>值不可用</span><b><%= @invalid %></b></div>
+      <a href="/tesla-account#telemetry" class="button">管理上报范围</a>
+    </section>
+    <% results = matches(@data, @filter, @group, @search) %>
+    <form
+      class="signal-filter"
+      id="signal-filter"
+      phx-change="search"
+      phx-submit="search"
+      phx-auto-recover="ignore"
+      role="search"
+    >
+      <input
+        class="input"
+        name="q"
+        value={@search}
+        type="search"
+        aria-label="搜索信号"
+        placeholder="输入中文名称或官方字段"
+        phx-debounce="200"
+      />
+      <select name="group" aria-label="信号类型"><option value="">所有分类</option><option
+        :for={{id, label, _} <- @groups}
+        value={id}
+        selected={id == @group}
+      >
+        <%= label %>
+      </option></select>
+      <select name="filter" aria-label="数据状态">
+        <option
+          :for={
+            {id, title} <- [
+              {"received", "已接收"},
+              {"fresh", "近 2 分钟"},
+              {"invalid", "值不可用"},
+              {"all", "包含未上报"}
+            ]
+          }
+          value={id}
+          selected={id == @filter}
+        >
+          <%= title %>
+        </option>
+      </select>
+      <button type="button" class="button" phx-click="clear">重置</button>
+    </form>
+    <div :if={results == %{}} class="empty-inline">没有符合条件的信号。可选择「包含未上报」查看支持的字段。</div>
+    <section :for={{id, label, icon} <- @groups} :if={results[id]} class="signal-block">
+      <h2>
+        <i class={"mdi mdi-#{icon}"}></i><%= label %> <small><%= length(results[id]) %> 项</small>
+      </h2>
+      <dl class="signal-grid">
+        <div :for={row <- results[id]} id={"signal-#{row.key}"} data-status={row.status}>
+          <dt><%= row.label %><small><%= row.key %></small></dt>
+          <dd><b><%= row.value %></b></dd>
+          <dd class="signal-meta">
+            <span><%= status(row.status) %></span><time title={"接收时间 #{date_time(row.received)}"}><%= date_time(
+              row.at
+            ) %></time>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  <% end %>
+</div>

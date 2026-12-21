@@ -1,0 +1,328 @@
+<div class="platform-page controls-page" id="controls-page" data-keep-scroll>
+  <header class="page-heading">
+    <div>
+      <h1>车辆控制</h1><p>查看菜单不访问车辆。请确认车辆和周围环境安全再操作。</p>
+    </div>
+    <.vehicle_picker :if={@car} cars={@cars} current_car={@car} />
+  </header>
+  <div class="command-status">
+    <span><i class="mdi mdi-key-variant"></i><%= if @ctx.connected, do: "已连接 Tesla", else: "未授权" %></span>
+    <span><i class="mdi mdi-shield-key-outline"></i><%= if @ctx.proxy,
+      do: "已配置签名代理",
+      else: "未配置签名代理" %></span>
+    <a class="text-link" href="/tesla-account">管理权限与钥匙 <i class="mdi mdi-chevron-right"></i></a>
+  </div>
+  <p
+    :if={
+      @ctx.connected and
+        ("vehicle_cmds" not in @ctx.scopes or "vehicle_charging_cmds" not in @ctx.scopes)
+    }
+    class="command-access-note"
+  >
+    <i class="mdi mdi-information-outline"></i>
+    <span>当前授权缺少 <%= Enum.join(
+      for(
+        {scope, label} <- [{"vehicle_cmds", "车辆控制"}, {"vehicle_charging_cmds", "充电与账单"}],
+        scope not in @ctx.scopes,
+        do: label
+      ),
+      "、"
+    ) %>。车辆钥匙配对后仍需通过 Tesla 官网授予相应权限。</span>
+    <a href="/tesla-account#permissions">管理授权 →</a>
+  </p>
+  <div class="commands-layout">
+    <div class="command-palette">
+      <form
+        id="command-search"
+        phx-change="search"
+        phx-submit="search"
+        phx-auto-recover="ignore"
+        role="search"
+      >
+        <i class="mdi mdi-magnify"></i>
+        <input
+          name="q"
+          type="search"
+          placeholder="搜索功能，如座椅、保修"
+          value={@search}
+          aria-label="搜索全部功能"
+          maxlength="64"
+          phx-debounce="150"
+        />
+      </form>
+      <nav aria-label="控制分类" class="command-groups">
+        <.link
+          :for={{id, label, icon} <- @groups}
+          patch={~p"/controls?car=#{@car_id}&group=#{id}"}
+          class={[@group == id && @search == "" && "is-active"]}
+          aria-current={if @group == id, do: "page"}
+        >
+          <i class={"mdi mdi-#{icon}"}></i><%= label %>
+        </.link>
+      </nav>
+    </div>
+    <div class="command-body">
+      <% rows = filtered(@ops, @group, @search) %>
+      <div class="command-title">
+        <h2><%= if @search == "", do: elem(Catalog.group(@group), 1), else: "搜索结果" %></h2>
+        <small><%= length(rows) %> 项</small>
+      </div>
+      <div class="command-grid">
+        <button
+          :for={op <- rows}
+          type="button"
+          id={"op-#{op.id}"}
+          class={["command-tile", op.destructive && "is-dangerous"]}
+          phx-click="choose"
+          phx-value-id={op.id}
+          disabled={@busy}
+        >
+          <i class={"mdi mdi-#{op.icon}"}></i>
+          <span>
+            <b><%= op.label %></b>
+            <small><%= case Operations.available(op,@ctx,@car) do %>
+              <% :ok -> %>
+                <%= hint(op) %>
+              <% :partner_disabled -> %>
+                限合作伙伴
+              <% :region_unavailable -> %>
+                区域未开放
+              <% :proxy_not_configured -> %>
+                需签名服务
+              <% :location_denied -> %>
+                需位置权限
+              <% _ -> %>
+                需授权
+            <% end %></small>
+          </span>
+          <i class="mdi mdi-chevron-right"></i>
+        </button>
+      </div>
+      <p :if={rows == []} class="empty-inline">未找到功能，请尝试其他关键词。</p>
+      <section :if={@group in ["security", "vehicle"] && @search == ""} class="camera-note">
+        <i class="mdi mdi-cctv"></i>
+        <div>
+          <h3>实时摄像头</h3>
+          <p>在车机「控制 → 安全」中允许通过手机查看实时摄像头。停车后，在 Tesla App 的「安全与驾驶员 → 哨兵模式」中选择查看实时摄像头。</p>
+          <p>实际可用性取决于地区、车型、车机版本和网络服务。Tesla 暂未公开供第三方网页接入的实时视频接口。</p>
+          <button
+            type="button"
+            class="text-link"
+            phx-click="choose"
+            phx-value-id="set_sentry_mode"
+          >管理哨兵模式 <i class="mdi mdi-arrow-right"></i></button>
+        </div>
+      </section>
+      <div class="command-links">
+        <a :if={@group == "stream"} class="button" href="/tesla-account#telemetry">配置遥测信号</a>
+        <.link
+          :if={@group in ["power", "bills", "plan"]}
+          navigate={~p"/charging?car=#{@car_id}"}
+          class="button"
+        >查看本地充电记录</.link>
+        <.link
+          :if={@group in ["energy", "storage"]}
+          patch={~p"/controls?group=energy&action=products&car=#{@car_id}"}
+          class="button"
+        >查看能源站点 ID</.link>
+        <.link
+          :if={@group == "plan"}
+          patch={~p"/controls?action=vehicle_data&car=#{@car_id}"}
+          class="button"
+        >查询车端计划</.link>
+      </div>
+      <section id="control-history" class="command-journal">
+        <div class="command-title">
+          <h2>我的操作记录</h2><small>仅保留时间、操作与结果</small>
+        </div>
+        <div :for={item <- @history} class="journal-row">
+          <time><%= date_time(item.at) %></time>
+          <b><%= @names[item.id] || item.id %></b>
+          <span data-status={item.state}><%= state(item) %></span>
+        </div>
+        <div :if={@history == []} class="empty-inline">还没有操作记录</div>
+      </section>
+    </div>
+  </div>
+  <%= if @selected do %>
+    <% op = @selected %>
+    <div class="command-overlay" id="command-overlay" phx-window-keydown="close" phx-key="Escape">
+      <div class="command-backdrop" phx-click="close"></div>
+      <.focus_wrap
+        id="command-sheet"
+        class="command-sheet"
+        role="dialog"
+        aria-labelledby="command-label"
+        aria-modal="true"
+      >
+        <header>
+          <div>
+            <small><%= if op.target == :vehicle && @car,
+              do: "#{Fleet.vehicle_label(@car)} · #{Fleet.vin_suffix(@car)}",
+              else: "当前 Tesla 账户" %></small>
+            <h2 id="command-label"><%= op.label %></h2>
+          </div>
+          <button
+            class="button icon-button"
+            type="button"
+            phx-click="close"
+            aria-label="关闭操作"
+            disabled={@busy}
+          ><i class="mdi mdi-close"></i></button>
+        </header>
+        <p :if={op.help} class="command-help"><%= op.help %></p>
+        <p :if={op.online} class="command-help">仅在车辆在线时发送，不自动唤醒。</p>
+        <p :if={@error} role="alert" class="command-error"><%= @error %></p>
+        <div :if={@busy} class="command-busy" role="status">
+          <span class="loader"></span>正在等待 Tesla 回复，请勿重复提交
+        </div>
+        <form
+          :if={@intent && !@busy}
+          phx-submit="submit"
+          id={"command-#{op.id}"}
+          phx-auto-recover="ignore"
+          autocomplete="off"
+        >
+          <input name="intent" type="hidden" value={@intent} />
+          <div class="command-fields">
+            <%= for f <- op.fields do %>
+              <% name = "arguments[#{f.key}]" %>
+              <fieldset :if={f.type == :days} class="command-days">
+                <legend><%= f.label %></legend>
+                <label :for={{value, title} <- f.options}><input
+                  type="checkbox"
+                  name={name<>"[]"}
+                  value={value}
+                /><span><%= title %></span></label>
+              </fieldset>
+              <label
+                :if={f.type != :days}
+                class={["command-field", f.type in [:text, :json, :waypoints] && "is-wide"]}
+              >
+                <span><%= f.label %></span>
+                <%= case f.type do %>
+                  <% :select -> %>
+                    <select name={name} required={f.required}>
+                      <option :if={is_nil(f.default)} value="" disabled selected>请选择</option>
+                      <option
+                        :for={{value, title} <- f.options}
+                        value={to_string(value)}
+                        selected={f.default == value}
+                      >
+                        <%= title %>
+                      </option>
+                    </select>
+                  <% :json -> %>
+                    <textarea
+                      name={name}
+                      rows="6"
+                      maxlength={f.max}
+                      required={f.required}
+                      spellcheck="false"
+                    ></textarea>
+                  <% _ -> %>
+                    <input
+                      type={type(f.type)}
+                      name={name}
+                      value={f.default}
+                      required={f.required}
+                      min={f.min}
+                      max={if f.type in [:number, :integer], do: f.max}
+                      step={
+                        cond do
+                          f.type == :number &&
+                              f.key in ["driver_temp", "passenger_temp", "volume"] ->
+                            "0.5"
+
+                          f.type == :number ->
+                            "any"
+
+                          f.type == :integer ->
+                            "1"
+
+                          true ->
+                            nil
+                        end
+                      }
+                      placeholder={f.placeholder}
+                      maxlength={if f.type not in [:integer, :number], do: f.max}
+                      pattern={if f.type == :pin, do: "[0-9]{4}"}
+                      inputmode={if f.type == :pin, do: "numeric"}
+                      autocomplete={
+                        if f.type in [:pin, :password], do: "one-time-code", else: "off"
+                      }
+                    />
+                <% end %>
+              </label>
+            <% end %>
+          </div>
+          <fieldset :if={op.sensitive} class="security-check">
+            <legend>验证本人身份</legend>
+            <label>本站登录密码<input
+              type="password"
+              name="verification[password]"
+              autocomplete="current-password"
+              required
+              maxlength="256"
+            /></label>
+            <label :if={@two_factor}>两步验证码<input
+              name="verification[code]"
+              autocomplete="one-time-code"
+              required
+              maxlength="32"
+            /></label>
+            <label :if={op.destructive}>请输入「清除车机数据」<input
+              name="verification[phrase]"
+              autocomplete="off"
+              required
+              maxlength="16"
+            /></label>
+          </fieldset>
+          <label :if={op.kind != :read} class="confirm-action">
+            <input type="checkbox" name="verification[confirmed]" value="yes" required />
+            <span>我已核对目标与操作，确认执行「<%= op.label %>」</span>
+          </label>
+          <small class="command-cost">调用官方接口可能产生费用。失败或超时不会自动重试。</small>
+          <button
+            class={[
+              "button",
+              "is-fullwidth",
+              if(op.destructive, do: "is-danger", else: "is-primary")
+            ]}
+            type="submit"
+            phx-disable-with="正在提交…"
+          ><%= button_label(op) %></button>
+        </form>
+        <%= if @result do %>
+          <div class="command-complete" role="status">
+            <i class="mdi mdi-check-circle"></i>
+            <%= if op.kind == :read, do: "查询完成", else: "Tesla 已受理，请以实际状态为准" %> · <%= date_time(
+              @result.at
+            ) %>
+          </div>
+          <div :if={@result.data == [] && op.kind == :read} class="empty-inline">本次查询没有返回记录</div>
+          <.form :for={bill <- @invoices} for={%{}} method="post" action="/tesla-account/invoice">
+            <input type="hidden" name="ticket" value={bill.proof} />
+            <button type="submit" class="button"><i class="mdi mdi-file-pdf-box"></i>下载发票 · <%= bill.site %> <%= bill.date %></button>
+          </.form>
+          <details
+            :for={{group, rows} <- @result.data}
+            class="result-section"
+            open={length(@result.data) < 9 or group == "返回结果"}
+          >
+            <summary><%= group %></summary>
+            <dl>
+              <div :for={{_, key, value} <- rows}>
+                <dt><%= key %></dt><dd><%= value %></dd>
+              </div>
+            </dl>
+          </details>
+        <% end %>
+        <div :if={@error} class="command-links">
+          <a class="button" href="/tesla-account">检查授权</a>
+          <button class="button" phx-click="close" type="button">返回</button>
+        </div>
+      </.focus_wrap>
+    </div>
+  <% end %>
+</div>

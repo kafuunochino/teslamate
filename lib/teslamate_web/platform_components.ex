@@ -171,6 +171,51 @@ defmodule TeslaMateWeb.PlatformComponents do
     |> Enum.max_by(&DateTime.to_unix(&1, :millisecond), fn -> nil end)
   end
 
+  def latest_sample(report) do
+    [
+      telemetry_time(report)
+      | Enum.map(Map.get(report, :signals, %{}), fn {_, signal} -> signal.at end)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max(DateTime, fn -> nil end)
+  end
+
+  def tyre_readings(report) do
+    stored = report.pressures
+
+    Enum.reduce(
+      [
+        fl: :tpms_pressure_fl,
+        fr: :tpms_pressure_fr,
+        rl: :tpms_pressure_rl,
+        rr: :tpms_pressure_rr
+      ],
+      stored,
+      fn {wheel, key}, acc ->
+        with %{value: n, at: at} when is_number(n) <- report.signals[key],
+             true <-
+               is_nil(stored[wheel]) or is_nil(stored[:measured_at]) or
+                 DateTime.compare(at, stored.measured_at) != :lt do
+          stamp =
+            if is_nil(acc[:measured_at]) or DateTime.after?(at, acc.measured_at),
+              do: at,
+              else: acc.measured_at
+
+          acc |> Map.put(wheel, n) |> Map.put(:measured_at, stamp)
+        else
+          _ -> acc
+        end
+      end
+    )
+  end
+
+  def signal_current?(report, key, now) do
+    case get_in(report, [:signals, key]) do
+      %{at: %DateTime{} = at} -> DateTime.diff(now, at) in -5..30
+      _ -> false
+    end
+  end
+
   def snapshot_fresh?(report, now) do
     with %{healthy: true, state: state} <- report.live,
          true <- state in [:online, :driving, :charging],
@@ -184,6 +229,21 @@ defmodule TeslaMateWeb.PlatformComponents do
   # Restored collector summaries may predate the most recent persisted sample.
   # Preserve legitimate zero and false values and never render :unknown as data.
   def snapshot_value(report, key) do
+    value = stored_value(report, key)
+    observed = telemetry_time(report)
+
+    case get_in(report, [:signals, key]) do
+      %{at: at, value: n} ->
+        if is_nil(value) or is_nil(observed) or DateTime.compare(at, observed) != :lt,
+          do: n,
+          else: value
+
+      _ ->
+        value
+    end
+  end
+
+  defp stored_value(report, key) do
     live = report.live && Map.get(report.live, key)
     stored = report.position && Map.get(report.position, key)
     timestamp = report.live && report.live.data_updated_at

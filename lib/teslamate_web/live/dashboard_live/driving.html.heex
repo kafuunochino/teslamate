@@ -9,7 +9,7 @@
     <div>
       <p class="page-kicker">路况 · 地形 · 能效</p>
       <h1>行车仪表盘</h1>
-      <p>实时数据来自采集器，页面刷新只读取已有采样。</p>
+      <p>实时数据来自车辆上报或已开启的采集器，页面只读取已有采样。</p>
     </div>
     <div class="drive-controls">
       <.vehicle_picker
@@ -52,7 +52,13 @@
     <% speed = current_reading(@report, :speed, @refreshed_at) %>
     <% power = current_reading(@report, :power, @refreshed_at) %>
     <% soc = snapshot_value(@report, :battery_level) %>
-    <% gear = fresh && snapshot_value(@report, :shift_state) %>
+    <% gear =
+      (fresh || signal_current?(@report, :shift_state, @refreshed_at)) &&
+        snapshot_value(@report, :shift_state) %>
+    <% pressures = tyre_readings(@report) %>
+    <% incoming =
+      fresh || signal_current?(@report, :speed, @refreshed_at) ||
+        signal_current?(@report, :shift_state, @refreshed_at) %>
     <% metrics = @report.metrics %>
     <% stats = @report.driving_stats %>
     <% active_drive = @report.drive && is_nil(@report.drive.end_date) %>
@@ -65,11 +71,11 @@
 
     <div class="drive-status-bar">
       <div>
-        <span class={["drive-live-badge", if(fresh && @refresh_interval > 0, do: "is-live")]}>
+        <span class={["drive-live-badge", if(incoming && @refresh_interval > 0, do: "is-live")]}>
           <%= cond do %>
             <% @refresh_interval == 0 -> %>
               刷新已暂停
-            <% fresh -> %>
+            <% incoming -> %>
               数据更新中
             <% true -> %>
               最近记录
@@ -84,9 +90,9 @@
           <time
             id="drive-data-time"
             phx-hook="LocalDateTime"
-            data-date={iso(telemetry_time(@report))}
+            data-date={iso(latest_sample(@report))}
           >
-            <%= date_time(telemetry_time(@report)) %>
+            <%= date_time(latest_sample(@report)) %>
           </time>
         </span>
         <span>
@@ -327,23 +333,23 @@
         <dl class="drive-support-grid">
           <div>
             <dt>左前胎压</dt>
-            <dd><%= pressure(Map.get(@report.pressures, :fl)) %></dd>
+            <dd><%= pressure(Map.get(pressures, :fl)) %></dd>
           </div>
           <div>
             <dt>右前胎压</dt>
-            <dd><%= pressure(Map.get(@report.pressures, :fr)) %></dd>
+            <dd><%= pressure(Map.get(pressures, :fr)) %></dd>
           </div>
           <div>
             <dt>左后胎压</dt>
-            <dd><%= pressure(Map.get(@report.pressures, :rl)) %></dd>
+            <dd><%= pressure(Map.get(pressures, :rl)) %></dd>
           </div>
           <div>
             <dt>右后胎压</dt>
-            <dd><%= pressure(Map.get(@report.pressures, :rr)) %></dd>
+            <dd><%= pressure(Map.get(pressures, :rr)) %></dd>
           </div>
         </dl>
         <p class="drive-method">
-          最近胎压采样：<%= date_time(Map.get(@report.pressures, :measured_at)) %>
+          最近胎压采样：<%= date_time(Map.get(pressures, :measured_at)) %>
         </p>
         <div class="drive-shortcuts">
           <.link navigate={Routes.dashboard_path(@socket, :trips, car: @report.car.id)}>

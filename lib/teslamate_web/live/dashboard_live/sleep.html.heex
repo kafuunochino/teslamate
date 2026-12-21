@@ -15,6 +15,7 @@
   <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
   <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
   <%= if @report.car do %>
+    <% gated = TeslaMate.Vehicles.ActivityWindow.configured?() %>
     <% profile = @report.profile %>
     <% live = @report.live %>
     <% settings = @report.car.settings %>
@@ -57,6 +58,54 @@
         value={ratio_percentage(profile.sleep_ratio)}
         hint={"状态记录覆盖 #{ratio_percentage(profile.coverage)} 的时间"}
       />
+    </section>
+    <section class="data-card event-audit" id="wake-evidence">
+      <div class="data-card__header">
+        <div>
+          <p class="section-kicker">北京时间 · 操作与车辆上报</p><h2>唤醒线索</h2>
+        </div>
+        <span class="privacy-badge"><i class="mdi mdi-shield-check-outline"></i><%= if settings.enabled,
+          do: "已开启主动采集",
+          else: "仅被动接收" %></span>
+      </div>
+      <p class="field-note">本站发出的唤醒请求会单独列出。遥测重连、旧版功率探测和上线记录只能说明当时发生了什么，无法识别其他应用或车钥匙的操作。</p>
+      <div class="event-totals" role="group" aria-label="按来源筛选唤醒线索">
+        <button
+          :for={{key, label} <- Activity.filters()}
+          type="button"
+          phx-click="event_filter"
+          phx-value-source={key}
+          aria-pressed={to_string(@event_filter == key)}
+        >
+          <span><%= label %></span><strong><%= Map.get(@event_count, key, 0) %></strong>
+        </button>
+      </div>
+      <div :if={@event_filter == "wake"} class="field-note">只统计新版本站的手动唤醒请求，包含失败或结果待确认的记录。</div>
+      <div :if={@events == []} class="empty-inline">所选时段没有操作或连接日志。</div>
+      <ol :if={@events != []} class="wake-events" id={"evidence-#{@event_filter}-#{@event_page}"}>
+        <li :for={event <- @events} data-event={event.kind}>
+          <time datetime={DateTime.to_iso8601(event.at)}><%= clock(DateTime.to_unix(event.at)) %></time>
+          <strong><%= event.label %></strong>
+          <small><%= event.origin %></small>
+        </li>
+      </ol>
+      <nav :if={@event_pages > 1} class="event-pages" aria-label="日志翻页">
+        <button
+          type="button"
+          class="button is-light"
+          phx-click="event_page"
+          phx-value-page={@event_page - 1}
+          disabled={@event_page <= 1}
+        >较新</button>
+        <span>第 <%= @event_page %> / <%= @event_pages %> 页</span>
+        <button
+          type="button"
+          class="button is-light"
+          phx-click="event_page"
+          phx-value-page={@event_page + 1}
+          disabled={@event_page >= @event_pages}
+        >较早</button>
+      </nav>
     </section>
     <section class="data-card sleep-timeline">
       <div class="data-card__header">
@@ -235,7 +284,9 @@
                 <% @report.car.account_archived_at -> %>
                   已归档
                 <% !settings.enabled -> %>
-                  已停用
+                  仅被动接收 · 主动采集已停用
+                <% gated && (!live || live.state in [:start, :unavailable]) -> %>
+                  等待车辆主动上报活动
                 <% live && live.checking_activity -> %>
                   正在确认在线
                 <% live && live.healthy -> %>
@@ -245,40 +296,64 @@
               <% end %>
             </dd>
           </div>
-          <div>
-            <dt>数据接入</dt>
-            <dd><%= if @report.car.fleet_api, do: "Fleet API", else: "传统接口" %></dd>
-          </div>
-          <div>
-            <dt>状态检查间隔</dt>
-            <dd><%= Vehicle.asleep_interval() %> 秒</dd>
-          </div>
-          <div>
-            <dt>在线确认窗口</dt>
-            <dd>
-              <%= Vehicle.wake_confirmation_seconds(settings) %> 秒 · <%= if is_nil(
-                                                                              settings.wake_confirm_seconds
-                                                                            ),
-                                                                            do: "跟随全局",
-                                                                            else: "单车设置" %>
-            </dd>
-          </div>
-          <div>
-            <dt>闲置后暂停采集</dt>
-            <dd>
-              <%= if settings.use_streaming_api,
-                do: "流连接时 3 分钟",
-                else: duration(settings.suspend_after_idle_min) %>
-            </dd>
-          </div>
-          <div>
-            <dt>采集暂停时长</dt>
-            <dd>
-              <%= if settings.use_streaming_api,
-                do: "流连接时 30 分钟",
-                else: duration(settings.suspend_min) %>
-            </dd>
-          </div>
+          <%= if gated do %>
+            <div>
+              <dt>数据接入</dt><dd>Fleet Telemetry · 官方 API</dd>
+            </div>
+            <div>
+              <dt>触发条件</dt><dd>驾驶员在座、行驶或充电</dd>
+            </div>
+            <div>
+              <dt>静置与休眠</dt><dd>不轮询，不唤醒</dd>
+            </div>
+            <div>
+              <dt>运行中</dt><dd>
+                <%= if settings.enabled,
+                  do: "每 #{TeslaMate.Vehicles.ActivityWindow.interval(settings)} 秒",
+                  else: "仅被动接收" %>
+              </dd>
+            </div>
+            <div>
+              <dt>停止后</dt><dd>最多 60 秒，休眠或断连立即停</dd>
+            </div>
+          <% else %>
+            <div>
+              <dt>数据接入</dt>
+              <dd><%= if @report.car.fleet_api, do: "Fleet API", else: "传统接口" %></dd>
+            </div>
+            <div>
+              <dt>状态检查间隔</dt>
+              <dd>
+                <%= if settings.enabled, do: "#{Vehicle.asleep_interval()} 秒", else: "不轮询" %>
+              </dd>
+            </div>
+            <div>
+              <dt>在线确认窗口</dt>
+              <dd>
+                <%= Vehicle.wake_confirmation_seconds(settings) %> 秒 · <%= if is_nil(
+                                                                                settings.wake_confirm_seconds
+                                                                              ),
+                                                                              do: "跟随全局",
+                                                                              else: "单车设置" %>
+              </dd>
+            </div>
+            <div>
+              <dt>闲置后暂停采集</dt>
+              <dd>
+                <%= if settings.use_streaming_api,
+                  do: "流连接时 3 分钟",
+                  else: duration(settings.suspend_after_idle_min) %>
+              </dd>
+            </div>
+            <div>
+              <dt>采集暂停时长</dt>
+              <dd>
+                <%= if settings.use_streaming_api,
+                  do: "流连接时 30 分钟",
+                  else: duration(settings.suspend_min) %>
+              </dd>
+            </div>
+          <% end %>
         </dl>
         <.link
           :if={TeslaMate.Accounts.admin?(@current_user)}
@@ -287,7 +362,7 @@
         >
           调整采集设置 →
         </.link>
-        <div :if={live && live.wake_log} id="wake-checks">
+        <div :if={!gated && live && live.wake_log} id="wake-checks">
           <h3>静置时的在线确认</h3>
           <p>本次采集器启动后最近 8 组，按首次上线时间排列。每组可包含多次轻量检查。</p>
           <ol>

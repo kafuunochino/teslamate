@@ -76,3 +76,42 @@ EXPOSE 3000
 
 ENTRYPOINT ["tini", "--", "/bin/dash", "/entrypoint.sh"]
 CMD ["bin/teslamate", "start"]
+
+# The optional "single" target bundles the official signing proxy and
+# receiver, without exposing keys or credentials during the image build.
+FROM golang:1.26-trixie AS fleet-commands
+ARG TESLA_COMMAND_REVISION=c5bdbc35ed54bd62d68b0db997c189b6fdffbf2f
+WORKDIR /src
+RUN git clone https://github.com/teslamotors/vehicle-command.git . \
+    && git checkout --detach "$TESLA_COMMAND_REVISION" \
+    && CGO_ENABLED=0 go build -p 2 -trimpath -ldflags '-s -w' -o /tesla-http-proxy ./cmd/tesla-http-proxy
+
+FROM golang:1.26-trixie AS fleet-telemetry
+ARG FLEET_TELEMETRY_REVISION=8fbaa100bd365936dab6ecbf0e2d7070c4d765cb
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends libzmq3-dev libsodium-dev python3 \
+    && git clone https://github.com/teslamotors/fleet-telemetry.git . \
+    && git checkout --detach "$FLEET_TELEMETRY_REVISION"
+COPY deployment/fleet-telemetry/timestamp_mqtt.py /tmp/
+ENV CGO_ENABLED=1 GOMAXPROCS=2 GOMEMLIMIT=768MiB CGO_LDFLAGS="-lstdc++"
+RUN python3 /tmp/timestamp_mqtt.py && go test -p 1 ./datastore/mqtt \
+    && go build -p 1 -trimpath -ldflags '-s -w' -o /fleet-telemetry ./cmd/main.go
+
+FROM app AS single
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        mosquitto libzmq5 libsodium23 curl util-linux bash \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --from=fleet-commands --chmod=555 /tesla-http-proxy /usr/local/bin/
+COPY --from=fleet-telemetry --chmod=555 /fleet-telemetry /usr/local/bin/
+COPY --chmod=444 deployment/single/mosquitto.conf /etc/teslamate-mqtt.conf
+COPY --chmod=555 deployment/single/*.sh /usr/local/bin/
+RUN mkdir -p /mosquitto/data && chown 1883:1883 /mosquitto/data
+ENV DISABLE_MQTT=true TESLAMATE_DEFAULT_PASSIVE=true TESLAMATE_ACTIVITY_ONLY=true
+EXPOSE 8444
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 CMD ["/usr/local/bin/health.sh"]
+ENTRYPOINT ["tini", "--", "/usr/local/bin/start.sh"]
+CMD ["bin/teslamate", "start"]
+
+# Keep the original image contract for non-Fleet and split deployments.
+FROM app AS standard

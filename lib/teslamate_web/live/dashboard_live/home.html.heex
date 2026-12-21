@@ -9,8 +9,7 @@
   <p :if={@refresh_error} class="drive-notice" role="status">数据暂时无法读取，正在重试。</p>
   <header class="page-heading">
     <div>
-      <h1>首页总览</h1>
-      <p>最近 30 天的行程、充电和车辆状态</p>
+      <h1>我的座舱</h1><p>车辆上报与最近采样</p>
     </div>
     <div class="drive-controls">
       <.vehicle_picker :if={@report.cars != []} cars={@report.cars} current_car={@report.car} />
@@ -42,45 +41,98 @@
     <% fresh = snapshot_fresh?(@report, @refreshed_at) %>
     <% trend = history(@report) %>
     <% signals = switches(@report) %>
-    <% pressures = @report.pressures %>
-    <section class="vehicle-hero" aria-label="车辆概况">
-      <div class="alpine-road" aria-hidden="true"></div>
-      <div class="touring-car" aria-hidden="true"></div>
-      <div class="vehicle-hero__identity">
-        <div class="vehicle-hero__meta">
-          <span class={["status-pill", fresh && "is-fresh"]}>
-            <i></i><%= snapshot_label(@report) %>
-          </span>
-          <span>VIN · <%= Fleet.vin_suffix(car) %></span>
-        </div>
-        <h2><%= Fleet.vehicle_label(car) %></h2>
-        <div class="vehicle-hero__power">
-          <.link navigate={~p"/battery?car=#{car.id}"} aria-label="查看电池">
-            <small>电池电量</small>
-            <strong id="home-battery">
-              <%= if is_number(battery), do: "#{battery}%", else: "—" %>
-            </strong>
-            <span :if={is_number(battery)} class="battery-track">
-              <span style={"width: #{min(max(battery,0),100)}%"}></span>
-            </span>
-          </.link>
+    <% pressures = tyre_readings(@report) %>
+    <% sample = latest_sample(@report) %>
+    <section class="vehicle-hero cockpit-hero" aria-label="车辆概况">
+      <div class="studio">
+        <div class="studio-heading">
           <div>
-            <small>额定续航</small>
-            <strong><%= format_number(range, 1) %><span :if={range}> km</span></strong>
+            <small>VIN · <%= Fleet.vin_suffix(car) %></small>
+            <h2><%= Fleet.vehicle_label(car) %></h2>
+          </div>
+          <.link navigate={~p"/driving?car=#{car.id}"} class="instrument-link">
+            <i class="mdi mdi-gauge"></i> 行车仪表盘
+          </.link>
+        </div>
+        <div class="studio-car" aria-hidden="true"></div>
+        <div class="studio-stamp">
+          <.link navigate={~p"/sleep?car=#{car.id}"}><i class="mdi mdi-weather-night"></i><%= snapshot_label(
+            @report
+          ) %></.link>
+          <.link navigate={~p"/signals?car=#{car.id}"}>
+            <i class="mdi mdi-access-point"></i>
+            <%= if sample, do: "最近数据 " <> date_time(sample), else: "等待车辆首次采样" %>
+          </.link>
+        </div>
+      </div>
+      <aside class="energy-dial">
+        <div class="dial-top">
+          <h3>电量与续航</h3>
+          <.link navigate={~p"/battery?car=#{car.id}"}>电池详情 <i class="mdi mdi-chevron-right"></i></.link>
+        </div>
+        <.link navigate={~p"/battery?car=#{car.id}"} class="dial-figure" aria-label="查看电池">
+          <svg viewBox="0 0 240 144" fill="none" aria-hidden="true">
+            <path
+              d="M20 122 A100 100 0 1 1 220 122"
+              stroke-width="14"
+              stroke-linecap="round"
+              stroke="var(--dial-line)"
+            />
+            <path
+              :if={is_number(battery) && battery > 0}
+              d="M20 122 A100 100 0 1 1 220 122"
+              pathLength="100"
+              stroke-dasharray={"#{min(max(battery,0),100)} 100"}
+              stroke-width="14"
+              stroke-linecap="round"
+              stroke="currentColor"
+            />
+            <path
+              d="M37 122 A83 83 0 1 1 203 122"
+              pathLength="101"
+              stroke-dasharray="0.6 4.4"
+              stroke-width="6"
+              stroke="var(--platform-muted)"
+              opacity="0.5"
+            />
+          </svg>
+          <div>
+            <i class="mdi mdi-lightning-bolt"></i>
+            <strong id="home-battery"><%= if is_number(battery),
+              do: "#{round(battery)}%",
+              else: "—" %></strong>
+            <span><%= format_number(range, 1) %><%= if range, do: " km · 额定" %></span>
+          </div>
+        </.link>
+        <div class="dial-info">
+          <div>
+            <small>车内温度</small><b><%= temperature(snapshot_value(@report, :inside_temp)) %></b>
+          </div>
+          <div>
+            <small>车外温度</small><b><%= temperature(snapshot_value(@report, :outside_temp)) %></b>
+          </div>
+          <div>
+            <small>充电上限</small><b><%= if limit = snapshot_value(@report, :charge_limit_soc),
+              do: "#{round(limit)}%",
+              else: "—" %></b>
           </div>
         </div>
-        <p class="last-sample">
-          <i class="mdi mdi-clock-outline"></i>
-          <%= if telemetry_time(@report),
-            do: "采样于 " <> date_time(telemetry_time(@report)),
-            else: "等待车辆首次采样" %>
-        </p>
-      </div>
-      <.link class="hero-open" navigate={~p"/driving?car=#{car.id}"}>
-        <i class="mdi mdi-gauge"></i> 行车仪表盘 <i class="mdi mdi-arrow-right"></i>
-      </.link>
+      </aside>
     </section>
 
+    <nav class="cockpit-tools" aria-label="快捷控制">
+      <.link
+        :for={{action, icon, label} <- shortcuts()}
+        navigate={~p"/controls?car=#{car.id}&action=#{action}"}
+      >
+        <i class={"mdi mdi-#{icon}"}></i><span><%= label %></span>
+      </.link>
+      <.link navigate={~p"/controls?car=#{car.id}"}><i class="mdi mdi-dots-grid"></i><span>全部控制</span></.link>
+    </nav>
+    <header class="period-line">
+      <h2>近 30 天</h2>
+      <.link navigate={~p"/analysis?car=#{car.id}"}>用车分析 <i class="mdi mdi-arrow-right"></i></.link>
+    </header>
     <section class="metrics-grid home-metrics" aria-label="近 30 天统计">
       <.metric_card
         title="行驶距离"
@@ -164,19 +216,28 @@
             <dd><%= if h = snapshot_value(@report, :elevation), do: "#{h} m", else: "—" %></dd>
           </div>
           <div>
-            <dt>车内温度</dt>
-            <dd><%= temperature(snapshot_value(@report, :inside_temp)) %></dd>
+            <dt>电池包电压</dt>
+            <dd>
+              <%= if n = snapshot_value(@report, :pack_voltage),
+                do: "#{format_number(n, 1)} V",
+                else: "—" %>
+            </dd>
           </div>
           <div>
-            <dt>车外温度</dt>
-            <dd><%= temperature(snapshot_value(@report, :outside_temp)) %></dd>
+            <dt>电池包电流</dt>
+            <dd>
+              <%= if n = snapshot_value(@report, :pack_current),
+                do: "#{format_number(n, 1)} A",
+                else: "—" %>
+            </dd>
           </div>
         </dl>
         <div class="snapshot-version">
           <i class="mdi mdi-update"></i>
           软件版本
           <strong>
-            <%= (live && live.version) || (@report.update && @report.update.version) || "—" %>
+            <%= snapshot_value(@report, :version) || (@report.update && @report.update.version) ||
+              "—" %>
           </strong>
         </div>
         <div :if={signals != []} class="signal-tags">
@@ -192,7 +253,12 @@
         <div class="data-card__header">
           <div>
             <p class="section-kicker"><%= if fresh, do: "车辆位置", else: "上次记录位置" %></p>
-            <h2><%= Fleet.address_label((live && live.geofence) || @report.location) %></h2>
+            <h2>
+              <%= if get_in(@report, [:signals, :latitude]) &&
+                       snapshot_value(@report, :latitude) == @report.signals.latitude.value,
+                     do: "车辆上报位置 · " <> date_time(@report.signals.latitude.at),
+                     else: Fleet.address_label((live && live.geofence) || @report.location) %>
+            </h2>
           </div>
           <span class="privacy-badge"><i class="mdi mdi-shield-lock-outline"></i> 仅授权账号可见</span>
         </div>

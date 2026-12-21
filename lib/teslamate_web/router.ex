@@ -119,6 +119,7 @@ defmodule TeslaMateWeb.Router do
     post "/tesla-account/check", TeslaFleetController, :check
     post "/tesla-account/configure", TeslaFleetController, :configure
     delete "/tesla-account", TeslaFleetController, :disconnect
+    post "/tesla-account/invoice", TeslaFleetController, :invoice
     get "/exports/trips.csv", HistoryController, :trips
     get "/exports/charging.csv", HistoryController, :charging
     get "/drive/:id/gpx", DriveController, :gpx
@@ -129,6 +130,10 @@ defmodule TeslaMateWeb.Router do
         {TeslaMateWeb.UserAuth, :ensure_authenticated}
       ] do
       live "/dashboard", DashboardLive.Home, :home, as: :dashboard
+      live "/signals", DashboardLive.Signals, :signals, as: :dashboard
+      live "/controls", DashboardLive.Controls, :controls, as: :dashboard
+      live "/garage", DashboardLive.Garage, :garage, as: :dashboard
+      live "/journey", DashboardLive.Journey, :journey, as: :dashboard
       live "/driving", DashboardLive.Driving, :driving, as: :dashboard
       live "/trips", DashboardLive.Trips, :trips, as: :dashboard
       live "/trips/:id", DashboardLive.Trip, :trip, as: :dashboard
@@ -158,6 +163,7 @@ defmodule TeslaMateWeb.Router do
   scope "/auth/tesla", TeslaMateWeb do
     pipe_through [:browser, :authenticated_user]
     get "/start", TeslaFleetController, :start
+    post "/start", TeslaFleetController, :start
   end
 
   scope "/admin", TeslaMateWeb do

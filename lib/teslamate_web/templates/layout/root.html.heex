@@ -53,7 +53,7 @@
       name="description"
       content="特友会，面向特斯拉车主的车辆数据中心。回顾行程与能耗，了解电池、充电和用车成本，用自己的数据读懂每一次出发。"
     />
-    <meta name="theme-color" content="#0e302f" />
+    <meta name="theme-color" content="#182942" />
     <%= csrf_meta_tag() %>
     <script
       defer
@@ -85,6 +85,7 @@
       <%= @inner_content %>
     <% else %>
       <%= if current_user do %>
+        <% categories = sections(current_user) %>
         <div class="platform-shell">
           <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
           <aside id="platform-sidebar" class="platform-sidebar" aria-label="主菜单">
@@ -107,69 +108,15 @@
             </div>
 
             <nav class="sidebar-nav">
-              <p>我的座舱</p>
-              <.link
-                navigate={Routes.dashboard_path(@conn, :home)}
-                class={nav_class(@conn, "/dashboard")}
-              >
-                <i class="mdi mdi-view-dashboard-outline"></i><span>首页</span>
-              </.link>
-              <.link navigate={~p"/driving"} class={nav_class(@conn, "/driving")}>
-                <i class="mdi mdi-gauge"></i><span>行车仪表盘</span>
-              </.link>
-              <.link
-                navigate={Routes.dashboard_path(@conn, :trips)}
-                class={nav_class(@conn, "/trips")}
-              >
-                <i class="mdi mdi-map-marker-path"></i><span>行程轨迹</span>
-              </.link>
-              <.link
-                navigate={Routes.dashboard_path(@conn, :battery)}
-                class={nav_class(@conn, "/battery")}
-              >
-                <i class="mdi mdi-car-battery"></i><span>电池</span>
-              </.link>
-              <.link
-                navigate={Routes.dashboard_path(@conn, :charging)}
-                class={nav_class(@conn, "/charging")}
-              >
-                <i class="mdi mdi-ev-station"></i><span>充电</span>
-              </.link>
-              <.link
-                navigate={Routes.dashboard_path(@conn, :analysis)}
-                class={nav_class(@conn, "/analysis")}
-              >
-                <i class="mdi mdi-chart-box-outline"></i><span>分析</span>
-              </.link>
-              <.link navigate={~p"/calendar"} class={nav_class(@conn, "/calendar")}>
-                <i class="mdi mdi-calendar-month-outline"></i><span>用车日历</span>
-              </.link>
-              <.link navigate={~p"/sleep"} class={nav_class(@conn, "/sleep")}>
-                <i class="mdi mdi-weather-night"></i><span>休眠记录</span>
-              </.link>
-              <p>管理</p>
-              <.link navigate={~p"/vehicles"} class={nav_class(@conn, "/vehicles")}>
-                <i class="mdi mdi-car-key"></i><span>车辆中心</span>
-              </.link>
-
-              <.link href={~p"/tesla-account"} class={nav_class(@conn, "/tesla-account")}>
-                <i class="mdi mdi-cloud-key-outline"></i><span>Tesla 连接</span>
-              </.link>
-              <.link navigate={~p"/geo-fences"} class={nav_class(@conn, "/geo-fences")}>
-                <i class="mdi mdi-map-marker-radius"></i><span>地理围栏</span>
-              </.link>
-
-              <%= if TeslaMate.Accounts.admin?(current_user) do %>
-                <p>系统管理</p>
-                <.link navigate={~p"/admin/users"} class={nav_class(@conn, "/admin/users")}>
-                  <i class="mdi mdi-account-lock-outline"></i><span>用户与权限</span>
-                </.link>
-                <.link navigate={~p"/admin/settings"} class={nav_class(@conn, "/admin/settings")}>
-                  <i class="mdi mdi-tune-variant"></i><span>系统设置</span>
-                </.link>
-                <.link navigate={~p"/admin/import"} class={nav_class(@conn, "/admin/import")}>
-                  <i class="mdi mdi-database-import-outline"></i><span>数据导入</span>
-                </.link>
+              <%= for {_, label, _, items} <- categories do %>
+                <p><%= label %></p>
+                <.navigation_item
+                  :for={{path, icon, title} <- items}
+                  active={nav_class(@conn, path) != nil}
+                  path={path}
+                  label={title}
+                  icon={icon}
+                />
               <% end %>
             </nav>
 
@@ -188,18 +135,6 @@
             </div>
           </aside>
 
-          <button
-            id="sidebar-desktop-toggle"
-            class="sidebar-desktop-toggle"
-            type="button"
-            aria-label="折叠侧栏"
-            aria-controls="platform-sidebar"
-            aria-expanded="true"
-            title="折叠侧栏"
-          >
-            <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
-          </button>
-
           <div class="platform-main">
             <header class="mobile-topbar platform-topbar">
               <button
@@ -211,11 +146,19 @@
               >
                 <i class="mdi mdi-menu"></i>
               </button>
-              <div class="topbar-context">
-                <span class="brand-mark" aria-hidden="true"></span>
-                <span>特友会</span><i class="mdi mdi-chevron-right" aria-hidden="true"></i>
-                <strong id="current-section"><%= assigns[:page_title] || "控制台" %></strong>
-              </div>
+              <.link navigate="/dashboard" class="app-wordmark" aria-label="特友会首页">
+                <span class="brand-mark" aria-hidden="true"></span>特友会
+              </.link>
+              <nav class="primary-tabs" aria-label="主要分类">
+                <.navigation_item
+                  :for={{id, label, icon, items} <- categories}
+                  category={id}
+                  active={section_active?(@conn, items)}
+                  path={elem(hd(items), 0)}
+                  label={label}
+                  icon={icon}
+                />
+              </nav>
               <div class="topbar-actions">
                 <button
                   id="quick-nav-open"
@@ -238,6 +181,22 @@
               </div>
             </header>
 
+            <div class="section-switch">
+              <nav
+                :for={{id, label, _, items} <- categories}
+                data-subnav={id}
+                aria-label={label <> "页面"}
+                hidden={!section_active?(@conn, items)}
+              >
+                <.navigation_item
+                  :for={{path, icon, title} <- items}
+                  active={nav_class(@conn, path) != nil}
+                  path={path}
+                  label={title}
+                  icon={icon}
+                />
+              </nav>
+            </div>
             <main role="main" class="platform-content">
               <p
                 :for={{key, message} <- @flash}
@@ -269,21 +228,14 @@
               <% end %>
             </footer>
             <nav class="mobile-tabs" aria-label="常用页面">
-              <.link
-                :for={
-                  {path, icon, name} <- [
-                    {~p"/dashboard", "view-dashboard-outline", "首页"},
-                    {~p"/driving", "gauge", "行车"},
-                    {~p"/trips", "map-marker-path", "行程"},
-                    {~p"/charging", "ev-station", "充电"},
-                    {~p"/analysis", "chart-box-outline", "分析"}
-                  ]
-                }
-                navigate={path}
-                class={nav_class(@conn, path)}
-              >
-                <i class={"mdi mdi-#{icon}"} aria-hidden="true"></i><%= name %>
-              </.link>
+              <.navigation_item
+                :for={{id, label, icon, items} <- categories}
+                category={id}
+                active={section_active?(@conn, items)}
+                path={elem(hd(items), 0)}
+                label={label}
+                icon={icon}
+              />
             </nav>
             <dialog id="quick-nav" class="quick-nav" aria-label="快速前往">
               <div class="quick-nav-header">

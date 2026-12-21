@@ -82,9 +82,18 @@ defmodule TeslaMate.Fleet do
           reports
       end)
 
+    signals = TeslaMate.TeslaFleet.Signals.snapshots(ids)
+
     reports =
       Map.new(snapshots, fn {id, position, state, update} ->
-        {id, %{position: position, state: state, update: update, live: live[id]}}
+        {id,
+         %{
+           position: position,
+           state: state,
+           update: update,
+           live: live[id],
+           signals: Map.get(signals, id, %{})
+         }}
       end)
 
     %{cars: cars, reports: reports}
@@ -179,6 +188,7 @@ defmodule TeslaMate.Fleet do
         position: position,
         state: current_state(car.id),
         update: latest_update(car.id),
+        signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
         location: latest_location(car.id),
         drive_stats: drive_stats(car.id, 30),
         charge_stats: summarize_charges(charges),
@@ -209,6 +219,7 @@ defmodule TeslaMate.Fleet do
         | cars: cars,
           car: car,
           live: driving_summary(id),
+          signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
           position: latest_position(id),
           state: current_state(id)
       }
@@ -218,6 +229,61 @@ defmodule TeslaMate.Fleet do
   end
 
   def refresh_home(%User{} = user, _), do: home(user)
+
+  @doc "Mixed timeline. Page inexpensive identifiers first, then load only the visible events."
+  def journey(%User{} = user, requested_car_id, filter, page) do
+    {cars, car} = resolve_vehicle(user, requested_car_id)
+    page = min(10_000, max(1, Repo.parse_id(page, :integer)))
+    filter = if filter in ["drive", "charge", "update"], do: filter, else: "all"
+    types = [{"drive", Drive}, {"charge", ChargingProcess}, {"update", Update}]
+
+    if car do
+      queries =
+        for {kind, schema} <- types, filter == "all" or kind == filter do
+          from entry in schema,
+            where: entry.car_id == ^car.id,
+            select: %{id: entry.id, at: entry.start_date, kind: type(^kind, :string)}
+        end
+
+      timeline = Enum.reduce(queries, fn query, acc -> union_all(acc, ^query) end)
+
+      keys =
+        Repo.all(
+          from t in subquery(timeline),
+            order_by: [desc: t.at, desc: t.kind, desc: t.id],
+            offset: ^((page - 1) * @page_size),
+            limit: ^(@page_size + 1)
+        )
+
+      ids = Enum.take(keys, @page_size)
+
+      records =
+        Map.new(types, fn {kind, schema} ->
+          wanted = for %{kind: ^kind, id: id} <- ids, do: id
+
+          associations =
+            case schema do
+              Drive -> [:start_address, :end_address, :start_geofence, :end_geofence]
+              ChargingProcess -> [:address, :geofence]
+              Update -> []
+            end
+
+          entries =
+            if wanted == [],
+              do: [],
+              else:
+                Repo.all(from row in schema, where: row.car_id == ^car.id and row.id in ^wanted)
+                |> Repo.preload(associations)
+
+          {kind, Map.new(entries, &{&1.id, &1})}
+        end)
+
+      items = for key <- ids, row = records[key.kind][key.id], do: {key.kind, row}
+      %{cars: cars, car: car, page: page, next: length(keys) > @page_size, items: items}
+    else
+      %{cars: cars, car: nil, page: 1, next: false, items: []}
+    end
+  end
 
   def driving(%User{} = user, requested_car_id \\ nil, previous \\ nil) do
     {cars, car} = resolve_vehicle(user, requested_car_id)
@@ -242,6 +308,7 @@ defmodule TeslaMate.Fleet do
         battery_data: battery_readings(car.id, live, position),
         state: current_state(car.id),
         drive: drive,
+        signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
         driving_stats: stats,
         metrics: driving_energy(drive, car, stats),
         pressures: latest_pressures(car.id)
@@ -466,6 +533,7 @@ defmodule TeslaMate.Fleet do
         position: position,
         live: live,
         battery_data: battery_readings(car.id, live, position),
+        cells: TeslaMate.TeslaFleet.Cells.report(car.id),
         history: history.rows,
         history_source: history.source,
         levels: levels,
@@ -628,6 +696,11 @@ defmodule TeslaMate.Fleet do
         position: position,
         battery_data: battery_readings(car.id, live, position)
       })
+      |> then(fn updated ->
+        if page == :battery,
+          do: Map.put(updated, :cells, TeslaMate.TeslaFleet.Cells.report(car.id)),
+          else: updated
+      end)
     end
   end
 

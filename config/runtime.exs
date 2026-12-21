@@ -210,6 +210,11 @@ config :teslamate, TeslaMateWeb.Endpoint,
     Util.get_env("CHECK_ORIGIN", prod: "true", dev: "false", test: "false")
     |> Util.parse_check_origin!()
 
+# A passive installation already knows its vehicles through OAuth or the
+# existing database. Starting the app must not probe the legacy vehicle API.
+config :teslamate, :activity_only, System.get_env("TESLAMATE_ACTIVITY_ONLY") == "true"
+config :teslamate, :passive_default, System.get_env("TESLAMATE_DEFAULT_PASSIVE") == "true"
+
 if System.get_env("DISABLE_MQTT") != "true" or config_env() == :test do
   config :teslamate, :mqtt,
     host: Util.fetch_env!("MQTT_HOST", all: "localhost"),

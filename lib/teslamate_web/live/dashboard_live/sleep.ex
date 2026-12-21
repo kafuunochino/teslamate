@@ -2,12 +2,20 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
   use TeslaMateWeb, :live_view
   alias TeslaMate.{Fleet, Vehicles.Vehicle}
   alias TeslaMateWeb.VisibleRefresh
+  alias TeslaMate.TeslaFleet.Activity
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(page_title: "休眠记录", selected_period: nil, filter: "wake", limit: 12)
+     |> assign(
+       page_title: "休眠记录",
+       event_page: 1,
+       event_filter: "all",
+       selected_period: nil,
+       filter: "wake",
+       limit: 12
+     )
      |> VisibleRefresh.attach(&refresh/1)}
   end
 
@@ -20,6 +28,8 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
        days: params["days"],
        selected_period: nil,
        limit: 12,
+       event_page: 1,
+       event_filter: "all",
        parking_limit: 4
      )
      |> refresh()}
@@ -44,6 +54,16 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
 
   def handle_event("more", _, socket), do: {:noreply, update(socket, :limit, &(&1 + 24))}
 
+  def handle_event("event_filter", %{"source" => filter}, socket) do
+    if List.keymember?(Activity.filters(), filter, 0),
+      do: {:noreply, socket |> assign(event_filter: filter, event_page: 1) |> refresh()},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("event_page", %{"page" => page}, socket) do
+    {:noreply, socket |> assign(event_page: TeslaMate.Repo.parse_id(page, :integer)) |> refresh()}
+  end
+
   def handle_event("more_parking", _, socket),
     do: {:noreply, update(socket, :parking_limit, &(&1 + 8))}
 
@@ -54,7 +74,27 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
   defp refresh(socket) do
     %{current_user: user, car_id: requested, days: days} = socket.assigns
     report = Fleet.sleep(user, requested, days)
-    assign(socket, report: report, days: report.days, car_id: report.car && report.car.id)
+
+    evidence =
+      if report.car,
+        do:
+          Activity.overview(
+            report.car.id,
+            report.profile.start_date,
+            socket.assigns.event_filter,
+            socket.assigns.event_page
+          ),
+        else: %{rows: [], page: 1, counts: %{}, pages: 1}
+
+    assign(socket,
+      events: evidence.rows,
+      event_page: evidence.page,
+      event_count: evidence.counts,
+      event_pages: evidence.pages,
+      report: report,
+      days: report.days,
+      car_id: report.car && report.car.id
+    )
   end
 
   defp filter(periods, "all"), do: periods

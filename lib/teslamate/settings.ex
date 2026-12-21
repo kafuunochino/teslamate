@@ -47,7 +47,16 @@ defmodule TeslaMate.Settings do
     # Do not restart the fleet from inside a transaction. Other collectors
     # keep their sleep windows and open drives intact.
     with {:ok, post} <- pre |> collector_changeset(attrs) |> Repo.update(returning: true) do
-      if pre.enabled != post.enabled, do: Vehicles.sync_settings(pre.car)
+      if pre.enabled != post.enabled do
+        Vehicles.sync_settings(pre.car)
+
+        TeslaMate.TeslaFleet.Activity.record(
+          pre.car.id,
+          if(post.enabled, do: "collector_on", else: "collector_off"),
+          "local"
+        )
+      end
+
       :ok = broadcast(pre.car, post)
       {:ok, post}
     end
