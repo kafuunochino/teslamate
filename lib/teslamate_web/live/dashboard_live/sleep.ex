@@ -15,7 +15,13 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
   def handle_params(params, _uri, socket) do
     {:noreply,
      socket
-     |> assign(car_id: params["car"], days: params["days"], selected_period: nil, limit: 12)
+     |> assign(
+       car_id: params["car"],
+       days: params["days"],
+       selected_period: nil,
+       limit: 12,
+       parking_limit: 4
+     )
      |> refresh()}
   end
 
@@ -37,6 +43,13 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
   end
 
   def handle_event("more", _, socket), do: {:noreply, update(socket, :limit, &(&1 + 24))}
+
+  def handle_event("more_parking", _, socket),
+    do: {:noreply, update(socket, :parking_limit, &(&1 + 8))}
+
+  defp change_text(0), do: "持平"
+  defp change_text(n) when n < 0, do: "下降 #{abs(n)} 个百分点"
+  defp change_text(n), do: "回升 #{n} 个百分点"
 
   defp refresh(socket) do
     %{current_user: user, car_id: requested, days: days} = socket.assigns

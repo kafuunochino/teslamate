@@ -57,4 +57,63 @@ defmodule TeslaMate.SleepProfileTest do
     assert profile.totals.asleep == 0
     assert profile.totals.online == 400
   end
+
+  defp sample(seconds, soc, km), do: %{date: ago(seconds), battery_level: soc, odometer: km}
+
+  test "parking compares adjacent observed endpoints including gains, and ignores overlapping charges" do
+    states = [state(:asleep, 20000, 14000), state(:online, 14000, 13000)]
+    profile = SleepProfile.build(states, [], 1, @now)
+    a = %{id: 1, end_date: ago(18000), last: sample(18000, 70, 5020)}
+
+    b = %{
+      id: 2,
+      start_date: ago(12500),
+      first: sample(12500, 68, 5020.2),
+      end_date: ago(9200),
+      last: sample(9200, 43, 5080)
+    }
+
+    c = %{id: 3, start_date: ago(900), first: sample(900, 44, 5080)}
+    report = SleepProfile.parking([a, b, c], [], profile)
+    assert report.falling == 1 and report.rising == 1
+
+    assert [%{change: 1, coverage: coverage}, %{change: -2, wakes: 1, seconds: 5500}] =
+             report.rows
+
+    assert coverage == 0
+
+    assert [%{change: 1}] =
+             SleepProfile.parking([a, b, c], [{ago(14000), ago(13900)}], profile).rows
+
+    assert [] = SleepProfile.parking([a, b, c], [{ago(14500), nil}], profile).rows
+    assert [_, _] = SleepProfile.parking([a, b, c], [{ago(19500), ago(18000)}], profile).rows
+  end
+
+  test "parking excludes missing, delayed, moving, short and incomplete pairs" do
+    profile = SleepProfile.build([], [], 1, @now)
+    a = %{id: 1, end_date: ago(5000), last: sample(5000, 70, 5020)}
+    b = %{id: 2, start_date: ago(500), first: sample(500, 68, 5020)}
+
+    invalid = [
+      nil,
+      sample(500, nil, 5020),
+      sample(500, -1, 5020),
+      sample(500, 60, nil),
+      sample(500, 65, 5020.8),
+      sample(1000, 60, 5020)
+    ]
+
+    for first <- invalid do
+      assert [] = SleepProfile.parking([a, %{b | first: first}], [], profile).rows
+    end
+
+    assert [] = SleepProfile.parking([%{a | end_date: nil}, b], [], profile).rows
+
+    assert [] =
+             SleepProfile.parking(
+               [a, %{b | start_date: ago(2000), first: sample(2000, 68, 5020)}],
+               [],
+               profile
+             ).rows
+  end
 end

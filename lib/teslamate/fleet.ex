@@ -113,17 +113,40 @@ defmodule TeslaMate.Fleet do
             select: map(s, [:state, :start_date, :end_date])
         )
 
+      drives =
+        Repo.all(
+          from d in Drive,
+            left_join: a in Position,
+            on: a.id == d.start_position_id and a.car_id == d.car_id,
+            left_join: b in Position,
+            on: b.id == d.end_position_id and b.car_id == d.car_id,
+            where:
+              d.car_id == ^car.id and d.start_date < ^now and
+                (is_nil(d.end_date) or d.end_date >= ^since),
+            order_by: [asc: d.start_date, asc: d.id],
+            select: %{
+              id: d.id,
+              start_date: d.start_date,
+              end_date: d.end_date,
+              first: map(a, [:date, :battery_level, :odometer]),
+              last: map(b, [:date, :battery_level, :odometer])
+            }
+        )
+
+      charges =
+        Repo.all(
+          from c in ChargingProcess,
+            where:
+              c.car_id == ^car.id and c.start_date < ^now and
+                (is_nil(c.end_date) or c.end_date > ^since),
+            select: {c.start_date, c.end_date}
+        )
+
       activities =
-        for {schema, kind} <- [{Drive, :drive}, {ChargingProcess, :charging}],
-            {from, to} <-
-              Repo.all(
-                from event in schema,
-                  where:
-                    event.car_id == ^car.id and event.start_date < ^now and
-                      (is_nil(event.end_date) or event.end_date > ^since),
-                  select: {event.start_date, event.end_date}
-              ),
-            do: {kind, from, to}
+        Enum.map(drives, &{:drive, &1.start_date, &1.end_date}) ++
+          Enum.map(charges, fn {a, b} -> {:charging, a, b} end)
+
+      profile = TeslaMate.SleepProfile.build(states, activities, days, now)
 
       %{
         car: Repo.preload(car, :settings),
@@ -131,7 +154,8 @@ defmodule TeslaMate.Fleet do
         days: days,
         live: driving_summary(car.id),
         state: List.last(states),
-        profile: TeslaMate.SleepProfile.build(states, activities, days, now)
+        profile: profile,
+        parking: TeslaMate.SleepProfile.parking(drives, charges, profile)
       }
     else
       Map.put(empty_report(cars), :days, days)

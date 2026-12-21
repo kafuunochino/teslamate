@@ -73,6 +73,62 @@ defmodule TeslaMate.SleepProfile do
     }
   end
 
+  @doc """
+  Compare measured battery percentages across adjacent drives only. Never
+  infer consumed kWh or the cause of a change from rounded percentages.
+  Both endpoints must be close to their event and have matching odometers.
+  """
+  def parking(drives, charges, profile) do
+    pairs =
+      for [before, after_drive] <- Enum.chunk_every(drives, 2, 1, :discard),
+          %DateTime{} = left <- [before.end_date],
+          a = before.last,
+          right = after_drive.start_date,
+          b = after_drive.first,
+          DateTime.compare(left, profile.start_date) != :lt,
+          seconds = DateTime.diff(right, left),
+          seconds >= 3600,
+          valid_endpoint?(a, left) and valid_endpoint?(b, right),
+          abs(b.odometer - a.odometer) <= 0.5,
+          not during_charge?(charges, left, right) do
+        start = DateTime.to_unix(left)
+        finish = DateTime.to_unix(right)
+        observations = Enum.filter(profile.episodes, &(&1.start < finish and &1.finish > start))
+        unknown = Enum.filter(observations, &(&1.state == :unknown))
+        missing = Enum.reduce(unknown, 0, &(min(finish, &1.finish) - max(start, &1.start) + &2))
+
+        %{
+          from: before.id,
+          to: after_drive.id,
+          start: start,
+          finish: finish,
+          seconds: seconds,
+          previous: a.battery_level,
+          next: b.battery_level,
+          change: b.battery_level - a.battery_level,
+          wakes: Enum.count(observations, &(&1.wake? and &1.start >= start)),
+          coverage: max(0, 1 - missing / (finish - start))
+        }
+      end
+
+    %{
+      rows: Enum.reverse(pairs),
+      falling: Enum.count(pairs, &(&1.change < 0)),
+      rising: Enum.count(pairs, &(&1.change > 0))
+    }
+  end
+
+  defp valid_endpoint?(%{date: %DateTime{} = date, battery_level: soc, odometer: km}, edge),
+    do: soc in 0..100 and is_number(km) and km > 0 and abs(DateTime.diff(date, edge)) <= 300
+
+  defp valid_endpoint?(_, _), do: false
+
+  defp during_charge?(charges, left, right) do
+    Enum.any?(charges, fn {start, finish} ->
+      DateTime.before?(start, right) and (is_nil(finish) or DateTime.after?(finish, left))
+    end)
+  end
+
   defp period(start, finish, state) do
     %{
       start: start,

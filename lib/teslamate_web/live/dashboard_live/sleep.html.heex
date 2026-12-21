@@ -108,6 +108,58 @@
       </p>
     </section>
 
+    <% parking = @report.parking %>
+    <% matches = length(parking.rows) %>
+    <section class="data-card parking-history" id="parking-history">
+      <div class="data-card__header">
+        <div>
+          <p class="section-kicker">两次行程之间</p>
+          <h2>停车前后电量</h2>
+        </div>
+        <span :if={matches > 0}>
+          <%= matches %> 段可比较 · <%= parking.falling %> 段下降 · <%= parking.rising %> 段回升
+        </span>
+      </div>
+      <div :if={matches == 0} class="empty-inline">
+        当前范围内没有符合条件的停车记录，可切换到更长的时间范围。
+      </div>
+      <ol :if={matches > 0}>
+        <li :for={p <- Enum.take(parking.rows, @parking_limit)}>
+          <div>
+            <b><i class="mdi mdi-parking"></i> <%= elapsed(p.seconds) %></b>
+            <small>
+              <.link navigate={~p"/trips/#{p.from}"} title="查看到达行程">
+                <%= clock(p.start) %>
+              </.link>
+              至
+              <.link navigate={~p"/trips/#{p.to}"} title="查看出发行程">
+                <%= clock(p.finish) %>
+              </.link>
+            </small>
+          </div>
+          <div>
+            <b><%= p.previous %>% <i class="mdi mdi-arrow-right-thin"></i> <%= p.next %>%</b>
+            <small><%= change_text(p.change) %></small>
+          </div>
+          <div class="parking-wakes">
+            <b><%= if p.coverage > 0, do: "休眠后上线 #{p.wakes} 次", else: "无同期状态记录" %></b>
+            <small>状态覆盖 <%= ratio_percentage(p.coverage) %></small>
+          </div>
+        </li>
+      </ol>
+      <button
+        :if={matches > @parking_limit}
+        class="button is-small"
+        type="button"
+        phx-click="more_parking"
+      >
+        查看更多停车记录
+      </button>
+      <p>
+        只比较间隔至少 1 小时、里程表差值不超过 0.5 km 且没有重叠充电记录的相邻行程。取到达和出发前后 5 分钟内的电量。温度、取整、空调和漏记的充电都可能影响读数，无法据此判断唤醒原因。
+      </p>
+    </section>
+
     <div class="content-grid sleep-detail">
       <section class="data-card">
         <div class="data-card__header">

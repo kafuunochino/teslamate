@@ -61,6 +61,41 @@ defmodule TeslaMateWeb.SleepLiveTest do
     refute has_element?(view, "#state-events", "有行程")
   end
 
+  test "links comparable parking endpoints to the correct trips", %{conn: conn, first: car} do
+    [second] = Repo.all(Drive)
+    arrival_time = DateTime.add(second.start_date, -6_000)
+
+    point = fn time, level ->
+      Repo.insert!(%Position{
+        car_id: car.id,
+        date: time,
+        odometer: 2500.0,
+        battery_level: level,
+        latitude: Decimal.new(32),
+        longitude: Decimal.new(118)
+      })
+    end
+
+    arrival = point.(arrival_time, 82)
+    departure = point.(second.start_date, 80)
+
+    first =
+      Repo.insert!(%Drive{
+        car_id: car.id,
+        start_date: DateTime.add(arrival_time, -1000),
+        end_date: arrival_time,
+        end_position_id: arrival.id
+      })
+
+    Repo.update!(Ecto.Changeset.change(second, start_position_id: departure.id))
+    {:ok, view, _} = live(conn, "/sleep?car=#{car.id}")
+    assert has_element?(view, "#parking-history", "下降 2 个百分点")
+    assert has_element?(view, "#parking-history a[href='/trips/#{first.id}']")
+    assert has_element?(view, "#parking-history a[href='/trips/#{second.id}']")
+    # The wake at the exact start of the outgoing trip is outside the parking interval.
+    assert has_element?(view, "#parking-history", "休眠后上线 0 次")
+  end
+
   @tag platform_role: :member
   test "read-only diagnostics and vehicle overview respect grants", %{
     conn: conn,
