@@ -30,32 +30,32 @@ msgstr ""
 msgid "Charged"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:156
+#: lib/teslamate_web/live/car_live/summary.ex:163
 #, elixir-autogen
 msgid "asleep"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:151
+#: lib/teslamate_web/live/car_live/summary.ex:158
 #, elixir-autogen
 msgid "charging"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:150
+#: lib/teslamate_web/live/car_live/summary.ex:157
 #, elixir-autogen
 msgid "driving"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:155
+#: lib/teslamate_web/live/car_live/summary.ex:162
 #, elixir-autogen
 msgid "offline"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:154
+#: lib/teslamate_web/live/car_live/summary.ex:161
 #, elixir-autogen
 msgid "online"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:152
+#: lib/teslamate_web/live/car_live/summary.ex:159
 #, elixir-autogen
 msgid "updating"
 msgstr ""
@@ -90,12 +90,12 @@ msgstr ""
 msgid "Charge Limit"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:153
+#: lib/teslamate_web/live/car_live/summary.ex:160
 #, elixir-autogen
 msgid "falling asleep"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:157
+#: lib/teslamate_web/live/car_live/summary.ex:164
 #, elixir-autogen
 msgid "unavailable"
 msgstr ""
@@ -115,7 +115,7 @@ msgstr ""
 msgid "Units"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:158
+#: lib/teslamate_web/live/charge_live/cost.html.heex:160
 #: lib/teslamate_web/live/geofence_live/form.html.heex:196
 #, elixir-autogen
 msgid "Back"
@@ -138,22 +138,22 @@ msgid "Idle Time Before Trying to Sleep"
 msgstr ""
 
 #: lib/teslamate_web/live/geofence_live/form.html.heex:106
-#: lib/teslamate_web/live/geofence_live/index.html.heex:61
+#: lib/teslamate_web/live/geofence_live/index.html.heex:67
 #, elixir-autogen
 msgid "Name"
 msgstr ""
 
-#: lib/teslamate_web/live/geofence_live/index.html.heex:62
+#: lib/teslamate_web/live/geofence_live/index.html.heex:68
 #, elixir-autogen
 msgid "Position"
 msgstr ""
 
-#: lib/teslamate_web/live/geofence_live/index.html.heex:63
+#: lib/teslamate_web/live/geofence_live/index.html.heex:69
 #, elixir-autogen
 msgid "Radius"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:166
+#: lib/teslamate_web/live/charge_live/cost.html.heex:168
 #: lib/teslamate_web/live/geofence_live/form.html.heex:200
 #, elixir-autogen
 msgid "Save"
@@ -180,7 +180,7 @@ msgstr ""
 msgid "Signed in successfully"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:159
+#: lib/teslamate_web/live/car_live/summary.ex:166
 #, elixir-autogen
 msgid "Car is unlocked"
 msgstr ""
@@ -190,29 +190,29 @@ msgstr ""
 msgid "Create"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:163
+#: lib/teslamate_web/live/car_live/summary.ex:170
 #: lib/teslamate_web/live/car_live/summary.html.heex:67
 #, elixir-autogen
 msgid "Preconditioning"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:162
+#: lib/teslamate_web/live/car_live/summary.ex:169
 #, elixir-autogen
 msgid "Sentry mode is enabled"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:165
+#: lib/teslamate_web/live/car_live/summary.ex:172
 #: lib/teslamate_web/live/car_live/summary.html.heex:91
 #, elixir-autogen
 msgid "Driver present"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.html.heex:509
+#: lib/teslamate_web/live/car_live/summary.html.heex:503
 #, elixir-autogen
 msgid "cancel sleep attempt"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.html.heex:500
+#: lib/teslamate_web/live/car_live/summary.html.heex:496
 #, elixir-autogen
 msgid "try to sleep"
 msgstr ""
@@ -277,7 +277,7 @@ msgstr ""
 msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:167
+#: lib/teslamate_web/live/car_live/summary.ex:174
 #, elixir-autogen
 msgid "Update in progress"
 msgstr ""
@@ -287,7 +287,7 @@ msgstr ""
 msgid "Windows open"
 msgstr ""
 
-#: lib/teslamate_web/live/geofence_live/index.html.heex:106
+#: lib/teslamate_web/live/geofence_live/index.html.heex:112
 #, elixir-autogen
 msgid "Delete '%{geo_fence}'?"
 msgstr ""
@@ -355,12 +355,12 @@ msgstr ""
 msgid "Geo-fence \"%{name}\" updated"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:172
+#: lib/teslamate_web/live/car_live/summary.ex:183
 #, elixir-autogen
 msgid "An error occurred"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:171
+#: lib/teslamate_web/live/car_live/summary.ex:182
 #, elixir-autogen
 msgid "Timeout"
 msgstr ""
@@ -386,7 +386,7 @@ msgstr ""
 msgid "Cost"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:166
+#: lib/teslamate_web/live/charge_live/cost.html.heex:168
 #, elixir-autogen
 msgid "Saved!"
 msgstr ""
@@ -458,13 +458,13 @@ msgstr ""
 msgid "Doors open"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:96
+#: lib/teslamate_web/live/charge_live/cost.html.heex:98
 #: lib/teslamate_web/live/geofence_live/form.html.heex:137
 #, elixir-autogen
 msgid "Per kWh"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:95
+#: lib/teslamate_web/live/charge_live/cost.html.heex:97
 #, elixir-autogen
 msgid "Total"
 msgstr ""
@@ -517,17 +517,17 @@ msgstr ""
 msgid "Update available"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:160
+#: lib/teslamate_web/live/car_live/summary.ex:167
 #, elixir-autogen
 msgid "Doors are open"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:161
+#: lib/teslamate_web/live/car_live/summary.ex:168
 #, elixir-autogen
 msgid "Trunk is open"
 msgstr ""
 
-#: lib/teslamate_web/live/charge_live/cost.html.heex:97
+#: lib/teslamate_web/live/charge_live/cost.html.heex:99
 #: lib/teslamate_web/live/geofence_live/form.html.heex:138
 #, elixir-autogen
 msgid "Per Minute"
@@ -564,7 +564,7 @@ msgstr ""
 msgid "Your Tesla account is locked due to too many failed sign in attempts. To unlock your account, reset your password"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:166
+#: lib/teslamate_web/live/car_live/summary.ex:173
 #, elixir-autogen
 msgid "Downloading update"
 msgstr ""
@@ -579,7 +579,7 @@ msgstr ""
 msgid "Dog Mode"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:164
+#: lib/teslamate_web/live/car_live/summary.ex:171
 #, elixir-autogen
 msgid "Dog mode is enabled"
 msgstr ""
@@ -838,8 +838,8 @@ msgstr ""
 msgid "row belongs to a different vehicle"
 msgstr ""
 
-#: lib/teslamate_web/live/car_live/summary.ex:141
-#: lib/teslamate_web/live/car_live/summary.ex:146
+#: lib/teslamate_web/live/car_live/summary.ex:148
+#: lib/teslamate_web/live/car_live/summary.ex:153
 #, elixir-autogen
 msgid "VIN %{vin}"
 msgstr ""

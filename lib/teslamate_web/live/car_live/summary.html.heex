@@ -484,39 +484,25 @@
           <% end %>
         </tbody>
       </table>
-      <%= cond do
-        not is_nil(@error) ->
-          link(@error,
-            to: "#",
-            class: "button is-danger is-small is-outlined is-fullwidth",
-            disabled: true
-          )
-
-        @summary.state == :online and
-          !@summary.sentry_mode and
-          !@summary.is_user_present and
-          !@summary.is_preconditioning and
-            @summary.climate_keeper_mode == "off" ->
-          link(gettext("try to sleep"),
-            to: "#",
-            phx_click: "suspend_logging",
-            class:
-              "button is-info is-small is-outlined is-fullwidth" <>
-                if(@loading, do: " is-loading", else: "")
-          )
-
-        @summary.state == :suspended ->
-          link(gettext("cancel sleep attempt"),
-            to: "#",
-            phx_click: "resume_logging",
-            class:
-              "button is-info is-small is-outlined is-fullwidth" <>
-                if(@loading, do: " is-loading", else: "")
-          )
-
-        true ->
-          nil
-      end %>
+      <%= cond do %>
+        <% not is_nil(@error) -> %>
+          <p class="collector-alert" role="alert"><%= @error %></p>
+        <% @summary.state == :online and !@summary.sentry_mode and !@summary.is_user_present and !@summary.is_preconditioning and @summary.climate_keeper_mode == "off" -> %>
+          <button
+            type="button"
+            phx-click="suspend_logging"
+            class={["button is-info is-small is-outlined is-fullwidth", @loading && "is-loading"]}
+            disabled={@loading || @fetching}
+          ><%= gettext("try to sleep") %></button>
+        <% @summary.state == :suspended -> %>
+          <button
+            type="button"
+            phx-click="resume_logging"
+            class={["button is-info is-small is-outlined is-fullwidth", @loading && "is-loading"]}
+            disabled={@loading}
+          ><%= gettext("cancel sleep attempt") %></button>
+        <% true -> %>
+      <% end %>
     </div>
     <nav class="collector-actions" aria-label="车辆数据">
       <a href={~p"/dashboard?car=#{@car.id}"}>

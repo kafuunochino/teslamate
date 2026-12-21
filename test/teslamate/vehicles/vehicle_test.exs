@@ -484,7 +484,10 @@ defmodule TeslaMate.Vehicles.VehicleTest do
          )}
       ]
 
-      :ok = start_vehicle(name, events, last_update: nil)
+      # These tests observe only the first sample. In test mode a second
+      # of polling takes one millisecond and an unrelated idle suspension
+      # can otherwise insert another position during the assertion.
+      :ok = start_vehicle(name, events, last_update: nil, settings: %{polling_interval: 300})
       date = DateTime.from_unix!(now_ts, :millisecond)
 
       assert_receive {:start_state, car, :online, date: _}
@@ -506,7 +509,12 @@ defmodule TeslaMate.Vehicles.VehicleTest do
          )}
       ]
 
-      :ok = start_vehicle(name, events, last_update: %Update{version: "2020.12.5 e2179e0650f0"})
+      :ok =
+        start_vehicle(name, events,
+          last_update: %Update{version: "2020.12.5 e2179e0650f0"},
+          settings: %{polling_interval: 300}
+        )
+
       date = DateTime.from_unix!(now_ts, :millisecond)
 
       assert_receive {:start_state, car, :online, date: _}

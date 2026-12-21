@@ -22,6 +22,7 @@ defmodule TeslaMateWeb.CarLive.Summary do
     assigns = %{
       car: car,
       summary: summary,
+      fetching: busy?,
       fetch_status: busy?,
       fetch_start: System.monotonic_time(),
       fetch_timer: nil,
@@ -70,7 +71,7 @@ defmodule TeslaMateWeb.CarLive.Summary do
      assign(socket,
        error: error_to_str(reason),
        loading: false,
-       error_timeout: Process.send_after(self(), :hide_error, 5_000)
+       error_timeout: :erlang.start_timer(5_000, self(), :hide_error)
      )}
   end
 
@@ -81,7 +82,7 @@ defmodule TeslaMateWeb.CarLive.Summary do
 
   def handle_info({:update_duration, _}, socket), do: {:noreply, socket}
 
-  def handle_info(:hide_error, socket) do
+  def handle_info({:timeout, ref, :hide_error}, %{assigns: %{error_timeout: ref}} = socket) do
     {:noreply, assign(socket, error: nil, error_timeout: nil)}
   end
 
@@ -95,6 +96,7 @@ defmodule TeslaMateWeb.CarLive.Summary do
     cancel_timer(socket.assigns.fetch_timer)
 
     assigns = %{
+      fetching: true,
       fetch_status: true,
       fetch_start: System.monotonic_time(),
       fetch_timer: nil
@@ -111,21 +113,26 @@ defmodule TeslaMateWeb.CarLive.Summary do
       (System.monotonic_time() - socket.assigns.fetch_start) /
         System.convert_time_unit(1, :millisecond, :native)
 
-    assigns =
-      case @min_spinner_visibility_ms - fetch_duration do
-        diff when 0 < diff ->
-          %{fetch_timer: Process.send_after(self(), :set_status_to_false, round(diff))}
+    # The spinner stays visible briefly, the pause action should become
+    # available as soon as the actual read completes.
+    cancel_timer(socket.assigns.fetch_timer)
 
-        _ ->
-          %{fetch_status: false}
+    timer =
+      case @min_spinner_visibility_ms - fetch_duration do
+        diff when 0 < diff -> :erlang.start_timer(round(diff), self(), :stop_spinner)
+        _ -> nil
       end
 
-    {:noreply, assign(socket, assigns)}
+    {:noreply,
+     assign(socket, fetching: false, fetch_status: not is_nil(timer), fetch_timer: timer)}
   end
 
-  def handle_info(:set_status_to_false, socket) do
-    {:noreply, assign(socket, fetch_status: false)}
+  def handle_info({:timeout, ref, :stop_spinner}, %{assigns: %{fetch_timer: ref}} = socket) do
+    {:noreply, assign(socket, fetch_status: false, fetch_timer: nil)}
   end
+
+  def handle_info({:timeout, _, event}, socket) when event in [:stop_spinner, :hide_error],
+    do: {:noreply, socket}
 
   def format_tpms(bar, :psi) when is_number(bar) do
     "#{Float.round(bar * 14.5038, 1)} PSI"
@@ -167,6 +174,10 @@ defmodule TeslaMateWeb.CarLive.Summary do
   defp error_to_str(:update_in_progress), do: gettext("Update in progress")
   defp error_to_str(:busy), do: "正在采集车辆数据，请稍后再试"
   defp error_to_str(:collector_unavailable), do: "采集器已暂停或不可用"
+
+  defp error_to_str({:too_many_request, seconds}) when is_integer(seconds),
+    do: "已达请求频率上限，#{seconds} 秒后重试"
+
   defp error_to_str(:too_many_request), do: "已达请求频率上限，请稍后重试"
   defp error_to_str(:timeout), do: gettext("Timeout")
   defp error_to_str(_other), do: gettext("An error occurred")
@@ -193,9 +204,14 @@ defmodule TeslaMateWeb.CarLive.Summary do
 
   defp humanize_duration(date) do
     case DateTime.utc_now() |> DateTime.diff(date, :second) do
-      dur when dur < 5 -> nil
-      dur when dur > 60 -> dur |> Convert.sec_to_str() |> Enum.reject(&String.ends_with?(&1, "s"))
-      dur -> dur |> Convert.sec_to_str()
+      dur when dur < 5 ->
+        nil
+
+      dur when dur >= 60 ->
+        dur |> Convert.sec_to_str() |> Enum.reject(&String.ends_with?(&1, "s"))
+
+      dur ->
+        dur |> Convert.sec_to_str()
     end
   end
 end

@@ -421,6 +421,15 @@
     margin-bottom: 12px;
     font-size: 0.84rem;
   }
+  .collector-alert {
+    padding: 9px 12px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    color: var(--platform-danger);
+    text-align: center;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
   .collector-actions {
     display: flex;
     justify-content: space-between;

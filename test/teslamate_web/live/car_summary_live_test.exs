@@ -44,11 +44,14 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
 
   defp now, do: (DateTime.utc_now() |> DateTime.to_unix()) * 1000
 
+  # Test polling intervals are milliseconds. Keep these command tests
+  # between reads, the in-flight rejection is covered by WakeGuardTest.
   describe "suspend" do
     @tag :signed_in
     test "suspends logging", %{conn: conn} do
       _car =
         car_fixture(%{
+          polling_interval: 300,
           suspend_min: 60_000,
           suspend_after_idle_min: 60_000,
           use_streaming_api: false
@@ -85,8 +88,15 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert "try to sleep" ==
                html
                |> Floki.parse_document!()
-               |> Floki.find("a[phx-click=suspend_logging]")
+               |> Floki.find("button[phx-click=suspend_logging]")
                |> Floki.text()
+
+      # Prevent duplicate pause requests while a read is in flight.
+      send(view.pid, {:status, true})
+      assert has_element?(view, "button[phx-click=suspend_logging][disabled]")
+      send(view.pid, {:status, false})
+      refute has_element?(view, "button[phx-click=suspend_logging][disabled]")
+      assert has_element?(view, ".spinner:not(.is-hidden)")
 
       # Suspend
       view
@@ -128,7 +138,12 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       test "shows warning if suspending is not possible [#{msg}]", %{conn: conn} do
         settings =
           Map.merge(
-            %{suspend_min: 60_000, suspend_after_idle_min: 60_000, use_streaming_api: false},
+            %{
+              polling_interval: 300,
+              suspend_min: 60_000,
+              suspend_after_idle_min: 60_000,
+              use_streaming_api: false
+            },
             unquote(Macro.escape(settings))
           )
 
@@ -163,15 +178,24 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
                  |> live("/admin/collector")
 
         [view] = live_children(parent_view)
+
+        TestHelper.eventually(
+          fn ->
+            assert table_row(render(view), "Status", unquote(Macro.escape(status)))
+          end,
+          delay: 10,
+          attempts: 50
+        )
+
         render_click(view, :suspend_logging)
 
         assert html = render_async(view)
         assert table_row(html, "Status", unquote(Macro.escape(status)))
 
-        assert [{"a", [_, {"disabled", _}, _], [unquote(msg)]}] =
+        assert [{"p", _, [unquote(msg)]}] =
                  html
                  |> Floki.parse_document!()
-                 |> Floki.find(".button.is-danger")
+                 |> Floki.find(".collector-alert[role=alert]")
       end
     end
   end
@@ -181,6 +205,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
     test "resumes logging", %{conn: conn} do
       _car =
         car_fixture(%{
+          polling_interval: 300,
           suspend_min: 60_000,
           suspend_after_idle_min: 60_000,
           use_streaming_api: false
@@ -214,7 +239,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert "try to sleep" ==
                html
                |> Floki.parse_document!()
-               |> Floki.find("a[phx-click=suspend_logging]")
+               |> Floki.find("button[phx-click=suspend_logging]")
                |> Floki.text()
 
       [view] = live_children(parent_view)
@@ -234,7 +259,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
           assert "cancel sleep attempt" ==
                    html
                    |> Floki.parse_document!()
-                   |> Floki.find("a[phx-click=resume_logging]")
+                   |> Floki.find("button[phx-click=resume_logging]")
                    |> Floki.text()
         end,
         delay: 10,
