@@ -58,6 +58,49 @@ defmodule TeslaMateWeb.AdminUsersLiveTest do
     assert has_element?(refreshed, "h1", "用户与车辆权限")
   end
 
+  test "users and activity filters work independently and do not disclose secrets", c do
+    assert {:ok, _} = Accounts.grant_car(c.current_user, c.member, c.car.id)
+    {:ok, view, _} = live(c.conn, "/admin/users")
+    assert has_element?(view, "#user-row-#{c.member.id}")
+    refute has_element?(view, "#claim-car option[value='#{c.car.id}']")
+
+    view |> form("#user-filter", q: "归属测试车", status: "") |> render_change()
+    refute has_element?(view, "#user-row-#{c.current_user.id}")
+    assert has_element?(view, "#user-row-#{c.member.id}")
+    view |> form("#user-filter", q: "", status: "unbound") |> render_change()
+    refute has_element?(view, "#user-row-#{c.member.id}")
+
+    view
+    |> form("#audit-filter",
+      q: String.upcase(c.member.email),
+      day: "",
+      action: "vehicle_access_granted"
+    )
+    |> render_change()
+
+    assert has_element?(view, "#audit-log .audit-event", c.car.name)
+    assert has_element?(view, "#audit-log .audit-event", c.member.name)
+    refute has_element?(view, "#audit-log .audit-event", "用户注册")
+    view |> form("#audit-filter", q: "%", day: "", action: "") |> render_change()
+    refute has_element?(view, "#audit-log .audit-event")
+    refute has_element?(view, "#user-row-#{c.member.id}")
+  end
+
+  test "claim secrets are hidden after five minutes and timers for old codes are ignored", c do
+    {:ok, view, _} = live(c.conn, "/admin/users")
+    params = %{"claim" => %{"car_id" => c.car.id, "hours" => "1"}}
+    render_submit(view, "create_claim", put_in(params, ["claim", "hours"], "invalid"))
+    refute has_element?(view, "#new-claim-code")
+    render_submit(view, "create_claim", params)
+    [first] = Accounts.list_vehicle_claims(c.current_user)
+    render_submit(view, "create_claim", params)
+    [last, _] = Accounts.list_vehicle_claims(c.current_user)
+    send(view.pid, {:hide_claim, first.id})
+    assert has_element?(view, "#new-claim-code")
+    send(view.pid, {:hide_claim, last.id})
+    refute has_element?(view, "#new-claim-code")
+  end
+
   test "creating and revoking a vehicle claim survives page reloads", %{
     conn: conn,
     current_user: admin,

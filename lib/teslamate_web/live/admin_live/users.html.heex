@@ -1,136 +1,101 @@
-<div class="platform-page">
+<div class="platform-page access-page" id="access-page" data-keep-scroll>
   <header class="page-heading">
     <div>
-      <p class="page-kicker">管理员</p>
+      <p class="page-kicker">系统管理</p>
       <h1>用户与车辆权限</h1>
-      <p>系统创建的第一个账号是唯一管理员，身份固定。其他账号均为普通用户，在此管理账号状态、车辆授权和安全审计。</p>
+      <p>每辆车只能绑定一个账号。系统唯一管理员可查看全部车辆，身份固定。</p>
+    </div>
+    <div class="table-buttons">
+      <button type="button" class="button" phx-click="refresh" phx-disable-with="读取中…">
+        <i class="mdi mdi-refresh"></i>刷新
+      </button>
+      <.link class="button is-primary" navigate={~p"/admin/settings#registration"}>
+        <i class="mdi mdi-account-plus-outline"></i>注册与邀请
+      </.link>
     </div>
   </header>
 
-  <p class="help mb-4">
-    开放注册与内测邀请码请前往 <.link navigate={~p"/admin/settings#registration"}>系统设置 → 注册与邀请</.link> 管理。
-  </p>
-
-  <section class="metrics-grid">
+  <section class="metrics-grid" aria-label="权限概况">
     <.metric_card
-      title="注册用户"
+      title="注册账号"
       value={"#{length(@users)} 人"}
       icon="account-group-outline"
       tone="blue"
     />
     <.metric_card
-      title="有效用户"
-      value={"#{Enum.count(@users, &(&1.status == :active))} 人"}
+      title="有效账号"
+      value={"#{length(@active)} 人"}
       icon="account-check-outline"
       tone="green"
     />
     <.metric_card
-      title="管理员"
-      value={"#{Enum.count(@users, &(&1.role == :admin and &1.status == :active))} 人"}
-      icon="shield-account-outline"
-      tone="violet"
-    />
-    <.metric_card
-      title="采集车辆"
-      value={"#{length(@cars)} 辆"}
-      icon="car-multiple"
+      title="未绑定用户"
+      value={"#{@unbound} 人"}
+      icon="account-clock-outline"
       tone="amber"
     />
+    <.metric_card
+      title="已绑定车辆"
+      value={"#{length(@cars) - length(@available)} / #{length(@cars)} 辆"}
+      icon="car-multiple"
+      tone="violet"
+    />
   </section>
 
-  <section class="data-card admin-action-card">
-    <div class="data-card__header">
-      <div>
-        <p class="section-kicker">自助绑定</p>
-        <h2>生成一次性车辆认领码</h2>
-      </div>
-    </div>
-    <p>认领码只存储哈希，原文仅显示一次；过期或使用后立即失效。</p>
-    <form phx-submit="create_claim" class="inline-admin-form">
-      <div>
-        <label>车辆</label>
-        <div class="select">
-          <select name="claim[car_id]" required>
-            <option value="">请选择</option>
-            <option :for={car <- @cars} value={car.id}>
-              <%= TeslaMate.Fleet.vehicle_label(car) %> · VIN <%= TeslaMate.Fleet.vin_suffix(car) %>
-            </option>
-          </select>
-        </div>
-      </div>
-      <div>
-        <label>有效期</label>
-        <div class="select">
-          <select name="claim[hours]">
-            <option value="1">1 小时</option>
-            <option value="8">8 小时</option>
-            <option value="24" selected>24 小时</option>
-            <option value="72">72 小时</option>
-          </select>
-        </div>
-      </div>
-      <button type="submit" class="button is-primary">生成认领码</button>
-    </form>
+  <nav class="section-nav is-sticky" aria-label="权限管理快捷入口">
+    <a href="#user-list"><i class="mdi mdi-account-group-outline"></i>用户账号</a>
+    <a href="#access-forms"><i class="mdi mdi-car-key"></i>车辆授权</a>
+    <a href="#claim-history"><i class="mdi mdi-ticket-outline"></i>认领记录</a>
+    <a href="#audit-log"><i class="mdi mdi-shield-search"></i>权限审计</a>
+  </nav>
 
-    <div :if={@new_claim} class="claim-secret" role="status">
-      <div>
-        <i class="mdi mdi-alert-circle-outline"></i>
-        <p><strong>请立即安全发送给对应用户</strong> <br />关闭或刷新后将无法再次查看原文。</p>
-      </div>
-      <code id="new-claim-code"><%= @new_claim.code %></code>
-      <button
-        type="button"
-        class="button is-light"
-        phx-hook="CopyText"
-        id="copy-claim-code"
-        data-target="new-claim-code"
+  <% users = matching_users(@users, @user_filters) %>
+  <section class="data-card table-card" id="user-list">
+    <div class="data-card__header">
+      <h2>用户账号 <small>· <%= length(users) %></small></h2>
+      <form
+        class="access-filter"
+        id="user-filter"
+        role="search"
+        phx-change="filter_users"
+        phx-submit="filter_users"
       >
-        <i class="mdi mdi-content-copy"></i>&nbsp;复制
-      </button>
-      <small>
-        <%= TeslaMate.Fleet.vehicle_label(@new_claim.car) %> · 到期 <%= date_time(
-          @new_claim.claim.expires_at
-        ) %>
-      </small>
-    </div>
-  </section>
-
-  <section class="data-card admin-action-card">
-    <div class="data-card__header">
-      <h2>直接授予车辆权限</h2>
-    </div>
-    <form phx-submit="grant_car" class="inline-admin-form">
-      <div>
-        <label>用户</label>
+        <label class="manage-search">
+          <i class="mdi mdi-magnify" aria-hidden="true"></i>
+          <input
+            type="search"
+            class="input"
+            name="q"
+            value={@user_filters.q}
+            maxlength="100"
+            phx-debounce="200"
+            aria-label="搜索用户或车辆"
+            placeholder="姓名、邮箱、车辆或 VIN 后六位"
+          />
+        </label>
         <div class="select">
-          <select name="binding[user_id]" required>
-            <option value="">请选择</option>
-            <option :for={user <- @users} value={user.id}>
-              <%= user.name %> · <%= user.email %>
+          <select name="status" aria-label="筛选账号状态">
+            <option
+              :for={
+                {value, label} <- [
+                  {"", "全部账号"},
+                  {"active", "有效账号"},
+                  {"unbound", "未绑定车辆"},
+                  {"disabled", "已停用"},
+                  {"pending", "注销冷静期"}
+                ]
+              }
+              selected={@user_filters.status == value}
+              value={value}
+            >
+              <%= label %>
             </option>
           </select>
         </div>
-      </div>
-      <div>
-        <label>车辆</label>
-        <div class="select">
-          <select name="binding[car_id]" required>
-            <option value="">请选择</option>
-            <option :for={car <- @cars} value={car.id}>
-              <%= TeslaMate.Fleet.vehicle_label(car) %> · VIN <%= TeslaMate.Fleet.vin_suffix(car) %>
-            </option>
-          </select>
-        </div>
-      </div>
-      <button type="submit" class="button is-primary is-light">授予权限</button>
-    </form>
-  </section>
-
-  <section class="data-card table-card">
-    <div class="data-card__header">
-      <h2>用户账号</h2>
+      </form>
     </div>
-    <div class="responsive-table">
+    <p :if={users == []} class="access-empty">没有符合条件的账号，试试其他姓名或状态。</p>
+    <div :if={users != []} class="responsive-table">
       <table>
         <thead>
           <tr>
@@ -143,181 +108,398 @@
           </tr>
         </thead>
         <tbody>
-          <tr :for={user <- @users} id={"user-row-#{user.id}"}>
-            <td data-label="用户">
-              <strong><%= user.name %></strong><small class="table-subline"><%= user.email %></small>
-            </td>
-            <td data-label="角色">
-              <span class={"role-chip role-chip--#{user.role}"}>
-                <%= if user.is_system_admin, do: "系统唯一管理员", else: "普通用户" %>
-              </span>
-            </td>
-            <td data-label="状态">
-              <span class={"status-chip status-chip--#{user.status}"}>
-                <%= if user.status == :active, do: "有效", else: "已停用" %>
-              </span>
-              <small :if={user.deletion_scheduled_at} class="table-subline">
-                注销冷静期 · <%= date_time(user.deletion_scheduled_at) %> 后自动删除
-              </small>
-            </td>
-            <td data-label="车辆权限">
-              <div class="binding-chips">
-                <span :for={car <- user.cars}>
-                  <%= TeslaMate.Fleet.vehicle_label(car) %>
+          <%= for user <- Enum.take(users, @user_limit) do %>
+            <tr id={"user-row-#{user.id}"}>
+              <td data-label="用户">
+                <strong><%= user.name %></strong><small class="table-subline"><%= user.email %></small>
+              </td>
+              <td data-label="角色">
+                <span class={"role-chip role-chip--#{user.role}"}>
+                  <%= if user.is_system_admin, do: "系统唯一管理员", else: "普通用户" %>
+                </span>
+              </td>
+              <td data-label="状态">
+                <span class={"status-chip status-chip--#{user.status}"}>
+                  <%= cond do %>
+                    <% user.deletion_scheduled_at -> %>
+                      注销冷静期
+                    <% user.status == :active -> %>
+                      有效
+                    <% true -> %>
+                      已停用
+                  <% end %>
+                </span>
+                <small :if={user.deletion_scheduled_at} class="table-subline">
+                  <%= date_time(user.deletion_scheduled_at) %> 后自动删除
+                </small>
+              </td>
+              <td data-label="车辆权限">
+                <div class="binding-chips">
+                  <em :if={user.is_system_admin}>全部车辆</em>
+                  <em :if={!user.is_system_admin and user.cars == []}>未绑定</em>
+                  <span :for={car <- user.cars} title={car_label(car)}>
+                    <%= Fleet.vehicle_label(car) %>
+                    <button
+                      type="button"
+                      phx-click="revoke_car"
+                      phx-value-user-id={user.id}
+                      phx-value-car-id={car.id}
+                      data-confirm={"确认解除「#{user.name}」和「#{car_label(car)}」的绑定？车辆历史会保留。"}
+                      aria-label={"撤销 #{user.name} 对 #{car_label(car)} 的绑定"}
+                    >
+                      <i class="mdi mdi-close"></i>
+                    </button>
+                  </span>
+                </div>
+              </td>
+              <td data-label="最近登录"><%= date_time(user.last_login_at) %></td>
+              <td data-label="操作">
+                <p :if={user.is_system_admin} class="help">固定管理员，不能停用或删除</p>
+                <div :if={!user.is_system_admin} class="table-buttons">
                   <button
                     type="button"
-                    phx-click="revoke_car"
-                    phx-value-user-id={user.id}
-                    phx-value-car-id={car.id}
-                    aria-label="撤销车辆权限"
+                    class="button is-small"
+                    phx-click="update_user"
+                    phx-value-id={user.id}
+                    phx-value-status={if user.status == :active, do: "disabled", else: "active"}
+                    data-confirm={
+                      if user.status == :active, do: "确认停用 #{user.email}？该用户的所有设备将退出登录。"
+                    }
                   >
-                    ×
+                    <%= if user.status == :active, do: "停用", else: "启用" %>
                   </button>
-                </span>
-                <em :if={user.role == :admin}>全部车辆</em><em :if={
-                  user.role != :admin and user.cars == []
-                }>未绑定</em>
-              </div>
-            </td>
-            <td data-label="最近登录"><%= date_time(user.last_login_at) %></td>
-            <td data-label="操作">
-              <p :if={user.is_system_admin} class="help">固定管理员，不能停用或删除</p>
-              <div :if={!user.is_system_admin} class="table-buttons">
-                <button
-                  type="button"
-                  class={"button is-small #{if user.status == :active, do: "is-danger is-light", else: "is-success is-light"}"}
-                  phx-click="update_user"
-                  phx-value-id={user.id}
-                  phx-value-status={if user.status == :active, do: "disabled", else: "active"}
+                  <button
+                    type="button"
+                    class="button is-small is-danger is-light"
+                    phx-click="prepare_delete"
+                    phx-value-id={user.id}
+                    aria-expanded={
+                      to_string(@deletion_target != nil and @deletion_target.id == user.id)
+                    }
+                  >
+                    删除账号
+                  </button>
+                </div>
+              </td>
+            </tr>
+            <tr
+              :if={@deletion_target && @deletion_target.id == user.id}
+              class="access-confirm"
+              id={"confirm-row-#{user.id}"}
+            >
+              <td colspan="6">
+                <div
+                  id="admin-delete-confirmation"
+                  class="account-deletion delete-confirmation"
+                  role="region"
+                  aria-label="删除账号二次确认"
                 >
-                  <%= if user.status == :active, do: "停用", else: "启用" %>
-                </button>
-                <button
-                  type="button"
-                  class="button is-small is-danger is-light"
-                  phx-click="prepare_delete"
-                  phx-value-id={user.id}
-                >
-                  删除账号
-                </button>
-              </div>
-              <div
-                :if={@deletion_target && @deletion_target.id == user.id}
-                id="admin-delete-confirmation"
-                class="account-deletion delete-confirmation"
-                role="region"
-                aria-label="删除账号二次确认"
-              >
-                <h3>二次确认：删除账号</h3>
-                <p>
-                  将立即删除 <strong><%= @deletion_target.email %></strong>，并退出其全部设备、清除 Tesla 授权和个人围栏。
-                </p>
-                <p>车辆历史保留，仅管理员可见。此操作没有冷静期，无法撤销。</p>
-                <form phx-submit="confirm_delete" id="admin-delete-form" class="platform-form">
-                  <label class="label" for="admin-delete-email">输入待删除账号的完整邮箱</label>
-                  <input
-                    id="admin-delete-email"
-                    name="confirmation[email]"
-                    type="email"
-                    class="input"
-                    autocomplete="off"
-                    maxlength="254"
-                    required
-                  />
-                  <label class="label" for="admin-delete-password">管理员当前密码</label>
-                  <input
-                    id="admin-delete-password"
-                    name="confirmation[password]"
-                    type="password"
-                    class="input"
-                    autocomplete="current-password"
-                    maxlength="128"
-                    required
-                  />
-                  <div :if={@deletion_requires_code} class="field">
-                    <label class="label" for="admin-delete-code">管理员动态码或恢复码</label>
+                  <h3>确认删除账号</h3>
+                  <p>
+                    将立即删除 <strong><%= @deletion_target.email %></strong>，并退出其全部设备、清除 Tesla 授权和个人围栏。
+                  </p>
+                  <p>车辆历史保留，仅管理员可见。此操作没有冷静期，无法撤销。</p>
+                  <form
+                    phx-submit="confirm_delete"
+                    id="admin-delete-form"
+                    class="platform-form"
+                    phx-auto-recover="ignore"
+                  >
+                    <label class="label" for="admin-delete-email">输入待删除账号的完整邮箱</label>
                     <input
-                      id="admin-delete-code"
-                      name="confirmation[code]"
-                      type="text"
+                      id="admin-delete-email"
+                      phx-mounted={Phoenix.LiveView.JS.focus()}
+                      name="confirmation[email]"
+                      type="email"
                       class="input"
-                      autocomplete="one-time-code"
-                      maxlength="64"
+                      autocomplete="off"
+                      maxlength="254"
                       required
                     />
-                  </div>
-                  <label class="checkbox">
-                    <input name="confirmation[acknowledge]" type="checkbox" value="true" required />
-                    我已了解此操作无法撤销及车辆历史的保留方式
-                  </label>
-                  <div class="table-buttons">
-                    <button type="button" class="button" phx-click="cancel_delete">取消</button>
-                    <button
-                      type="submit"
-                      class="button is-danger"
-                      phx-disable-with="正在删除…"
-                    >
-                      确认删除账号
-                    </button>
-                  </div>
-                </form>
-              </div>
+                    <label class="label" for="admin-delete-password">管理员当前密码</label>
+                    <input
+                      id="admin-delete-password"
+                      name="confirmation[password]"
+                      type="password"
+                      class="input"
+                      autocomplete="current-password"
+                      maxlength="128"
+                      required
+                    />
+                    <div :if={@deletion_requires_code} class="field">
+                      <label class="label" for="admin-delete-code">管理员动态码或恢复码</label>
+                      <input
+                        id="admin-delete-code"
+                        name="confirmation[code]"
+                        type="text"
+                        class="input"
+                        autocomplete="one-time-code"
+                        maxlength="64"
+                        required
+                      />
+                    </div>
+                    <label class="checkbox">
+                      <input
+                        name="confirmation[acknowledge]"
+                        type="checkbox"
+                        value="true"
+                        required
+                      /> 我已了解此操作无法撤销及车辆历史的保留方式
+                    </label>
+                    <div class="table-buttons">
+                      <button type="button" class="button" phx-click="cancel_delete">取消</button>
+                      <button
+                        type="submit"
+                        class="button is-danger"
+                        phx-disable-with="正在删除…"
+                      >
+                        确认删除账号
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    <button :if={length(users) > @user_limit} class="button access-more" phx-click="more_users">
+      显示更多账号
+    </button>
+  </section>
+
+  <section id="access-forms" class="access-forms">
+    <article class="data-card admin-action-card">
+      <div class="data-card__header">
+        <div>
+          <h2><i class="mdi mdi-account-key-outline"></i> 直接授予车辆权限</h2>
+          <p>授权后，所选用户将能查看该车辆的全部历史。</p>
+        </div>
+      </div>
+      <form phx-submit="grant_car" class="inline-admin-form">
+        <div>
+          <label for="binding-user">有效账号</label>
+          <div class="select">
+            <select id="binding-user" name="binding[user_id]" required>
+              <option value="">选择用户</option>
+              <option :for={user <- @active} value={user.id}>
+                <%= user.name %> · <%= user.email %>
+              </option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="binding-car">车辆</label>
+          <div class="select">
+            <select id="binding-car" name="binding[car_id]" required disabled={@available == []}>
+              <option value=""><%= if @available == [], do: "暂无未绑定车辆", else: "选择车辆" %></option>
+              <option :for={car <- @available} value={car.id}><%= car_label(car) %></option>
+            </select>
+          </div>
+        </div>
+        <button
+          type="submit"
+          class="button is-primary is-light"
+          disabled={@available == []}
+          phx-disable-with="授权中…"
+        >
+          授予权限
+        </button>
+      </form>
+    </article>
+    <article class="data-card admin-action-card">
+      <div class="data-card__header">
+        <div>
+          <h2><i class="mdi mdi-key-outline"></i> 生成一次性车辆认领码</h2>
+          <p>首次绑定成功后，同车其他认领码自动失效。</p>
+        </div>
+      </div>
+      <form phx-submit="create_claim" class="inline-admin-form">
+        <div>
+          <label for="claim-car">车辆</label>
+          <div class="select">
+            <select id="claim-car" name="claim[car_id]" required disabled={@available == []}>
+              <option value=""><%= if @available == [], do: "暂无未绑定车辆", else: "选择车辆" %></option>
+              <option :for={car <- @available} value={car.id}><%= car_label(car) %></option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="claim-expiry">有效期</label>
+          <div class="select">
+            <select id="claim-expiry" name="claim[hours]">
+              <option :for={hours <- [1, 8, 24, 72]} value={hours} selected={hours == 24}>
+                <%= hours %> 小时
+              </option>
+            </select>
+          </div>
+        </div>
+        <button
+          type="submit"
+          class="button is-primary"
+          disabled={@available == []}
+          phx-disable-with="生成中…"
+        >
+          生成认领码
+        </button>
+      </form>
+      <div :if={@new_claim} class="claim-secret" role="status">
+        <p>
+          <strong>
+            <%= Fleet.vehicle_label(@new_claim.car) %> · 到期 <%= date_time(
+              @new_claim.claim.expires_at
+            ) %>
+          </strong>
+        </p>
+        <code id="new-claim-code"><%= @new_claim.code %></code>
+        <p>请通过可信渠道发送。原文 5 分钟后自动隐藏，关闭或刷新后无法再次查看。</p>
+        <div>
+          <button
+            type="button"
+            class="button is-light"
+            phx-hook="CopyText"
+            id="copy-claim-code"
+            data-target="new-claim-code"
+          >
+            <i class="mdi mdi-content-copy"></i>复制
+          </button>
+          <button type="button" class="button" phx-click="hide_claim">隐藏原文</button>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <section class="data-card table-card" id="claim-history">
+    <div class="data-card__header">
+      <div>
+        <h2>认领记录</h2>
+        <p>最近 100 条及全部有效认领码 · 北京时间</p>
+      </div>
+    </div>
+    <p :if={@claims == []} class="access-empty">尚未生成车辆认领码。</p>
+    <div :if={@claims != []} class="responsive-table">
+      <table>
+        <thead>
+          <tr>
+            <th>车辆</th>
+            <th>创建人</th>
+            <th>有效期至</th>
+            <th>状态</th>
+            <th>认领人</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={claim <- Enum.take(@claims, @claim_limit)} id={"claim-row-#{claim.id}"}>
+            <td data-label="车辆">
+              <%= if claim.car, do: Fleet.vehicle_label(claim.car), else: "车辆已移除" %>
+            </td>
+            <td data-label="创建人">
+              <%= (claim.created_by_user && claim.created_by_user.name) || "—" %>
+            </td>
+            <td data-label="有效期至"><%= date_time(claim.expires_at) %></td>
+            <td data-label="状态">
+              <span class={["manage-status", claim_status(claim) == "可用" && "is-good"]}>
+                <%= claim_status(claim) %>
+              </span>
+            </td>
+            <td data-label="认领人">
+              <%= (claim.claimed_by_user && claim.claimed_by_user.name) || "—" %>
+            </td>
+            <td data-label="操作">
+              <button
+                :if={claim_status(claim) == "可用"}
+                type="button"
+                class="button is-small is-danger is-light"
+                phx-click="revoke_claim"
+                phx-value-id={claim.id}
+                data-confirm="确定撤销该认领码？"
+              >
+                撤销
+              </button>
+              <span :if={claim_status(claim) != "可用"}>—</span>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
+    <button
+      :if={length(@claims) > @claim_limit}
+      class="button access-more"
+      phx-click="more_claims"
+    >
+      显示更多记录
+    </button>
   </section>
 
-  <div class="content-grid">
-    <section class="data-card table-card">
-      <div class="data-card__header">
-        <h2>最近认领码</h2>
-      </div>
-      <div class="responsive-table">
-        <table>
-          <thead>
-            <tr>
-              <th>车辆</th>
-              <th>创建人</th>
-              <th>到期</th>
-              <th>状态</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={claim <- @claims}>
-              <td data-label="车辆"><%= TeslaMate.Fleet.vehicle_label(claim.car) %></td>
-              <td data-label="创建人"><%= claim.created_by_user.name %></td>
-              <td data-label="到期"><%= date_time(claim.expires_at) %></td>
-              <td data-label="状态"><%= claim_status(claim) %></td>
-              <td>
-                <button
-                  :if={!claim.claimed_at && !claim.revoked_at}
-                  type="button"
-                  class="button is-small is-danger is-light"
-                  phx-click="revoke_claim"
-                  phx-value-id={claim.id}
-                >
-                  撤销
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="data-card audit-list">
-      <div class="data-card__header">
+  <section class="data-card audit-list" id="audit-log">
+    <div class="data-card__header">
+      <div>
         <h2>权限审计</h2>
+        <p>按北京时间查询全部历史</p>
       </div>
-      <div :for={event <- @audit_events} class="audit-event">
-        <span><i class="mdi mdi-shield-check-outline"></i></span>
-        <div>
-          <strong><%= audit_action_label(event.action) %></strong><small><%= (event.actor_user && event.actor_user.name) || "系统" %> · <%= date_time(event.inserted_at) %></small>
+      <form
+        role="search"
+        class="access-filter"
+        id="audit-filter"
+        phx-submit="filter_audit"
+        phx-change="filter_audit"
+      >
+        <label class="manage-search">
+          <i class="mdi mdi-magnify" aria-hidden="true"></i>
+          <input
+            type="search"
+            class="input"
+            name="q"
+            value={@audit_filters.q}
+            maxlength="100"
+            phx-debounce="300"
+            aria-label="搜索审计记录"
+            placeholder="姓名、邮箱或车辆"
+          />
+        </label>
+        <div class="select">
+          <select name="action" aria-label="筛选操作类型">
+            <option value="">全部操作</option>
+            <option
+              :for={{value, label} <- audit_actions()}
+              value={value}
+              selected={value == @audit_filters.action}
+            >
+              <%= label %>
+            </option>
+          </select>
         </div>
+        <input
+          type="date"
+          name="day"
+          class="input"
+          value={@audit_filters.day}
+          aria-label="筛选操作日期"
+        />
+      </form>
+    </div>
+    <p :if={@audit_events == []} class="access-empty">没有符合条件的审计记录。</p>
+    <div :for={event <- @audit_events} class="audit-event" id={"event-#{event.id}"}>
+      <span><i class="mdi mdi-shield-check-outline"></i></span>
+      <strong><%= audit_action_label(event.action) %></strong>
+      <div>
+        <%= event.actor || "系统或已删除用户" %>
+        <span :if={event.target && !event.same_user}>→ <%= event.target %></span>
+        <span :if={event.car_id}>· <%= event.vehicle || "车辆 ##{event.car_id}" %></span>
       </div>
-    </section>
-  </div>
+      <time datetime={DateTime.to_iso8601(event.inserted_at)}>
+        <%= date_time(event.inserted_at) %>
+      </time>
+    </div>
+    <button
+      :if={@next_event}
+      class="button access-more"
+      phx-click="more_audit"
+      phx-disable-with="读取中…"
+    >
+      查看更早记录<i class="mdi mdi-chevron-down"></i>
+    </button>
+  </section>
 </div>

@@ -1,24 +1,73 @@
 defmodule TeslaMateWeb.AdminLive.Users do
   use TeslaMateWeb, :live_view
 
-  alias TeslaMate.{Accounts, Log}
+  alias TeslaMate.{Accounts, Fleet, Log, Repo}
+  alias TeslaMate.Accounts.Audit
+
+  @page_size 12
+  @audit_defaults %{q: "", action: "", day: ""}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, load(socket, new_claim: nil, deletion_target: nil)}
+    {:ok,
+     socket
+     |> assign(
+       user_filters: %{q: "", status: ""},
+       audit_filters: @audit_defaults,
+       user_limit: @page_size,
+       claim_limit: @page_size,
+       deletion_target: nil,
+       new_claim: nil
+     )
+     |> load([])}
   end
 
   @impl true
+  def handle_event("filter_users", %{"q" => q, "status" => status}, socket)
+      when is_binary(q) and status in ["", "active", "disabled", "unbound", "pending"] do
+    filters = %{q: String.slice(q, 0, 100), status: status}
+
+    {:noreply,
+     assign(socket, user_filters: filters, user_limit: @page_size, deletion_target: nil)}
+  end
+
+  def handle_event("more_users", _, socket),
+    do: {:noreply, update(socket, :user_limit, &(&1 + @page_size))}
+
+  def handle_event("more_claims", _, socket),
+    do: {:noreply, update(socket, :claim_limit, &(&1 + @page_size))}
+
+  def handle_event("filter_audit", %{"q" => q, "action" => action, "day" => day}, socket)
+      when is_binary(q) and is_binary(day) and byte_size(day) <= 10 and is_binary(action) do
+    action = if List.keymember?(audit_actions(), action, 0), do: action, else: ""
+    filters = %{q: String.slice(q, 0, 100), action: action, day: day}
+    {:noreply, socket |> assign(:audit_filters, filters) |> load_audit()}
+  end
+
+  def handle_event("more_audit", _, socket) do
+    case socket.assigns.next_event do
+      nil -> {:noreply, socket}
+      cursor -> {:noreply, load_audit(socket, cursor)}
+    end
+  end
+
+  def handle_event("refresh", _, socket), do: {:noreply, load(socket, new_claim: nil)}
+  def handle_event("hide_claim", _, socket), do: {:noreply, assign(socket, new_claim: nil)}
+
   def handle_event("create_claim", %{"claim" => %{"car_id" => car_id, "hours" => hours}}, socket) do
-    hours = parse_hours(hours)
-
-    case Accounts.create_vehicle_claim(socket.assigns.current_user, car_id, hours: hours) do
-      {:ok, claim, raw_token} ->
-        car = Enum.find(socket.assigns.cars, &(&1.id == claim.car_id))
-        {:noreply, load(socket, new_claim: %{code: raw_token, claim: claim, car: car})}
-
+    with hours when hours in [1, 8, 24, 72] <- Repo.parse_id(hours, :integer),
+         %Log.Car{} = car <-
+           Enum.find(socket.assigns.available, &(&1.id == Repo.parse_id(car_id, :smallint))),
+         {:ok, claim, raw_token} <-
+           Accounts.create_vehicle_claim(socket.assigns.current_user, car.id, hours: hours) do
+      Process.send_after(self(), {:hide_claim, claim.id}, :timer.minutes(5))
+      {:noreply, load(socket, new_claim: %{code: raw_token, claim: claim, car: car})}
+    else
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "无法创建认领码：#{access_error(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "请选择未绑定的车辆和有效期")}
     end
   end
 
@@ -105,34 +154,48 @@ defmodule TeslaMateWeb.AdminLive.Users do
       {:noreply, socket |> put_flash(:success, "车辆权限已撤销") |> load(new_claim: nil)}
     else
       nil -> {:noreply, put_flash(socket, :error, "用户不存在")}
-      {:error, reason} -> {:noreply, put_flash(socket, :error, "撤销失败：#{inspect(reason)}")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, "撤销失败：#{access_error(reason)}")}
     end
   end
 
   def handle_event("revoke_claim", %{"id" => id}, socket) do
     case Accounts.revoke_vehicle_claim(socket.assigns.current_user, id) do
       :ok -> {:noreply, socket |> put_flash(:success, "认领码已撤销") |> load(new_claim: nil)}
-      {:error, reason} -> {:noreply, put_flash(socket, :error, "撤销失败：#{inspect(reason)}")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, "撤销失败：#{access_error(reason)}")}
     end
   end
 
   def handle_event(_, _, socket), do: {:noreply, put_flash(socket, :error, "无效操作，请刷新后重试")}
 
-  defp load(socket, extra) do
-    if Accounts.authorized_admin?(socket.assigns.current_user) do
-      users = Accounts.list_users(socket.assigns.current_user)
+  @impl true
+  def handle_info({:hide_claim, id}, %{assigns: %{new_claim: %{claim: %{id: id}}}} = socket),
+    do: {:noreply, assign(socket, new_claim: nil)}
 
-      assign(
-        socket,
-        [
-          page_title: "用户与车辆权限",
-          deletion_requires_code: Accounts.Security.enabled?(socket.assigns.current_user),
-          users: users,
-          cars: Log.list_cars(),
-          claims: Accounts.list_vehicle_claims(socket.assigns.current_user),
-          audit_events: Accounts.list_audit_events(socket.assigns.current_user, 80)
-        ] ++ extra
+  def handle_info({:hide_claim, _}, socket), do: {:noreply, socket}
+
+  defp load(socket, extra) do
+    actor = socket.assigns.current_user
+
+    if Accounts.authorized_admin?(actor) do
+      users = Accounts.list_users(actor)
+      cars = Log.list_cars() |> Enum.sort_by(& &1.id)
+      bound = users |> Enum.flat_map(& &1.cars) |> MapSet.new(& &1.id)
+      available = Enum.reject(cars, &MapSet.member?(bound, &1.id))
+
+      socket
+      |> assign(
+        page_title: "用户与车辆权限",
+        deletion_requires_code: Accounts.Security.enabled?(actor),
+        deletion_target: nil,
+        users: users,
+        cars: cars,
+        available: available,
+        active: Enum.filter(users, &matches_status?(&1, "active")),
+        unbound: Enum.count(users, &matches_status?(&1, "unbound")),
+        claims: Accounts.list_vehicle_claims(actor)
       )
+      |> assign(extra)
+      |> load_audit()
     else
       socket
       |> put_flash(:error, "管理员权限已变化，请重新登录")
@@ -140,13 +203,40 @@ defmodule TeslaMateWeb.AdminLive.Users do
     end
   end
 
-  defp access_error(:vehicle_already_bound), do: "车辆已有所属账号，请先核对并撤销原归属"
-  defp access_error(_), do: "账号或车辆状态已变化，请刷新后重试"
-
-  defp parse_hours(value) do
-    case Integer.parse(to_string(value)) do
-      {hours, ""} -> hours
-      _ -> 24
-    end
+  defp load_audit(socket, cursor \\ nil) do
+    %{current_user: actor, audit_filters: filters} = socket.assigns
+    {rows, next} = Audit.page(actor, filters, cursor)
+    events = if cursor, do: socket.assigns.audit_events ++ rows, else: rows
+    assign(socket, audit_events: events, next_event: next)
   end
+
+  defp matching_users(users, filters) do
+    term = filters.q |> String.trim() |> String.downcase()
+
+    Enum.filter(users, fn user ->
+      matches_status?(user, filters.status) and
+        (term == "" or
+           String.contains?(String.downcase(user.name <> " " <> user.email), term) or
+           Enum.any?(user.cars, &String.contains?(String.downcase(car_label(&1)), term)))
+    end)
+  end
+
+  defp matches_status?(user, "unbound"), do: !user.is_system_admin and user.cars == []
+
+  defp matches_status?(user, "active"),
+    do: user.status == :active and is_nil(user.deletion_scheduled_at)
+
+  defp matches_status?(user, "disabled"), do: user.status == :disabled
+  defp matches_status?(user, "pending"), do: not is_nil(user.deletion_scheduled_at)
+  defp matches_status?(_, _), do: true
+
+  defp car_label(car) do
+    label = "#{Fleet.vehicle_label(car)} · VIN #{Fleet.vin_suffix(car)}"
+    if car.account_archived_at, do: label <> "（将恢复归档）", else: label
+  end
+
+  defp access_error(:vehicle_already_bound), do: "车辆已有所属账号，请先核对并撤销原归属"
+  defp access_error(:already_claimed), do: "认领码已经使用"
+  defp access_error(:already_revoked), do: "认领码已经撤销"
+  defp access_error(_), do: "账号或车辆状态已变化，请刷新后重试"
 end

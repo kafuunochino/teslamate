@@ -138,13 +138,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .claim-secret {
-    grid-template-columns: minmax(0, 1fr);
-  }
 
-  .claim-secret small {
-    grid-column: auto;
-  }
 }
 
 @media (max-width: 720px) {
@@ -345,21 +339,6 @@
   .table-buttons .button,
   .vehicle-access-card__actions .button {
     flex: 1 1 auto;
-  }
-
-  .binding-chips {
-    max-width: 100%;
-  }
-
-  .binding-chips span,
-  .binding-chips em {
-    font-size: 0.75rem;
-    overflow-wrap: anywhere;
-  }
-
-  .binding-chips button {
-    min-width: 36px;
-    min-height: 44px;
   }
 
   .charge-cost-editor-row > td {

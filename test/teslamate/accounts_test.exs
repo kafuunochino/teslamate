@@ -117,11 +117,54 @@ defmodule TeslaMate.AccountsTest do
 
     [loaded_claim] = Accounts.list_vehicle_claims(admin)
     assert loaded_claim.car.id == car.id
+    assert is_nil(loaded_claim.token_hash)
+    assert is_nil(loaded_claim.created_by_user.password_hash)
     assert loaded_claim.created_by_user.id == admin.id
     assert loaded_claim.claimed_by_user.id == member.id
 
     assert {:error, :invalid_or_expired_claim} =
              Accounts.redeem_vehicle_claim(other_member, raw_code)
+  end
+
+  test "all other codes expire on grant or redemption, including after a later release", c do
+    %{admin: admin, member: member, other_member: other, car: car} = c
+    assert {:ok, claim, raw} = Accounts.create_vehicle_claim(admin, car.id)
+    assert {:ok, _} = Accounts.grant_car(admin, member, car.id)
+    assert Repo.get!(VehicleClaim, claim.id).revoked_at
+    assert {:error, :vehicle_already_bound} = Accounts.create_vehicle_claim(admin, car.id)
+    assert :ok = Accounts.revoke_car(admin, member, car.id)
+    assert {:error, :invalid_or_expired_claim} = Accounts.redeem_vehicle_claim(other, raw)
+
+    assert {:ok, _, first} = Accounts.create_vehicle_claim(admin, car.id)
+    assert {:ok, _, second} = Accounts.create_vehicle_claim(admin, car.id)
+    assert {:ok, _} = Accounts.redeem_vehicle_claim(member, second)
+    assert :ok = Accounts.unbind_own_car(member, car.id)
+    assert {:error, :invalid_or_expired_claim} = Accounts.redeem_vehicle_claim(other, first)
+    refute Accounts.can_access_car?(other, car.id)
+  end
+
+  test "audit history uses local dates, stable cursors and admin-only projections", c do
+    alias TeslaMate.Accounts.{Audit, AuditEvent}
+
+    for id <- 1..15 do
+      Repo.insert!(%AuditEvent{
+        actor_user_id: c.admin.id,
+        action: "vehicle_access_revoked",
+        inserted_at: ~U[2025-12-31 16:00:00.000000Z],
+        metadata: %{"hidden" => id}
+      })
+    end
+
+    filters = %{day: "2026-01-01", q: "", action: "vehicle_access_revoked"}
+    assert {[], nil} = Audit.page(c.member, filters)
+    assert {[], nil} = Audit.page(c.admin, %{filters | day: "2025-12-31"})
+    {first, cursor} = Audit.page(c.admin, filters)
+    assert is_tuple(cursor)
+    {last, nil} = Audit.page(c.admin, filters, cursor)
+    assert length(first ++ last) == 15
+    assert length(Enum.uniq_by(first ++ last, & &1.id)) == 15
+    refute Map.has_key?(hd(first), :metadata)
+    assert Enum.all?(Accounts.list_users(c.admin), &is_nil(&1.password_hash))
   end
 
   test "a member cannot enumerate another user's drive", %{

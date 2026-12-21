@@ -1450,8 +1450,7 @@ body.auth-body {
   font-size: 1.45rem;
 }
 
-.claim-form label,
-.inline-admin-form label {
+.claim-form label {
   display: block;
   margin-bottom: 5px;
   color: var(--platform-muted);
@@ -1468,154 +1467,11 @@ body.auth-body {
   }
 }
 
-.role-chip,
-.status-chip {
-  padding: 5px 8px;
-  border-radius: 99px;
-  color: #20734e;
-  background: #e8f8f0;
-  font-size: 0.63rem;
-  font-style: normal;
-  white-space: nowrap;
-}
-
-.role-chip--admin {
-  color: #6742a8;
-  background: #f0e9ff;
-}
-
-.role-chip--member {
-  color: #3867b8;
-  background: #eaf1ff;
-}
-
-.status-chip--disabled {
-  color: #a7384b;
-  background: #ffecef;
-}
-
 .vehicle-access-card__actions,
 .table-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-}
-
-.inline-admin-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-
-  > div {
-    min-width: 220px;
-    flex: 1;
-  }
-
-  .select,
-  select {
-    width: 100%;
-  }
-}
-
-.admin-action-card > p {
-  margin: -6px 0 16px;
-  color: var(--platform-muted);
-  font-size: 0.72rem;
-}
-
-.claim-secret {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(250px, 1.4fr) auto;
-  align-items: center;
-  gap: 12px;
-  margin-top: 18px;
-  padding: 15px;
-  border: 1px solid #e9c678;
-  border-radius: 12px;
-  background: #fff8e9;
-
-  > div {
-    display: flex;
-    gap: 8px;
-  }
-
-  p {
-    margin: 0;
-    color: #725016;
-    font-size: 0.68rem;
-  }
-
-  code {
-    overflow-x: auto;
-    padding: 9px 11px;
-    border-radius: 8px;
-    color: #352300;
-    background: rgba(255, 255, 255, 0.8);
-    font-size: 0.72rem;
-    white-space: nowrap;
-  }
-
-  small {
-    grid-column: 1 / -1;
-    color: #8d6b2d;
-  }
-}
-
-.binding-chips {
-  display: flex;
-  max-width: 300px;
-  flex-wrap: wrap;
-  gap: 4px;
-
-  span,
-  em {
-    padding: 4px 7px;
-    border-radius: 7px;
-    color: var(--platform-muted);
-    background: var(--platform-surface-soft);
-    font-size: 0.62rem;
-    font-style: normal;
-  }
-
-  button {
-    border: 0;
-    color: var(--platform-danger);
-    background: none;
-    cursor: pointer;
-  }
-}
-
-.audit-list {
-  padding-bottom: 12px;
-}
-
-.audit-event {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 9px;
-  margin: 0 14px;
-  padding: 10px 5px;
-  border-top: 1px solid var(--platform-border);
-
-  > span {
-    color: var(--platform-success);
-  }
-
-  strong,
-  small {
-    display: block;
-  }
-
-  strong {
-    font-size: 0.7rem;
-  }
-
-  small {
-    margin-top: 3px;
-    color: var(--platform-muted);
-    font-size: 0.6rem;
-  }
 }
 
 .platform-flash {
@@ -1915,22 +1771,9 @@ body.auth-body {
     grid-template-columns: 1fr;
   }
 
-  .claim-form__row,
-  .inline-admin-form {
+  .claim-form__row {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .inline-admin-form > div {
-    min-width: 0;
-  }
-
-  .claim-secret {
-    grid-template-columns: 1fr;
-
-    small {
-      grid-column: auto;
-    }
   }
 
 }

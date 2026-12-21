@@ -82,28 +82,26 @@ defmodule TeslaMate.Accounts do
 
   def list_users(%User{} = actor) do
     if active_admin_actor?(actor) do
-      users = User |> order_by([u], asc: u.inserted_at, asc: u.id) |> Repo.all()
+      # The management list only needs public profile and access fields.
+      # Keep password hashes out of the LiveView process.
+      cars = from c in Car, order_by: c.id
 
-      bindings =
-        UserCar
-        |> select([uc], {uc.user_id, uc.car_id})
-        |> Repo.all()
-
-      cars_by_id =
-        bindings
-        |> Enum.map(&elem(&1, 1))
-        |> case do
-          [] -> []
-          ids -> Repo.all(from c in Car, where: c.id in ^ids)
-        end
-        |> Map.new(&{&1.id, &1})
-
-      cars_by_user =
-        bindings
-        |> Enum.group_by(&elem(&1, 0), fn {_user_id, car_id} -> cars_by_id[car_id] end)
-        |> Map.new(fn {user_id, cars} -> {user_id, Enum.reject(cars, &is_nil/1)} end)
-
-      Enum.map(users, &Map.put(&1, :cars, Map.get(cars_by_user, &1.id, [])))
+      Repo.all(
+        from u in User,
+          order_by: [asc: u.inserted_at, asc: u.id],
+          select:
+            struct(u, [
+              :id,
+              :name,
+              :email,
+              :role,
+              :is_system_admin,
+              :status,
+              :deletion_scheduled_at,
+              :last_login_at
+            ]),
+          preload: [cars: ^cars]
+      )
     else
       []
     end
@@ -462,7 +460,9 @@ defmodule TeslaMate.Accounts do
       if is_nil(current), do: Repo.rollback(:not_found)
       role = Map.get(attrs, "role", Map.get(attrs, :role))
 
-      if role && to_string(role) != to_string(current.role), do: Repo.rollback(:role_locked)
+      if role && role not in [current.role, to_string(current.role)],
+        do: Repo.rollback(:role_locked)
+
       if current.is_system_admin, do: Repo.rollback(:system_admin_protected)
 
       changeset =
@@ -552,11 +552,19 @@ defmodule TeslaMate.Accounts do
       if is_nil(car), do: Repo.rollback(:car_not_found)
       binding = bind_exclusive!(target, car, actor.id, allow_archived: true)
       audit(:vehicle_access_granted, actor, target_user: target, car: car)
-      binding
+      {binding, car}
     end)
+    |> resume_restored_vehicle()
   end
 
   def grant_car(_, _, _), do: {:error, :forbidden}
+
+  defp resume_restored_vehicle({:ok, {binding, car}}) do
+    if car.account_archived_at, do: TeslaMate.Vehicles.sync_settings(car)
+    {:ok, binding}
+  end
+
+  defp resume_restored_vehicle(error), do: error
 
   @doc false
   def bind_exclusive!(%User{} = user, %Car{} = car, granted_by_id, opts \\ []) do
@@ -575,6 +583,9 @@ defmodule TeslaMate.Accounts do
             granted_by_user_id: granted_by_id
           })
 
+        # A code for the previous ownership window must never regain
+        # access after a later unbind, including direct and OAuth grants.
+        revoke_outstanding_claims(car.id)
         :ok = TeslaMate.Locations.refresh_car_geofences(car.id)
         binding
 
@@ -588,16 +599,7 @@ defmodule TeslaMate.Accounts do
 
   def revoke_car(%User{} = actor, %User{} = target, car_id) do
     if active_admin_actor?(actor) do
-      id = Repo.parse_id(car_id, :smallint)
-
-      {count, _} =
-        Repo.delete_all(from uc in UserCar, where: uc.user_id == ^target.id and uc.car_id == ^id)
-
-      if count > 0 do
-        audit(:vehicle_access_revoked, actor, target_user: target, car_id: id)
-      end
-
-      :ok
+      release_vehicle(actor, target, car_id, :vehicle_access_revoked)
     else
       {:error, :forbidden}
     end
@@ -607,20 +609,46 @@ defmodule TeslaMate.Accounts do
 
   def unbind_own_car(%User{} = user, car_id) do
     if active_user_id?(user.id) do
-      id = Repo.parse_id(car_id, :smallint)
-
-      {count, _} =
-        Repo.delete_all(from uc in UserCar, where: uc.user_id == ^user.id and uc.car_id == ^id)
-
-      if count > 0 do
-        delete_user_sessions(user)
-        audit(:vehicle_access_relinquished, user, target_user: user, car_id: id)
-      end
-
-      :ok
+      release_vehicle(user, user, car_id, :vehicle_access_relinquished)
     else
       {:error, :forbidden}
     end
+  end
+
+  defp release_vehicle(actor, target, car_id, action) do
+    id = Repo.parse_id(car_id, :smallint)
+
+    case Repo.transaction(fn ->
+           Repo.one(from c in Car, where: c.id == ^id, lock: "FOR UPDATE")
+
+           {count, _} =
+             Repo.delete_all(
+               from uc in UserCar, where: uc.user_id == ^target.id and uc.car_id == ^id
+             )
+
+           if count > 0 do
+             # Older installations can have unused codes on an already bound car.
+             revoke_outstanding_claims(id)
+             if action == :vehicle_access_relinquished, do: delete_user_sessions(target)
+             audit(action, actor, target_user: target, car_id: id)
+           end
+         end) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  defp revoke_outstanding_claims(car_id) do
+    time = now()
+
+    Repo.update_all(
+      from(c in VehicleClaim,
+        where:
+          c.car_id == ^car_id and is_nil(c.claimed_at) and is_nil(c.revoked_at) and
+            c.expires_at > ^time
+      ),
+      set: [revoked_at: time, updated_at: time]
+    )
   end
 
   ## One-time vehicle claims
@@ -628,44 +656,58 @@ defmodule TeslaMate.Accounts do
   def create_vehicle_claim(actor, car_id, opts \\ [])
 
   def create_vehicle_claim(%User{} = actor, car_id, opts) do
-    hours = opts |> Keyword.get(:hours, @default_claim_hours) |> clamp(1, @max_claim_hours)
+    hours = Keyword.get(opts, :hours, @default_claim_hours)
 
-    with true <- active_admin_actor?(actor),
-         %Car{} = car <- Repo.get(Car, Repo.parse_id(car_id, :smallint)),
-         false <- Repo.exists?(from b in UserCar, where: b.car_id == ^car.id) do
-      raw_token = @claim_bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+    result =
+      Repo.transaction(fn ->
+        unless active_admin_actor?(actor), do: Repo.rollback(:forbidden)
+        unless is_integer(hours), do: Repo.rollback(:invalid_expiry)
 
-      claim = %VehicleClaim{
-        car_id: car.id,
-        created_by_user_id: actor.id,
-        token_hash: token_hash(raw_token),
-        expires_at: DateTime.add(now(), hours, :hour)
-      }
-
-      case Repo.insert(claim) do
-        {:ok, claim} ->
-          audit(:vehicle_claim_created, actor,
-            car: car,
-            metadata: %{"expires_at" => DateTime.to_iso8601(claim.expires_at)}
+        car =
+          Repo.one(
+            from c in Car, where: c.id == ^Repo.parse_id(car_id, :smallint), lock: "FOR UPDATE"
           )
 
-          {:ok, claim, raw_token}
+        if is_nil(car), do: Repo.rollback(:car_not_found)
 
-        {:error, changeset} ->
-          {:error, changeset}
-      end
-    else
-      true -> {:error, :vehicle_already_bound}
-      false -> {:error, :forbidden}
-      nil -> {:error, :car_not_found}
+        if Repo.exists?(from b in UserCar, where: b.car_id == ^car.id),
+          do: Repo.rollback(:vehicle_already_bound)
+
+        raw_token =
+          @claim_bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+
+        claim = %VehicleClaim{
+          car_id: car.id,
+          created_by_user_id: actor.id,
+          token_hash: token_hash(raw_token),
+          expires_at: DateTime.add(now(), clamp(hours, 1, @max_claim_hours), :hour)
+        }
+
+        case Repo.insert(claim) do
+          {:ok, claim} ->
+            audit(:vehicle_claim_created, actor,
+              car: car,
+              metadata: %{"expires_at" => DateTime.to_iso8601(claim.expires_at)}
+            )
+
+            {claim, raw_token}
+
+          {:error, changeset} ->
+            Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
+      {:ok, {claim, code}} -> {:ok, claim, code}
+      error -> error
     end
   end
 
   def create_vehicle_claim(_, _, _), do: {:error, :forbidden}
 
-  def redeem_vehicle_claim(%User{} = user, raw_token) when is_binary(raw_token) do
+  def redeem_vehicle_claim(%User{} = user, raw_token)
+      when is_binary(raw_token) and byte_size(raw_token) <= 256 do
     hash = raw_token |> String.trim() |> token_hash()
-    current_time = now()
 
     Repo.transaction(fn ->
       active_user =
@@ -676,6 +718,13 @@ defmodule TeslaMate.Accounts do
         )
 
       if is_nil(active_user), do: Repo.rollback(:invalid_or_expired_claim)
+
+      # Follow the same user -> car -> claims lock order as grants and
+      # account deletion. Recheck the expiry after obtaining the car lock.
+      candidate = from c in VehicleClaim, where: c.token_hash == ^hash, select: c.car_id
+      car = Repo.one(from c in Car, where: c.id in subquery(candidate), lock: "FOR UPDATE")
+      if is_nil(car), do: Repo.rollback(:invalid_or_expired_claim)
+      current_time = now()
 
       claim =
         Repo.one(
@@ -688,7 +737,10 @@ defmodule TeslaMate.Accounts do
 
       if is_nil(claim), do: Repo.rollback(:invalid_or_expired_claim)
 
-      car = Repo.one!(from c in Car, where: c.id == ^claim.car_id, lock: "FOR UPDATE")
+      {1, _} =
+        Repo.update_all(from(c in VehicleClaim, where: c.id == ^claim.id),
+          set: [claimed_at: current_time, claimed_by_user_id: user.id, updated_at: current_time]
+        )
 
       binding =
         case Repo.get_by(UserCar, car_id: car.id) do
@@ -697,30 +749,51 @@ defmodule TeslaMate.Accounts do
           _ -> Repo.rollback(:invalid_or_expired_claim)
         end
 
-      {1, _} =
-        Repo.update_all(from(c in VehicleClaim, where: c.id == ^claim.id),
-          set: [claimed_at: current_time, claimed_by_user_id: user.id, updated_at: current_time]
-        )
-
       audit(:vehicle_claim_redeemed, user,
         target_user: user,
         car_id: claim.car_id,
         metadata: %{"claim_id" => claim.id}
       )
 
-      binding
+      {binding, car}
     end)
+    |> resume_restored_vehicle()
   end
 
   def redeem_vehicle_claim(_, _), do: {:error, :invalid_or_expired_claim}
 
   def list_vehicle_claims(%User{} = actor) do
     if active_admin_actor?(actor) do
-      VehicleClaim
-      |> order_by([c], desc: c.inserted_at)
-      |> limit(100)
-      |> preload([:car, :created_by_user, :claimed_by_user])
-      |> Repo.all()
+      # Keep outstanding codes revocable even after they leave the most
+      # recent 100. The page does not need password hashes or token hashes.
+      latest =
+        from c in VehicleClaim,
+          order_by: [desc: c.inserted_at, desc: c.id],
+          limit: 100,
+          select: c.id
+
+      names = from u in User, select: struct(u, [:id, :name])
+      time = now()
+
+      Repo.all(
+        from c in VehicleClaim,
+          where:
+            c.id in subquery(latest) or
+              (is_nil(c.claimed_at) and is_nil(c.revoked_at) and c.expires_at > ^time),
+          order_by: [desc: c.inserted_at, desc: c.id],
+          select:
+            struct(c, [
+              :id,
+              :car_id,
+              :created_by_user_id,
+              :claimed_by_user_id,
+              :expires_at,
+              :revoked_at,
+              :claimed_at,
+              :inserted_at
+            ]),
+          preload: [:car, created_by_user: ^names, claimed_by_user: ^names]
+      )
     else
       []
     end
