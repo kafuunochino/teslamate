@@ -70,7 +70,14 @@ defmodule TeslaMateWeb.TeslaFleetController do
   end
 
   def check(conn, %{"vin" => vin}) do
-    render_result(conn, TeslaFleet.check_vehicle(conn.assigns.current_user, vin))
+    render_result(
+      conn,
+      TeslaFleet.check_vehicle(
+        conn.assigns.current_user,
+        vin,
+        conn.assigns.current_user_session_token
+      )
+    )
   end
 
   def check(conn, _), do: failure(conn, :unknown_vehicle)
@@ -84,7 +91,8 @@ defmodule TeslaMateWeb.TeslaFleetController do
             conn.assigns.current_user,
             vin,
             seconds,
-            params["groups"] || []
+            params["groups"] || [],
+            conn.assigns.current_user_session_token
           )
 
         _ ->
@@ -131,15 +139,32 @@ defmodule TeslaMateWeb.TeslaFleetController do
   def public_key(conn, _) do
     with {:ok, c} <- Config.get(),
          path when is_binary(path) <- c["public_key_file"],
-         {:ok, pem} <- File.read(path),
-         true <- String.starts_with?(pem, "-----BEGIN PUBLIC KEY-----") do
+         {:ok, pem} <- read_public_key(path) do
       conn
       |> put_resp_content_type("application/x-pem-file")
+      |> put_resp_header("x-content-type-options", "nosniff")
       |> put_resp_header("cache-control", "public, max-age=300")
       |> send_resp(200, pem)
     else
       _ -> send_resp(conn, 404, "Not found")
     end
+  end
+
+  # Serve just the validated public entry. A misconfigured bundle must
+  # never expose the rest of the file through this unauthenticated route.
+  defp read_public_key(path) do
+    with {:ok, %File.Stat{type: :regular, size: n}} when n in 1..4096 <- File.stat(path),
+         {:ok, pem} when byte_size(pem) <= 4096 <- File.read(path),
+         [{:SubjectPublicKeyInfo, _, :not_encrypted} = entry] <- :public_key.pem_decode(pem),
+         _key <- :public_key.pem_entry_decode(entry),
+         canonical = String.trim(:public_key.pem_encode([entry])),
+         true <- String.trim(pem) == canonical do
+      {:ok, canonical <> "\n"}
+    else
+      _ -> :invalid
+    end
+  rescue
+    _ -> :invalid
   end
 
   defp render_page(conn) do

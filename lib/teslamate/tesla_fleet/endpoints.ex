@@ -1,6 +1,7 @@
 defmodule TeslaMate.TeslaFleet.Endpoints do
   @moduledoc false
-  alias TeslaMate.TeslaFleet.{Client, Config, Operations, Scopes}
+  alias TeslaMate.TeslaFleet
+  alias TeslaMate.TeslaFleet.{Client, Config, Scopes}
 
   @details ~w(charge_state climate_state drive_state gui_settings vehicle_config vehicle_state)
   @schedules ~w(charge_schedule_data preconditioning_schedule_data)
@@ -22,16 +23,25 @@ defmodule TeslaMate.TeslaFleet.Endpoints do
     with :ok <- location(op, args, private?),
          :ok <- site(op, args, grant.access),
          :ok <- online(op, vin, grant.access, args),
-         :ok <- pairing(op, vin, grant.access),
-         :ok <- Operations.current(user, session, car, op),
+         :ok <- pairing(op, vin, grant, user, session),
+         :ok <- TeslaFleet.current_grant(user, session, grant, vin),
          {:ok, response} <- execute(op, vin, args, grant.access),
-         {:ok, data} <- normalize(op, vin, response) do
+         {:ok, data} <- normalize(op, vin, response),
+         :ok <- check_response(user, session, grant, vin, op) do
       {:ok, redact(data, op.id, private?, 0)}
     else
       {:error, {:http, 404}} when op.id == "vehicle_data_cached" -> {:error, :no_cache}
       {:error, {:http, 412}} when op.id == "vehicle_data_cached" -> {:error, :cache_unsupported}
       {:error, reason} -> {:error, reason}
       _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp check_response(user, session, grant, vin, op) do
+    case TeslaFleet.current_grant(user, session, grant, vin) do
+      :ok -> :ok
+      _ when op.kind != :read -> {:error, :unknown_result}
+      _ -> {:error, :invalid_state}
     end
   end
 
@@ -83,8 +93,10 @@ defmodule TeslaMate.TeslaFleet.Endpoints do
 
   defp online(_, _, _, _), do: :ok
 
-  defp pairing(%{kind: :command, route: route}, vin, access) when route in [:proxy, :legacy] do
-    with {:ok, %{"response" => status}} when is_map(status) <- fleet_status(vin, access) do
+  defp pairing(%{kind: :command, route: route}, vin, grant, user, session)
+       when route in [:proxy, :legacy] do
+    with :ok <- TeslaFleet.current_grant(user, session, grant, vin),
+         {:ok, %{"response" => status}} when is_map(status) <- fleet_status(vin, grant.access) do
       required = get_in(status, ["vehicle_info", vin, "vehicle_command_protocol_required"])
 
       paired =
@@ -102,7 +114,7 @@ defmodule TeslaMate.TeslaFleet.Endpoints do
     end
   end
 
-  defp pairing(_, _, _), do: :ok
+  defp pairing(_, _, _, _, _), do: :ok
 
   defp execute(%{partner: true, scopes: [scope]} = op, vin, args, _) do
     Client.partner(scope, fn token -> request(op, vin, args, token) end)
@@ -289,8 +301,8 @@ defmodule TeslaMate.TeslaFleet.Endpoints do
 
   # Never copy OAuth credentials, key material, signed URLs or driver PINs
   # into socket state, crash diagnostics, cookies or the rendered page.
-  @hidden ~r/(token|secret|password|authorization|private_key|public_key|pubkey|signature|verification|vault_uuid|challenge|key_hash|pin_code|security_key|session_key|private_data|access_key|password_hash|_url$)/i
-  @location ~r/(latitude|longitude|location_data|destination|route_line|gps_|home_address|work_address|position_data|coordinates)/i
+  @hidden ~r/(token|secret|password|authorization|private_?key|public_?key|pubkey|signature|verification|vault_?uuid|challenge|key_?hash|pin_?code|security_?key|session_?key|private_?data|access_?key|_url$|^(ca|pin|passcode|code|key|access|refresh|authorization|cookie|credentials?|url)$)/i
+  @location ~r/(latitude|longitude|location|destination|route_?line|gps|address|position|coordinates?|(^|_)(lat|lon|lng)($|_))/i
   defp redact(_, _, _, depth) when depth > 12, do: nil
 
   defp redact(data, id, location, depth) when is_map(data) do
@@ -298,7 +310,6 @@ defmodule TeslaMate.TeslaFleet.Endpoints do
         is_binary(key),
         byte_size(key) < 180,
         not Regex.match?(@hidden, key),
-        key not in ~w(ca pin passcode code key access refresh),
         id == "share_invites_create" or key != "share_link",
         location or not Regex.match?(@location, key),
         into: %{},

@@ -5,6 +5,8 @@ defmodule TeslaMateWeb.Endpoint do
     store: :cookie,
     key: "_teslamate_key",
     signing_salt: "yt5O3CAQ",
+    encryption_salt: "teslamate-session-v2",
+    log: false,
     same_site: "Strict",
     secure: Mix.env() == :prod,
     http_only: true,

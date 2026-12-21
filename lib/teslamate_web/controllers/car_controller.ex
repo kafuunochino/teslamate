@@ -5,7 +5,7 @@ defmodule TeslaMateWeb.CarController do
   import Phoenix.LiveView.Controller
 
   alias TeslaMate.Api, warn: false
-  alias TeslaMate.{Log, Vehicles}
+  alias TeslaMate.{Accounts, Vehicles}
 
   plug :redirect_if_importing when action in [:index]
   plug :fetch_signed_in when action in [:index]
@@ -14,21 +14,24 @@ defmodule TeslaMateWeb.CarController do
   action_fallback TeslaMateWeb.FallbackController
 
   def index(conn, _) do
-    live_render(conn, TeslaMateWeb.CarLive.Index,
-      session: %{
-        "settings" => conn.assigns[:settings],
-        "locale" => get_session(conn, :locale),
-        "user_session_token" => get_session(conn, :user_session_token)
-      }
-    )
+    # The encrypted Plug session is available to on_mount. Explicit
+    # LiveView session values are serialized into the browser markup.
+    live_render(conn, TeslaMateWeb.CarLive.Index)
   end
 
   def suspend_logging(conn, %{"id" => id}), do: command(conn, id, &Vehicles.suspend_logging/1)
   def resume_logging(conn, %{"id" => id}), do: command(conn, id, &Vehicles.resume_logging/1)
 
   defp command(conn, id, action) do
-    car = Log.get_car!(id)
+    with %{account_archived_at: nil} = car <-
+           Accounts.get_accessible_car(conn.assigns.current_user, id) do
+      run_command(conn, car, action)
+    else
+      _ -> {:error, :not_found}
+    end
+  end
 
+  defp run_command(conn, car, action) do
     case action.(car.id) do
       :ok ->
         send_resp(conn, :no_content, "")

@@ -8,7 +8,7 @@ defmodule TeslaMate.Locations do
   import Ecto.Query, warn: false
   import TeslaMate.CustomExpressions
 
-  alias __MODULE__.{Address, Geocoder, GeoFence}
+  alias __MODULE__.{Address, GeoFence}
   alias TeslaMate.Log.{Drive, ChargingProcess}
   alias TeslaMate.Settings.GlobalSettings
   alias TeslaMate.{Repo, Settings}
@@ -30,10 +30,16 @@ defmodule TeslaMate.Locations do
 
   @geocoder (case Mix.env() do
                :test -> GeocoderMock
-               _ -> Geocoder
+               _ -> TeslaMate.Locations.Geocoder
              end)
 
-  def find_address(%{latitude: lat, longitude: lng}) do
+  def find_address(position) do
+    if TeslaMate.Maps.geocoding_enabled?(),
+      do: reverse_geocode(position),
+      else: {:error, :geocoding_disabled}
+  end
+
+  defp reverse_geocode(%{latitude: lat, longitude: lng}) do
     %GlobalSettings{language: lang} = Settings.get_global_settings!()
 
     case @geocoder.reverse_lookup(lat, lng, lang) do
@@ -49,6 +55,10 @@ defmodule TeslaMate.Locations do
   end
 
   def refresh_addresses(lang) do
+    if TeslaMate.Maps.geocoding_enabled?(), do: refresh_enabled(lang), else: :ok
+  end
+
+  defp refresh_enabled(lang) do
     Address
     |> Repo.all()
     |> Enum.chunk_every(50)
@@ -79,7 +89,7 @@ defmodule TeslaMate.Locations do
           {:ok, _} = update_address(address, attrs)
 
         {%Address{osm_id: id, osm_type: type} = address, nil} ->
-          case Geocoder.reverse_lookup(address.latitude, address.longitude, lang) do
+          case @geocoder.reverse_lookup(address.latitude, address.longitude, lang) do
             {:ok, %{osm_id: ^id, osm_type: ^type} = attrs} ->
               attrs =
                 Map.take(attrs, [
@@ -94,14 +104,11 @@ defmodule TeslaMate.Locations do
 
               {:ok, _} = update_address(address, attrs)
 
-            {:ok, attrs} ->
-              Logger.warning("""
-              Address does not match! Skipping …
+            {:ok, _} ->
+              Logger.warning("Address identifier changed, skipping refresh")
 
-                osm_id: #{id} -> #{attrs[:osm_id]}
-                osm_type: #{type} -> #{attrs[:osm_type]}
-
-              """)
+            {:error, _} ->
+              Logger.warning("Address lookup unavailable, skipping refresh")
           end
 
           Process.sleep(1500)
@@ -109,7 +116,7 @@ defmodule TeslaMate.Locations do
     end)
   rescue
     e in MatchError ->
-      Logger.error(Exception.format(:error, e, __STACKTRACE__))
+      Logger.error("Address refresh failed")
       {:error, with({:error, reason} <- e.term, do: reason)}
   end
 

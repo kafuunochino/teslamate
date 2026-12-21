@@ -105,31 +105,6 @@ defmodule Util do
   end
 end
 
-config :phoenix,
-  filter_parameters: [
-    "captcha_settings",
-    "captcha_token",
-    "captcha_randstr",
-    "captcha_setup_token",
-    "cf-turnstile-response",
-    "client_secret",
-    "code",
-    "state",
-    "access_token",
-    "refresh_token",
-    "map_settings",
-    "amap_key",
-    "amap_security_code",
-    "jscode",
-    "password",
-    "password_confirmation",
-    "current_password",
-    "claim_code",
-    "token",
-    "access",
-    "refresh"
-  ]
-
 config :teslamate,
   default_geofence: System.get_env("DEFAULT_GEOFENCE")
 

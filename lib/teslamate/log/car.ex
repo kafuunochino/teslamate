@@ -10,7 +10,7 @@ defmodule TeslaMate.Log.Car do
   schema "cars" do
     field :fleet_api, :boolean, default: false
     field :account_archived_at, :utc_datetime_usec
-    field :name, :string
+    field :name, :string, redact: true
     field :efficiency, :float
     field :model, :string
     field :trim_badging, :string
@@ -21,7 +21,7 @@ defmodule TeslaMate.Log.Car do
 
     field :eid, :integer
     field :vid, :integer
-    field :vin, :string
+    field :vin, :string, redact: true
     field :display_priority, :integer
 
     belongs_to :settings, CarSettings

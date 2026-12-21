@@ -111,6 +111,8 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
       |> DateTime.shift_zone!("Asia/Shanghai")
       |> Calendar.strftime("%m-%d %H:%M:%S")
 
+  defp event_time(time), do: TeslaMateWeb.PlatformComponents.sample_time(time, "%m-%d %H:%M:%S")
+
   defp elapsed(seconds) when seconds < 60, do: "#{seconds} 秒"
   defp elapsed(seconds), do: duration(div(seconds, 60))
   defp period_state(:unknown), do: "未记录"

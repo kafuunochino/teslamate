@@ -30,7 +30,12 @@ defmodule TeslaMate.Repair do
   end
 
   @impl true
-  def handle_continue(:repair, %State{limit: limit} = state) do
+  def handle_continue(:repair, state) do
+    if TeslaMate.Maps.geocoding_enabled?(), do: repair(state)
+    {:noreply, state, state.interval}
+  end
+
+  defp repair(%State{limit: limit} = state) do
     # A batch can take hours. Start the next interval after it finishes, and
     # coalesce import notifications that arrived while a lookup was in flight.
     drives =
@@ -83,8 +88,6 @@ defmodule TeslaMate.Repair do
           {:cont, Map.put(cache, key, result)}
       end
     end)
-
-    {:noreply, state, state.interval}
   end
 
   @impl true
@@ -114,6 +117,9 @@ defmodule TeslaMate.Repair do
         Process.sleep(delay)
 
         case Locations.find_address(position) do
+          {:error, :geocoding_disabled} ->
+            :blown
+
           {:error, {:geocoding_failed, _reason}} ->
             :error
 

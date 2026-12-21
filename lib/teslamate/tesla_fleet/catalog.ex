@@ -29,7 +29,7 @@ defmodule TeslaMate.TeslaFleet.Catalog do
   @energy ~w(energy_device_data)
   @energy_write ~w(energy_cmds)
   @week ~w(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
-  @sensitive ~w(door_unlock actuate_trunk window_control sun_roof_control trigger_homelink
+  @sensitive ~w(wake_up door_unlock actuate_trunk window_control sun_roof_control trigger_homelink
     set_sentry_mode remote_start_drive guest_mode erase_user_data set_valet_mode reset_valet_pin
     set_pin_to_drive reset_pin_to_drive_pin clear_pin_to_drive_admin speed_limit_activate
     speed_limit_deactivate speed_limit_clear_pin speed_limit_clear_pin_admin speed_limit_set_limit
@@ -537,7 +537,7 @@ defmodule TeslaMate.TeslaFleet.Catalog do
       ),
       op("vehicle", "wake_up", "手动唤醒", "power-sleep", [],
         kind: :write,
-        help: "这是独立的唤醒请求，可能增加静置耗电。不会接着读取详情或执行其他指令。"
+        help: "手动唤醒需要再次验证身份，可能增加静置耗电。不会接着读取详情或执行其他指令。"
       ),
       op(
         "vehicle",

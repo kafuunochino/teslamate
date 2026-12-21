@@ -100,9 +100,9 @@ defmodule TeslaMate.TeslaFleetOwnershipTest do
       flunk("unauthorized network request")
     end)
 
-    assert {:error, :not_connected} = TeslaFleet.check_vehicle(second, @vin1)
-    assert {:error, :not_connected} = TeslaFleet.configure_vehicle(second, @vin1, 10)
-    assert {:error, :unknown_vehicle} = TeslaFleet.check_vehicle(first, @vin2)
+    assert {:error, :not_connected} = TeslaFleet.check_vehicle(second, @vin1, nil)
+    assert {:error, :not_connected} = TeslaFleet.configure_vehicle(second, @vin1, 10, [], nil)
+    assert {:error, :unknown_vehicle} = TeslaFleet.check_vehicle(first, @vin2, nil)
   end
 
   test "revocation during OAuth exchange cannot resurrect the session or save tokens", %{

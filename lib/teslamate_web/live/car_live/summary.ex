@@ -11,7 +11,16 @@ defmodule TeslaMateWeb.CarLive.Summary do
   on_mount {TeslaMateWeb.UserAuth, :ensure_admin}
 
   @impl true
-  def mount(_params, %{"summary" => %Summary{car: car} = summary} = session, socket) do
+  def mount(_params, %{"car_id" => id} = session, socket) do
+    # Resolve the current local snapshot after the admin session check.
+    # Do not send a serialized copy of the car or its location in a token.
+    case Vehicles.summary(id) do
+      %Summary{car: %{id: ^id}} = summary -> mount_summary(summary, session, socket)
+      _ -> {:ok, redirect(socket, to: ~p"/dashboard")}
+    end
+  end
+
+  defp mount_summary(%Summary{car: car} = summary, session, socket) do
     if connected?(socket) do
       :ok = Vehicles.subscribe_to_summary(car.id)
       :ok = Vehicles.subscribe_to_fetch(car.id)

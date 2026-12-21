@@ -64,42 +64,7 @@ defmodule TeslaMateWeb.LineChart do
           <div class="line-chart__scale" aria-hidden="true">
             <span :for={tick <- @chart.ticks}><%= format_number(tick, @precision) %></span>
           </div>
-          <div
-            class="line-chart__plot"
-            tabindex="0"
-            role="group"
-            aria-labelledby={@id <> "-title"}
-            aria-describedby={@id <> "-help"}
-            data-chart-plot
-          >
-            <svg viewBox="0 0 720 200" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 0H720 M0 50H720 M0 100H720 M0 150H720 M0 200H720" class="line-chart__grid" />
-              <path d={@chart.path} class="line-chart__curve" />
-              <circle
-                :for={point <- @points}
-                cx={point.x}
-                cy={point.y}
-                r={if length(@points) > 90, do: 1.5, else: 3}
-                class="line-chart__point"
-              />
-              <line
-                data-chart-guide
-                x1={@latest.x}
-                x2={@latest.x}
-                y1="0"
-                y2="200"
-                class="line-chart__guide"
-              />
-            </svg>
-            <span
-              data-chart-marker
-              class="line-chart__marker"
-              style={"left: #{@latest.x / 720 * 100}%; top: #{@latest.y / 200 * 100}%"}
-            ></span>
-            <div data-chart-tooltip class="line-chart__tooltip" hidden aria-hidden="true">
-              <span data-tooltip-label></span><strong data-tooltip-value></strong>
-            </div>
-          </div>
+          <.plot id={@id} chart={@chart} points={@points} />
           <div class="line-chart__dates" aria-hidden="true">
             <span :for={point <- axis_points(@points)} style={"left: #{point.x / 720 * 100}%"}>
               <%= point.short_label %>
@@ -126,8 +91,66 @@ defmodule TeslaMateWeb.LineChart do
     """
   end
 
+  attr :id, :string, required: true
+  attr :chart, :map, required: true
+  attr :points, :list, required: true
+  attr :grid, :string, default: "M0 0H720 M0 50H720 M0 100H720 M0 150H720 M0 200H720"
+  attr :details, :boolean, default: false
+  attr :gaps, :string, default: nil
+
+  def plot(assigns) do
+    assigns = assign(assigns, :latest, List.last(assigns.points))
+
+    ~H"""
+    <div
+      class="line-chart__plot"
+      tabindex="0"
+      role="slider"
+      aria-valuemin="1"
+      aria-valuemax={length(@points)}
+      aria-valuenow={length(@points)}
+      aria-valuetext={
+        Enum.join([@latest.label, @latest.formatted] ++ List.wrap(@latest[:details]), " · ")
+      }
+      aria-labelledby={@id <> "-title"}
+      aria-describedby={@id <> "-help"}
+      data-chart-plot
+    >
+      <svg viewBox="0 0 720 200" preserveAspectRatio="none" aria-hidden="true">
+        <path d={@grid} class="line-chart__grid" />
+        <path :if={@gaps} d={@gaps} class="line-chart__gap" />
+        <path d={@chart.path} class="line-chart__curve" />
+        <circle
+          :for={point <- @points}
+          cx={point.x}
+          cy={point.y}
+          r={if length(@points) > 90, do: 1.5, else: 3}
+          class="line-chart__point"
+        />
+        <line
+          data-chart-guide
+          x1={@latest.x}
+          x2={@latest.x}
+          y1="0"
+          y2="200"
+          class="line-chart__guide"
+        />
+      </svg>
+      <span
+        data-chart-marker
+        class="line-chart__marker"
+        style={"left: #{@latest.x / 720 * 100}%; top: #{@latest.y / 200 * 100}%"}
+      ></span>
+      <div data-chart-tooltip class="line-chart__tooltip" hidden aria-hidden="true">
+        <span data-tooltip-label></span><strong data-tooltip-value></strong>
+        <span :if={@details} data-tooltip-details></span>
+      </div>
+    </div>
+    """
+  end
+
   # Keep missing samples as gaps; zero is a real reading, never a missing value.
-  def geometry(rows, max_gap, zero) do
+  def geometry(rows, max_gap, zero, spacing \\ :time) do
     rows =
       rows
       |> Enum.map(fn row ->
@@ -149,11 +172,19 @@ defmodule TeslaMateWeb.LineChart do
     start = if rows == [], do: 0, else: hd(rows).time
     finish = if rows == [], do: 0, else: List.last(rows).time
 
+    last = length(rows) - 1
+
     {points, parts, _previous} =
-      Enum.reduce(rows, {[], [], nil}, fn row, {points, parts, previous} ->
+      rows
+      |> Enum.with_index()
+      |> Enum.reduce({[], [], nil}, fn {row, index}, {points, parts, previous} ->
         if is_number(row.value) do
           x =
-            if start == finish, do: 360.0, else: 12 + (row.time - start) / (finish - start) * 696
+            cond do
+              start == finish -> 360.0
+              spacing == :samples -> 12 + index / last * 696
+              true -> 12 + (row.time - start) / (finish - start) * 696
+            end
 
           y = 200 - (row.value - low) / (high - low) * 200
           point = Map.merge(row, %{x: Float.round(x, 2), y: Float.round(y, 2)})
@@ -195,7 +226,7 @@ defmodule TeslaMateWeb.LineChart do
   defp timestamp(%NaiveDateTime{} = value),
     do: value |> DateTime.from_naive!("Etc/UTC") |> timestamp()
 
-  defp timestamp(%DateTime{} = value), do: DateTime.to_unix(value, :millisecond) / 1000
+  defp timestamp(%DateTime{} = value), do: DateTime.to_unix(value, :microsecond) / 1_000_000
 
   defp period_label(value, "time"),
     do: date_time(value) <> Calendar.strftime(local_time(value), ":%S")

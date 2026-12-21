@@ -35,6 +35,7 @@ function chart(points = samples) {
   );
   nodes.tooltipLabel = { textContent: "" };
   nodes.tooltipValue = { textContent: "" };
+  nodes.tooltipDetails = { textContent: "" };
   const context = {
     ...LineChart,
     el: {
@@ -42,6 +43,7 @@ function chart(points = samples) {
       querySelector(selector) {
         if (selector === "[data-tooltip-label]") return nodes.tooltipLabel;
         if (selector === "[data-tooltip-value]") return nodes.tooltipValue;
+        if (selector === "[data-tooltip-details]") return nodes.tooltipDetails;
         return nodes[selector.slice(12, -1)];
       },
     },
@@ -127,4 +129,84 @@ test("playback follows recorded times, holding the last sample across a gap", ()
   assert.equal(playbackIndex(series, 59), 2);
   assert.equal(playbackIndex(series, 60), 3);
   assert.equal(playbackIndex(series, 92), 4);
+});
+
+test("battery readings stay visible after lifting a finger and across a live refresh", () => {
+  const series = samples.map((p, i) => ({
+    ...p,
+    formatted: "压差 8.0 mV",
+    details: "最低 4.016 V · #" + i + "\n最高 4.024 V",
+  }));
+  const c = chart(series);
+  c.event("pointerdown", { clientX: 457, pointerType: "touch" });
+  c.event("pointerleave", { pointerType: "touch" });
+  assert.equal(c.nodes.tooltip.hidden, false);
+  assert.equal(c.nodes.tooltipDetails.textContent, series[2].details);
+  assert.match(c.nodes.plot.attrs["aria-valuetext"], /4.016 V · #2/);
+  c.context.el.dataset.points = JSON.stringify([
+    ...series,
+    { ...series[1], label: "2026-09-23", time: 40 },
+  ]);
+  c.context.updated();
+  assert.equal(c.nodes.tooltip.hidden, false);
+  assert.equal(c.nodes.plot.attrs["aria-valuenow"], "3");
+  assert.equal(c.nodes.tooltipLabel.textContent, series[2].label);
+  c.event("pointerdown", { clientX: 103, pointerType: "touch" });
+  c.event("pointermove", { clientX: 192, pointerType: "touch", buttons: 1 });
+  assert.equal(c.nodes.tooltipDetails.textContent, series[1].details);
+  c.event("pointercancel");
+  assert.equal(c.nodes.tooltip.hidden, true);
+});
+
+test("a single measurement has keyboard and pointer access with no interpolated reading", () => {
+  const c = chart([{ ...samples[1], x: 360, y: 100 }]);
+  c.event("pointerdown", { clientX: 300, pointerType: "touch" });
+  c.event("keydown", { key: "ArrowUp" });
+  assert.equal(c.nodes.plot.attrs["aria-valuenow"], "1");
+  assert.equal(c.nodes.marker.style.left, "50%");
+  assert.equal(c.nodes.tooltipLabel.textContent, samples[1].label);
+  c.event("keydown", { key: "Escape" });
+  assert.equal(c.nodes.tooltip.hidden, true);
+});
+
+test("the small-screen buttons step through every point, preserve units and release listeners", () => {
+  const c = chart();
+  const handlers = new Map();
+  const button = (name) => ({
+    attrs: {},
+    setAttribute(key, value) {
+      this.attrs[key] = value;
+    },
+    addEventListener(key, fn) {
+      handlers.set(name + key, fn);
+    },
+    removeEventListener(key, fn) {
+      if (handlers.get(name + key) === fn) handlers.delete(name + key);
+    },
+  });
+  Object.assign(c.nodes, {
+    steps: button("steps"),
+    prev: button("prev"),
+    next: button("next"),
+    index: {},
+  });
+  c.context.updated();
+  assert.equal(c.nodes.index.textContent, "3 / 3");
+  assert.equal(c.nodes.next.attrs["aria-disabled"], "true");
+  const click = (name) =>
+    handlers.get(name + "click")({ currentTarget: c.nodes[name] });
+  click("prev");
+  assert.equal(c.nodes.index.textContent, "2 / 3");
+  assert.equal(c.nodes.tooltip.hidden, false);
+  assert.equal(c.nodes.tooltipValue.textContent, "62.45 kWh");
+  click("prev");
+  click("prev");
+  assert.equal(c.nodes.prev.attrs["aria-disabled"], "true");
+  assert.equal(c.nodes.tooltipLabel.textContent, samples[0].label);
+  click("next");
+  assert.equal(c.nodes.plot.attrs["aria-valuenow"], "2");
+  handlers.get("stepskeydown")({ key: "Escape" });
+  assert.equal(c.nodes.tooltip.hidden, true);
+  c.context.destroyed();
+  assert.equal(handlers.size, 0);
 });

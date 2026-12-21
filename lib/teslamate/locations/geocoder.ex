@@ -16,7 +16,13 @@ defmodule TeslaMate.Locations.Geocoder do
     )
   end
 
-  defp get(url, opts), do: Tesla.get(client(), url, opts)
+  # An administrator can stop an in-progress history batch. Recheck just
+  # before each outbound call, including language refresh and fallback.
+  defp get(url, opts) do
+    if TeslaMate.Maps.geocoding_enabled?(),
+      do: Tesla.get(client(), url, opts),
+      else: {:error, :geocoding_disabled}
+  end
 
   def reverse_lookup(lat, lon, lang \\ "en") do
     opts = [

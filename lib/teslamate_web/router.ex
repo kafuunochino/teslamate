@@ -83,6 +83,7 @@ defmodule TeslaMateWeb.Router do
 
   pipeline :api_origin_check do
     plug TeslaMateWeb.Plugs.ApiOriginCheck
+    plug :protect_from_forgery
   end
 
   scope "/", TeslaMateWeb do

@@ -78,14 +78,15 @@ defmodule TeslaMate.TeslaFleet.Operations do
   end
 
   def issue(%User{} = user, token, car_id, id) when is_binary(token) do
-    with %{id: ^id} = op <- Catalog.fetch(id),
+    with %User{id: uid} when uid == user.id <- Accounts.get_user_by_session_token(token),
+         %{id: ^id} = op <- Catalog.fetch(id),
          {:ok, car} <- resolve(user, op, car_id),
          :ok <- available(op, context(user), car),
          %Connection{} = grant <- TeslaFleet.connection(user) do
       payload =
         {binding(user, token, car, op), grant.id, grant.updated_at, :crypto.strong_rand_bytes(24)}
 
-      {:ok, Phoenix.Token.sign(Endpoint, @salt, payload)}
+      {:ok, Phoenix.Token.encrypt(Endpoint, @salt, payload)}
     else
       {:error, _} = e -> e
       reason when is_atom(reason) and not is_nil(reason) -> {:error, reason}
@@ -101,7 +102,7 @@ defmodule TeslaMate.TeslaFleet.Operations do
          {:ok, car} <- resolve(user, op, car_id),
          bound = binding(user, token, car, op),
          {:ok, {^bound, conn_id, version, nonce}} <-
-           Phoenix.Token.verify(Endpoint, @salt, intent, max_age: 180),
+           Phoenix.Token.decrypt(Endpoint, @salt, intent, max_age: 180),
          %Connection{id: ^conn_id, updated_at: ^version} <- TeslaFleet.connection(user),
          :ok <- permitted(op, context(user), car),
          {:ok, params} <- Arguments.cast(op, args),

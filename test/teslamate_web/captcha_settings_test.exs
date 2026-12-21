@@ -417,6 +417,11 @@ defmodule TeslaMateWeb.CaptchaSettingsTest do
     }
 
     filtered = Phoenix.Logger.filter_values(params)
-    assert Enum.all?(filtered, fn {_key, value} -> value == "[FILTERED]" end)
+
+    assert Enum.all?(Map.delete(filtered, "captcha_settings"), fn {_key, value} ->
+             value == "[FILTERED]"
+           end)
+
+    assert Enum.all?(filtered["captcha_settings"], fn {_key, value} -> value == "[FILTERED]" end)
   end
 end

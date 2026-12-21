@@ -69,7 +69,11 @@
           else: "仅被动接收" %></span>
       </div>
       <p class="field-note">本站发出的唤醒请求会单独列出。遥测重连、旧版功率探测和上线记录只能说明当时发生了什么，无法识别其他应用或车钥匙的操作。</p>
-      <div class="event-totals" role="group" aria-label="按来源筛选唤醒线索">
+      <div
+        class="event-totals"
+        role="group"
+        aria-label="按来源或预调温状态筛选唤醒线索"
+      >
         <button
           :for={{key, label} <- Activity.filters()}
           type="button"
@@ -81,12 +85,33 @@
         </button>
       </div>
       <div :if={@event_filter == "wake"} class="field-note">只统计新版本站的手动唤醒请求，包含失败或结果待确认的记录。</div>
+      <div :if={@event_filter == "climate"} class="field-note">
+        预调温属于车辆上报。两次采样之间可能发生变化，毫秒时间表示采样或接收时刻。车内温度比两侧设定都低或都高至少 1°C 时，才推测预热或预冷。无法据此判断谁唤醒了车辆。
+      </div>
       <div :if={@events == []} class="empty-inline">所选时段没有操作或连接日志。</div>
       <ol :if={@events != []} class="wake-events" id={"evidence-#{@event_filter}-#{@event_page}"}>
         <li :for={event <- @events} data-event={event.kind}>
-          <time datetime={DateTime.to_iso8601(event.at)}><%= clock(DateTime.to_unix(event.at)) %></time>
-          <strong><%= event.label %></strong>
+          <time datetime={DateTime.to_iso8601(event.at)}><%= if event[:observed_at],
+            do: event_time(event.at),
+            else: clock(DateTime.to_unix(event.at)) %></time>
+          <strong><%= event.label %><span :if={event[:mode]} class="climate-mode"><%= event.mode %></span></strong>
           <small><%= event.origin %></small>
+          <div :if={event[:observed_at]} class="climate-evidence">
+            <span :if={event.after_at}>
+              <%= if event.kind == "climate_end", do: "结束区间", else: "开启区间" %>
+              <time datetime={DateTime.to_iso8601(event.after_at)}><%= event_time(event.after_at) %></time>
+              至 <time datetime={DateTime.to_iso8601(event.at)}><%= event_time(event.at) %></time>
+            </span>
+            <span :if={event.note}><%= event.note %></span>
+            <span :if={event.evidence}><%= event_time(event.observed_at) %> · <%= event.evidence %></span>
+            <span>车端采样 <%= event_time(event.at) %>
+            <%= if event.received_at do %>
+              · 服务器收到
+              <time datetime={DateTime.to_iso8601(event.received_at)}><%= event_time(
+                event.received_at
+              ) %></time>
+            <% end %></span>
+          </div>
         </li>
       </ol>
       <nav :if={@event_pages > 1} class="event-pages" aria-label="日志翻页">

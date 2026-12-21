@@ -203,14 +203,26 @@ defmodule TeslaMateWeb.FleetOperationsTest do
 
   test "only explicit, logged wake can call wake_up, with no chained retrieval", ctx do
     stub("asleep")
-    assert {:ok, %{"state" => "online"}} = submit(ctx, "wake_up", ticket(ctx, "wake_up"))
+    assert {:error, :verification_required} = submit(ctx, "wake_up", ticket(ctx, "wake_up"))
+    refute_received {:outgoing, _, _, _}
+    secret = "Local-test-verification-012!"
+
+    ctx.user
+    |> Ecto.Changeset.change(password_hash: Accounts.Password.hash(secret))
+    |> Repo.update!()
+
+    proof = Map.put(@yes, "password", secret)
+
+    assert {:ok, %{"state" => "online"}} =
+             submit(ctx, "wake_up", ticket(ctx, "wake_up"), %{}, proof)
+
     assert_received {:outgoing, :post, @api <> @vin <> "/wake_up", "{}"}
     refute_received {:outgoing, _, _, _}
 
     assert [%{kind: "wake_up"}] =
              Activity.timeline(ctx.car.id, DateTime.add(DateTime.utc_now(), -30))
 
-    assert {:error, :cooldown} = submit(ctx, "wake_up", ticket(ctx, "wake_up"))
+    assert {:error, :cooldown} = submit(ctx, "wake_up", ticket(ctx, "wake_up"), %{}, proof)
   end
 
   test "the administrative role is not vehicle ownership and sensitive commands require a separate proof",
@@ -404,6 +416,110 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     )
   end
 
+  test "a false first sample, repeated packets and legacy false snapshots are not ends", ctx do
+    at = DateTime.add(DateTime.utc_now(), -40)
+    assert :ok = ingest("PreconditioningEnabled", false, at)
+    assert :ok = ingest("PreconditioningEnabled", false, DateTime.add(at, 5))
+
+    for t <- [at, DateTime.add(at, -1)],
+        do: assert(:ok == ingest("PreconditioningEnabled", true, t))
+
+    assert :ok = Activity.record(ctx.car.id, "climate_end", "telemetry", DateTime.add(at, 10))
+    overview = Activity.overview(ctx.car.id, at, "climate", 1)
+    assert overview.counts == %{"all" => 2, "climate" => 2, "telemetry" => 2}
+    assert [legacy, sample] = overview.rows
+    assert legacy.kind == "climate_off" and is_nil(legacy.received_at)
+    assert sample.kind == "climate_off" and is_nil(sample.after_at)
+    assert DateTime.compare(sample.at, at) == :eq
+    assert DateTime.after?(sample.received_at, at)
+    {:ok, view, _} = live(ctx.conn, "/sleep")
+    view |> element("button[phx-value-source=climate]") |> render_click()
+    assert has_element?(view, "#evidence-climate-1 [data-event=climate_off]", "预调温处于关闭状态")
+    assert has_element?(view, ".climate-evidence", "服务器收到")
+    refute has_element?(view, "[data-event=climate_end]")
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "bounded changes use the most recent observation and temperature from the first on sample",
+       ctx do
+    at = DateTime.add(DateTime.utc_now(), -60)
+    before = DateTime.add(at, -4)
+    last_on = DateTime.add(at, 12, :millisecond)
+    off = DateTime.add(at, 25)
+    :ok = ingest("PreconditioningEnabled", false, before)
+    :ok = ingest("InsideTemp", 12.5, at)
+    :ok = ingest("PreconditioningEnabled", true, at)
+    :ok = ingest("HvacLeftTemperatureRequest", 22, at)
+    :ok = ingest("HvacRightTemperatureRequest", 23, at)
+    :ok = ingest("PreconditioningEnabled", true, last_on)
+    :ok = ingest("InsideTemp", 35.0, off)
+    :ok = ingest("PreconditioningEnabled", false, off)
+    [ending, start, _] = Activity.timeline(ctx.car.id, before)
+    assert start.label == "预调温开启" and start.after_at == before
+    assert ending.kind == "climate_end" and ending.label == "预调温结束"
+    assert ending.at == off and ending.after_at == last_on
+    assert ending.mode == "推测预热" and ending.evidence =~ "12.5°C"
+    assert [^ending] = Activity.overview(ctx.car.id, off, "climate", 1).rows
+    {:ok, view, _} = live(ctx.conn, "/sleep")
+    assert has_element?(view, "[data-event=climate_end]", "结束区间")
+    assert has_element?(view, "[data-event=climate_end]", "推测预热")
+
+    assert has_element?(
+             view,
+             ~s([data-event=climate_end] time[datetime="#{DateTime.to_iso8601(last_on)}"])
+           )
+
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "invalid, stale and late connectivity signals interrupt preconditioning evidence", ctx do
+    at = DateTime.add(DateTime.utc_now(), -3000)
+    :ok = ingest("PreconditioningEnabled", true, at)
+    :ok = ingest("PreconditioningEnabled", false, DateTime.add(at, 601))
+    :ok = ingest("PreconditioningEnabled", true, DateTime.add(at, 610))
+    :ok = ingest("PreconditioningEnabled", "invalid", DateTime.add(at, 620))
+    :ok = ingest("PreconditioningEnabled", false, DateTime.add(at, 630))
+    :ok = ingest("PreconditioningEnabled", true, DateTime.add(at, 640))
+    :ok = ingest("PreconditioningEnabled", false, DateTime.add(at, 655))
+    :ok = Activity.record(ctx.car.id, "disconnected", "telemetry", DateTime.add(at, 650))
+
+    [disconnected, _, invalid, _, _, stale, _] =
+      Activity.overview(ctx.car.id, at, "climate", 1).rows
+
+    assert Enum.all?([disconnected, invalid, stale], &(&1.kind == "climate_off"))
+    assert disconnected.note =~ "连接"
+    assert invalid.note =~ "无效"
+    assert stale.note =~ "10 分钟"
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "only simultaneous consistent temperature references support a direction estimate", ctx do
+    base = DateTime.add(DateTime.utc_now(), -1000)
+
+    for {{inside, left, right, offset, extra, expected}, i} <-
+          Enum.with_index([
+            {29, 22, 23, 0, [], "推测预冷"},
+            {22.5, 20, 24, 0, [], "方向未知"},
+            {22, 22.5, 22.5, 0, [], "方向未知"},
+            {30, 22, 23, -1, [], "方向未知"},
+            {30, 22, 23, 0, [{"HvacPower", "HvacPowerStateOff"}], "方向未知"},
+            {5, 22, 23, 0, [{"DefrostForPreconditioning", true}], "出发前除霜"}
+          ]) do
+      at = DateTime.add(base, i * 30)
+      :ok = ingest("PreconditioningEnabled", true, at)
+      :ok = ingest("InsideTemp", inside, DateTime.add(at, offset))
+      :ok = ingest("HvacLeftTemperatureRequest", left, at)
+      :ok = ingest("HvacRightTemperatureRequest", right, at)
+      for {field, value} <- extra, do: ingest(field, value, at)
+      :ok = ingest("PreconditioningEnabled", false, DateTime.add(at, 15))
+
+      assert [%{kind: "climate_end", mode: ^expected}, %{kind: "climate", mode: ^expected}] =
+               Activity.timeline(ctx.car.id, at)
+    end
+
+    refute_received {:outgoing, _, _, _}
+  end
+
   test "different timestamps never pair a value with an unrelated brick; history goes grey",
        ctx do
     at = DateTime.utc_now()
@@ -572,5 +688,179 @@ defmodule TeslaMateWeb.FleetOperationsTest do
                "start_date" => "2026-06-01",
                "end_date" => "2026-05-31"
              })
+  end
+
+  test "a revoked session cannot issue a new intent or receive the delayed result", ctx do
+    request = ticket(ctx, "vehicle")
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn :get, @api <> @vin, _, _ ->
+      Accounts.delete_session(ctx.token)
+      {:ok, %{"response" => %{"vin" => @vin, "state" => "online"}}}
+    end)
+
+    assert {:error, :invalid_state} = submit(ctx, "vehicle", request)
+    assert {:error, _} = Operations.issue(ctx.user, ctx.token, ctx.car.id, "vehicle")
+  end
+
+  test "a session revoked by the status check prevents pairing and the signed command", ctx do
+    owner = self()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn
+      :get, @api <> @vin, _, _ ->
+        Accounts.delete_session(ctx.token)
+        {:ok, %{"response" => %{"vin" => @vin, "state" => "online"}}}
+
+      _, path, _, _ ->
+        send(owner, {:unexpected, path})
+        {:error, :unexpected_call}
+    end)
+
+    assert {:error, :invalid_state} = submit(ctx, "door_lock", ticket(ctx, "door_lock"))
+    refute_received {:unexpected, _}
+  end
+
+  test "invoice delivery checks the original grant again after download", ctx do
+    data = %{"data" => [%{"vin" => @vin, "invoices" => [%{"contentId" => "test-file"}]}]}
+    [%{proof: ticket}] = Invoice.links(data, ctx.user, ctx.token, ctx.car)
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn :get, _, _, _ ->
+      Accounts.delete_session(ctx.token)
+      {:ok, "%PDF-sample"}
+    end)
+
+    assert {:error, :invalid_invoice} = Invoice.fetch(ctx.user, ctx.token, ticket)
+    assert [] = Invoice.links(data, ctx.user, ctx.token, ctx.car)
+  end
+
+  test "the response does not disclose private locations or credential aliases", ctx do
+    grant = TeslaFleet.connection(ctx.user)
+    grant |> Ecto.Changeset.change(scopes: ["vehicle_device_data"]) |> Repo.update!()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn :get, @api <> @vin, _, _ ->
+      {:ok,
+       %{
+         "response" => %{
+           "state" => "asleep",
+           "battery_level" => 77,
+           "nested" => [
+             %{
+               "lat" => 10,
+               "longitude" => 20,
+               "Location" => %{"value" => "sensitive"},
+               "homeAddress" => "test",
+               "PIN" => "1234",
+               "privateKey" => "private",
+               "refreshToken" => "token",
+               "passcode" => "1234",
+               "enabled" => true
+             }
+           ]
+         }
+       }}
+    end)
+
+    assert {:ok, %{"state" => "asleep", "battery_level" => 77, "nested" => [nested]}} =
+             submit(ctx, "vehicle", ticket(ctx, "vehicle"))
+
+    assert nested == %{"enabled" => true}
+  end
+
+  test "cell charts have exact high and low readings, synchronized identifiers and axes", ctx do
+    start = DateTime.add(DateTime.utc_now(), -800)
+    last = DateTime.add(start, 780)
+
+    for {at, low, high} <- [{start, 3.501, 3.511}, {last, 3.510, 3.518}] do
+      :ok = ingest("BrickVoltageMin", low, at)
+      :ok = ingest("BrickVoltageMax", high, at)
+      :ok = ingest("ModuleTempMin", 12.0, at)
+      :ok = ingest("ModuleTempMax", 12.5, at)
+    end
+
+    :ok = ingest("NumBrickVoltageMin", 3, start)
+    :ok = ingest("NumBrickVoltageMax", 4, DateTime.add(start, 1))
+    :ok = ingest("NumModuleTempMin", 2, last)
+    :ok = ingest("BrickVoltageMin", 3.0, DateTime.add(last, 1))
+    {:ok, view, html} = live(ctx.conn, "/battery?car=#{ctx.car.id}")
+    v = "#cell-trend-voltage-#{ctx.car.id}"
+    t = "#cell-trend-temperature-#{ctx.car.id}"
+    assert has_element?(view, "#{v}[phx-hook=LineChart] .cell-trend__scale", "10.0 mV")
+    assert has_element?(view, "#{v} .cell-trend__scale", "8.0 mV")
+    assert has_element?(view, "#{v} [role=slider][aria-valuemax='2']")
+    assert has_element?(view, "#{v} .line-chart__gap")
+    assert has_element?(view, "#{t} .cell-trend__scale", "最高 / 最低")
+    assert has_element?(view, "#{t} .cell-trend__scale", "0.5 °C")
+
+    points = fn selector ->
+      html
+      |> Floki.parse_document!()
+      |> Floki.attribute(selector, "data-points")
+      |> hd()
+      |> Jason.decode!()
+    end
+
+    assert [a, b] = points.(v)
+    assert a["details"] == "最低 3.501 V · #3\n最高 3.511 V"
+    assert b["details"] == "最低 3.510 V\n最高 3.518 V"
+    assert b["formatted"] == "压差 8.0 mV"
+    assert b["x"] > a["x"] and b["y"] > a["y"]
+    assert [c, d] = points.(t)
+    assert c["y"] == 100 and d["y"] == 100
+    assert d["details"] == "最低 12.0 °C · #2\n最高 12.5 °C"
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "samples separated by a long sleep can be inspected individually on a phone", ctx do
+    start = DateTime.add(DateTime.utc_now(), -2400)
+
+    for seconds <- [0, 10, 2200, 2210] do
+      at = DateTime.add(start, seconds)
+      :ok = ingest("ModuleTempMin", 11.5, at)
+      :ok = ingest("ModuleTempMax", 12.0, at)
+    end
+
+    {:ok, view, html} = live(ctx.conn, "/battery?car=#{ctx.car.id}")
+    selector = "#cell-trend-temperature-#{ctx.car.id}"
+    assert has_element?(view, "#{selector} header", "按采样顺序")
+    assert has_element?(view, "#{selector} [data-chart-prev][aria-label='上一组温差']")
+    assert has_element?(view, "#{selector} [data-chart-next][aria-disabled=true]")
+    assert has_element?(view, "#{selector} [data-chart-index]", "4 / 4")
+
+    points =
+      html
+      |> Floki.parse_document!()
+      |> Floki.attribute(selector, "data-points")
+      |> hd()
+      |> Jason.decode!()
+
+    assert Enum.map(points, & &1["x"]) == [12.0, 244.0, 476.0, 708.0]
+
+    times =
+      for seconds <- [0, 10, 2200, 2210] do
+        TeslaMateWeb.PlatformComponents.sample_time(DateTime.add(start, seconds))
+      end
+
+    assert Enum.map(points, & &1["label"]) == times
+    assert has_element?(view, "#{selector} .line-chart__gap")
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "voltage history cannot displace infrequent temperature readings", ctx do
+    at = DateTime.add(DateTime.utc_now(), -5000)
+
+    for {field, value} <- [{"ModuleTempMin", -2.0}, {"ModuleTempMax", -1.5}] do
+      :ok = ingest(field, value, at)
+    end
+
+    samples =
+      for i <- 1..500, {kind, value} <- [{"BrickVoltageMin", 3.7}, {"BrickVoltageMax", 3.709}] do
+        %{car_id: ctx.car.id, kind: kind, measured_at: DateTime.add(at, i), value: value}
+      end
+
+    {1000, _} = Repo.insert_all("battery_extrema", samples)
+    report = Cells.report(ctx.car.id)
+    assert [%{at: ^at, spread: 0.5}] = report.temperature.points
+    assert length(report.voltage.points) == 60
+    assert hd(report.voltage.points).at == DateTime.add(at, 441)
+    assert report.voltage.latest.at == DateTime.add(at, 500)
   end
 end

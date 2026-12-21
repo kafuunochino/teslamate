@@ -6,6 +6,8 @@ config :teslamate, TeslaMateWeb.Endpoint,
   server: true,
   version: Application.spec(:teslamate, :vsn)
 
+config :teslamate, TeslaMate.Repo, log: false
+
 config :logger,
   level: :info
 

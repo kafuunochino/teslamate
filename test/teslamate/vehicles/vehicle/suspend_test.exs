@@ -632,12 +632,12 @@ defmodule TeslaMate.Vehicles.Vehicle.SuspendTest do
 
       events = [
         {:ok, not_suspendable.(now_ts)},
-        {:ok, not_suspendable.(now_ts + 1)},
-        {:ok, not_suspendable.(now_ts + 2)},
-        {:ok, not_suspendable.(now_ts + 3)},
-        {:ok, not_suspendable.(now_ts + 4)},
-        {:ok, not_suspendable.(now_ts + 5)},
-        {:ok, not_suspendable.(now_ts + 6)},
+        after_idle(name, 30, not_suspendable.(now_ts + 1)),
+        after_idle(name, 60, not_suspendable.(now_ts + 2)),
+        after_idle(name, 90, not_suspendable.(now_ts + 3)),
+        after_idle(name, 120, not_suspendable.(now_ts + 4)),
+        after_idle(name, 150, not_suspendable.(now_ts + 5)),
+        after_idle(name, 180, not_suspendable.(now_ts + 6)),
         {:ok, not_suspendable.(now_ts + 7)},
         {:ok, not_suspendable.(now_ts + 8)},
         {:ok, not_suspendable.(now_ts + 9)},

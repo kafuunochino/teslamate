@@ -39,6 +39,7 @@ export const LineChart = {
     const plot = this.el.querySelector("[data-chart-plot]");
     if (!plot || !points.length) {
       this.chartTime = undefined;
+      this.chartInspecting = false;
       return;
     }
 
@@ -49,6 +50,11 @@ export const LineChart = {
     const tooltip = this.el.querySelector("[data-chart-tooltip]");
     const tooltipLabel = this.el.querySelector("[data-tooltip-label]");
     const tooltipValue = this.el.querySelector("[data-tooltip-value]");
+    const tooltipDetails = this.el.querySelector("[data-tooltip-details]");
+    const steps = this.el.querySelector("[data-chart-steps]");
+    const previous = this.el.querySelector("[data-chart-prev]");
+    const next = this.el.querySelector("[data-chart-next]");
+    const position = this.el.querySelector("[data-chart-index]");
     const play = this.el.querySelector("[data-chart-play]");
     const seek = this.el.querySelector("[data-chart-seek]");
     const doc = this.el.ownerDocument;
@@ -56,9 +62,11 @@ export const LineChart = {
     const win = doc?.defaultView;
     let frame = null;
     let selected = points.findIndex((point) => point.time === this.chartTime);
+    if (selected < 0) this.chartInspecting = false;
     if (selected < 0 && seek && this.chartTime != null)
       selected = playbackIndex(points, this.chartTime);
-    if (selected < 0 || this.chartFollowLatest) selected = points.length - 1;
+    if (selected < 0 || (this.chartFollowLatest && !this.chartInspecting))
+      selected = points.length - 1;
 
     const playing = (active) => {
       if (!play) return;
@@ -83,16 +91,41 @@ export const LineChart = {
       const point = points[selected];
       this.chartTime = point.time;
       this.chartFollowLatest = selected === points.length - 1;
-      label.textContent = point.label;
-      value.textContent = point.formatted;
+      if (label) label.textContent = point.label;
+      if (value) value.textContent = point.formatted;
+      if (steps) {
+        position.textContent = selected + 1 + " / " + points.length;
+        previous.setAttribute("aria-disabled", String(selected === 0));
+        next.setAttribute(
+          "aria-disabled",
+          String(selected === points.length - 1),
+        );
+      }
+      if (tooltipDetails) tooltipDetails.textContent = point.details;
+      plot.setAttribute("aria-valuenow", String(selected + 1));
+      plot.setAttribute(
+        "aria-valuetext",
+        [point.label, point.formatted, point.details]
+          .filter(Boolean)
+          .join(" · "),
+      );
       tooltipLabel.textContent = point.label;
       tooltipValue.textContent = point.formatted;
       marker.style.left = `${(point.x / 720) * 100}%`;
       marker.style.top = `${(point.y / 200) * 100}%`;
       guide.setAttribute("x1", point.x);
       guide.setAttribute("x2", point.x);
-      tooltip.style.left = `clamp(78px, ${(point.x / 720) * 100}%, calc(100% - 78px))`;
+      tooltip.style.left = `clamp(var(--tooltip-half, 78px), ${(point.x / 720) * 100}%, calc(100% - var(--tooltip-half, 78px)))`;
+      this.chartInspecting = showTooltip;
       tooltip.hidden = !showTooltip;
+      if (showTooltip && tooltipDetails && win) {
+        const rect = plot.getBoundingClientRect();
+        const height = tooltip.offsetHeight;
+        tooltip.classList.toggle(
+          "is-below",
+          rect.top < height + 68 && win.innerHeight - rect.bottom > height + 94,
+        );
+      }
       if (seek) {
         seek.value = selected;
         seek.setAttribute(
@@ -146,17 +179,36 @@ export const LineChart = {
           ),
         );
     };
-    const hide = () => {
+    const hide = (event) => {
+      // Browsers dispatch pointerleave immediately after a tap. Keep the
+      // reading visible until the next tap outside or a vertical scroll.
+      if (event?.type === "pointerleave" && event.pointerType === "touch")
+        return;
+      this.chartInspecting = false;
       tooltip.hidden = true;
+    };
+    const dismiss = (event) => {
+      if (
+        !tooltip.hidden &&
+        !plot.contains(event.target) &&
+        !steps?.contains(event.target)
+      )
+        hide();
+    };
+    const step = (event) => {
+      stop();
+      select(selected + (event.currentTarget === previous ? -1 : 1));
     };
     const key = (event) => {
       const next = {
         ArrowLeft: selected - 1,
+        ArrowDown: selected - 1,
+        ArrowUp: selected + 1,
         ArrowRight: selected + 1,
         Home: 0,
         End: points.length - 1,
       }[event.key];
-      if (next !== undefined) {
+      if (Number.isInteger(next)) {
         event.preventDefault();
         stop();
         select(next);
@@ -172,17 +224,25 @@ export const LineChart = {
     };
     for (const [name, listener] of Object.entries(events))
       plot.addEventListener(name, listener);
+    previous?.addEventListener("click", step);
+    next?.addEventListener("click", step);
+    steps?.addEventListener("keydown", key);
     play?.addEventListener("click", toggle);
     seek?.addEventListener("input", scrub);
     if (play) doc.addEventListener("visibilitychange", stop);
+    doc?.addEventListener("pointerdown", dismiss, true);
     this.removeChartListeners = () => {
       stop();
+      previous?.removeEventListener("click", step);
+      next?.removeEventListener("click", step);
+      steps?.removeEventListener("keydown", key);
       play?.removeEventListener("click", toggle);
       seek?.removeEventListener("input", scrub);
       if (play) doc.removeEventListener("visibilitychange", stop);
+      doc?.removeEventListener("pointerdown", dismiss, true);
       for (const [name, listener] of Object.entries(events))
         plot.removeEventListener(name, listener);
     };
-    select(selected, false);
+    select(selected, Boolean(this.chartInspecting));
   },
 };

@@ -2,6 +2,13 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.2
+
+- Inspect the battery voltage spread and module temperature spread with a mouse, touch, or keyboard. Each point shows the sample time, extremes, and IDs when the timestamps match. Both plots label the highest and lowest recorded spread.
+- Separate preconditioning state observations from changes in the sleep timeline. Show transition bounds, device and server times, and the supporting evidence for inferred heating or cooling.
+- Keep automatic address lookups off by default in single-container installations. Administrators can opt in under map settings.
+- Encrypt browser sessions and short-lived operation and invoice tickets. Recheck account and vehicle access during Fleet requests, require identity verification for manual wake, and enforce CSRF and exact origin checks on collector updates. Sign in again after upgrading.
+
 ### TeslaMate CN 5.0.1
 
 - Reorganize the interface into five sections with in-place data updates, a vehicle dashboard, daily timeline, energy readings, vehicle archive and sleep evidence. See the [illustrated guide](docs/teyouhui/v5.md).

@@ -35,7 +35,11 @@
       <.link navigate={~p"/controls?car=#{@report.car.id}&action=set_charge_limit"}><i class="mdi mdi-battery-80"></i>充电上限</.link>
       <.link navigate={~p"/signals?car=#{@report.car.id}"}><i class="mdi mdi-pulse"></i>全部信号</.link>
     </nav>
-    <TeslaMateWeb.CellPanel.panel cells={@report.cells} readings={@report.battery_data} />
+    <TeslaMateWeb.CellPanel.panel
+      car_id={@report.car.id}
+      cells={@report.cells}
+      readings={@report.battery_data}
+    />
     <.battery_panel data={@report.battery_data} />
     <.range_picker days={@report.days} />
     <TeslaMateWeb.EnergyOverview.bands levels={@report.levels} page={@level_page} />

@@ -14,7 +14,7 @@ defmodule TeslaMateWeb.Plugs.SecurityHeaders do
       behind a reverse proxy that terminates TLS).
     * `X-Content-Type-Options: nosniff`
     * `X-Frame-Options: DENY`
-    * `Referrer-Policy: strict-origin-when-cross-origin`
+    * `Referrer-Policy: strict-origin`
     * `Permissions-Policy` — disable camera/microphone/geolocation by
       default; TeslaMate does not need any of these.
     * Removes the `Server` and `X-Powered-By` headers (Plug already strips
@@ -37,7 +37,7 @@ defmodule TeslaMateWeb.Plugs.SecurityHeaders do
     |> put_optional_hsts()
     |> put_resp_header("x-content-type-options", "nosniff")
     |> put_resp_header("x-frame-options", "DENY")
-    |> put_resp_header("referrer-policy", "strict-origin-when-cross-origin")
+    |> put_resp_header("referrer-policy", "strict-origin")
     |> put_resp_header("permissions-policy", "camera=(), microphone=(), geolocation=()")
   end
 
@@ -58,9 +58,26 @@ defmodule TeslaMateWeb.Plugs.SecurityHeaders do
     # Cloudflare forwards this per-response nonce to its injected detection
     # scripts. Never allow all inline scripts or reuse a nonce across pages.
     nonce = :crypto.strong_rand_bytes(24) |> Base.encode64()
-    amap? = TeslaMate.Maps.preferences().provider == :amap
+
+    maps? =
+      conn.request_path not in [
+        "/",
+        "/register",
+        "/sign_in",
+        "/sign_in/verify",
+        "/account",
+        "/tesla-account",
+        "/auth/tesla/callback"
+      ]
+
+    amap? = maps? and TeslaMate.Maps.preferences().provider == :amap
     sources = if amap?, do: " https://*.amap.com https://*.autonavi.com", else: ""
-    geocoding_source = if amap?, do: "", else: " https://nominatim.openstreetmap.org"
+    tiles = if maps? and not amap?, do: " https://tile.openstreetmap.org", else: ""
+
+    geocoding_source =
+      if maps? and not amap?, do: " https://nominatim.openstreetmap.org", else: ""
+
+    sockets = TeslaMateWeb.WebOrigin.socket_sources(conn)
 
     captcha_sources = TeslaMateWeb.CaptchaSources.for_provider(captcha_provider)
     captcha_hosts = if captcha_sources == [], do: "", else: " " <> Enum.join(captcha_sources, " ")
@@ -99,11 +116,11 @@ defmodule TeslaMateWeb.Plugs.SecurityHeaders do
       [
         "default-src 'self'",
         "base-uri 'self'",
-        "img-src 'self' data: blob: https://tile.openstreetmap.org#{sources}#{captcha_hosts}",
+        "img-src 'self' data: blob:#{tiles}#{sources}#{captcha_hosts}",
         "font-src 'self' data:",
         "script-src #{script_src()} 'nonce-#{nonce}'#{amap_scripts}#{captcha_hosts}",
         "style-src #{style_src()}#{if amap?, do: " https://webapi.amap.com", else: ""}#{captcha_hosts}",
-        "connect-src 'self' ws: wss:#{sources}#{geocoding_source}#{captcha_hosts}",
+        "connect-src 'self'#{sockets}#{sources}#{geocoding_source}#{captcha_hosts}",
         "worker-src 'self'#{if amap?, do: " blob:", else: ""}",
         "frame-src #{frames}",
         "frame-ancestors #{frame_ancestors()}",

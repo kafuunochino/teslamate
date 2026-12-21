@@ -305,13 +305,77 @@ defmodule TeslaMateWeb.TeslaFleetControllerTest do
         {:ok, %{"response" => %{"updated_vehicles" => 1}}}
     end)
 
-    assert {:ok, _} = TeslaFleet.configure_vehicle(user, @vin, 5)
+    {:ok, session} = Accounts.create_session(user)
+    assert {:ok, _} = TeslaFleet.configure_vehicle(user, @vin, 5, [], session)
 
     Application.put_env(:teslamate, :tesla_fleet_http, fn
       :post, "https://fleet-api.prd.cn.vn.cloud.tesla.cn/api/1/vehicles/fleet_status", _, _ ->
         {:error, :network_error}
     end)
 
-    assert {:error, :network_error} = TeslaFleet.configure_vehicle(user, @vin, 5)
+    assert {:error, :network_error} = TeslaFleet.configure_vehicle(user, @vin, 5, [], session)
+  end
+
+  @tag :tmp_dir
+  @tag auth: false
+  test "the public key endpoint serves a single well-formed public entry only", %{
+    tmp_dir: tmp,
+    conn: conn
+  } do
+    key = """
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEoZi6sLWJyWA/tdHc0gy6zlR1ROOj
+    wqQbsRt8Wf5spCaB4mzPdKLWVQoyHi49QRue7id91MgHsqi7MRIjaOM3rg==
+    -----END PUBLIC KEY-----
+    """
+
+    src = Path.join(tmp, "public.pem")
+    path = "/.well-known/appspecific/com.tesla.3p.public-key.pem"
+    Application.put_env(:teslamate, :tesla_fleet_config, Map.put(@config, "public_key_file", src))
+    File.write!(src, key)
+    assert conn |> get(path) |> response(200) == key
+
+    for content <- [
+          key <> "private suffix",
+          key <> key,
+          key <> "-----BEGIN PRIVATE KEY-----\ninvalid",
+          "-----BEGIN PUBLIC KEY-----\ninvalid",
+          String.duplicate("x", 4097)
+        ] do
+      File.write!(src, content)
+      assert conn |> get(path) |> response(404) == "Not found"
+    end
+  end
+
+  test "a revoked session stops a telemetry change between capability lookup and configuration",
+       %{current_user: user} do
+    assert {:ok, _} = TeslaFleet.connect("authorization-code", user)
+    {:ok, session} = Accounts.create_session(user)
+
+    Application.put_env(
+      :teslamate,
+      :tesla_fleet_config,
+      Map.merge(@config, %{
+        "telemetry_host" => "telemetry.example.com",
+        "telemetry_port" => 8444,
+        "telemetry_ca" => "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
+        "proxy_url" => "https://fleet-proxy:4443"
+      })
+    )
+
+    owner = self()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn
+      :post, "https://fleet-api.prd.cn.vn.cloud.tesla.cn/api/1/vehicles/fleet_status", _, _ ->
+        Accounts.delete_session(session)
+        {:ok, %{"response" => %{}}}
+
+      _, _, _, _ ->
+        send(owner, :configuration_attempt)
+        {:error, :unexpected_call}
+    end)
+
+    assert {:error, :invalid_state} = TeslaFleet.configure_vehicle(user, @vin, 10, [], session)
+    refute_received :configuration_attempt
   end
 end

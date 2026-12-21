@@ -111,4 +111,16 @@ defmodule TeslaMate.RepairTest do
       raw: %{}
     })
   end
+
+  test "disabled external lookup skips the entire historical backfill", ctx do
+    Repo.update_all(TeslaMate.Maps.Settings, set: [external_geocoding: false])
+
+    with_mock Locations, find_address: fn _ -> flunk("unexpected lookup") end do
+      run_batch()
+      assert_called_exactly(Locations.find_address(:_), 0)
+    end
+
+    assert Repo.get!(Drive, ctx.drive.id) == ctx.drive
+    assert Repo.get!(ChargingProcess, ctx.charge.id) == ctx.charge
+  end
 end

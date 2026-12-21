@@ -34,7 +34,12 @@ defmodule TeslaMateWeb.AccountSecurityTest do
       "access_token" => "sensitive-access",
       "refresh_token" => "sensitive-refresh",
       "client_secret" => "sensitive-secret",
-      "device_id" => "42"
+      "device_id" => "42",
+      "intent" => "sensitive-intent",
+      "ticket" => "sensitive-ticket",
+      "value" => "serialized-form",
+      "arguments" => %{"latitude" => 1, "longitude" => 2, "pin" => "1234"},
+      "arbitrary" => [%{"VIN" => "private-identifier"}]
     }
 
     filtered = Phoenix.Logger.filter_values(values)
@@ -43,7 +48,9 @@ defmodule TeslaMateWeb.AccountSecurityTest do
     assert filtered["access_token"] == "[FILTERED]"
     assert filtered["refresh_token"] == "[FILTERED]"
     assert filtered["client_secret"] == "[FILTERED]"
-    assert filtered["device_id"] == "42"
+    for key <- ~w(device_id intent ticket value), do: assert(filtered[key] == "[FILTERED]")
+    assert Enum.all?(filtered["arguments"], fn {_, v} -> v == "[FILTERED]" end)
+    assert filtered["arbitrary"] == [%{"VIN" => "[FILTERED]"}]
   end
 
   test "admin registration switch persists and gates both GET and POST", %{conn: conn} do

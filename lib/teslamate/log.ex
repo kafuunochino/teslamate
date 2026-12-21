@@ -388,6 +388,9 @@ defmodule TeslaMate.Log do
       {:ok, %Locations.Address{id: id}} ->
         Map.put(attrs, key, id)
 
+      {:error, :geocoding_disabled} ->
+        attrs
+
       {:error, reason} ->
         Logger.warning("Address not found: #{inspect(TeslaApi.Error.category(reason))}")
         attrs
@@ -425,6 +428,9 @@ defmodule TeslaMate.Log do
         case Locations.find_address(position) do
           {:ok, %Locations.Address{id: id}} ->
             id
+
+          {:error, :geocoding_disabled} ->
+            nil
 
           {:error, reason} ->
             Logger.warning("Address not found: #{inspect(TeslaApi.Error.category(reason))}")

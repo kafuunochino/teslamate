@@ -6,6 +6,7 @@ defmodule TeslaMate.Maps.Settings do
   @primary_key {:id, :integer, autogenerate: false}
   schema "map_settings" do
     field :provider, Ecto.Enum, values: [:openstreetmap, :amap], default: :openstreetmap
+    field :external_geocoding, :boolean
     field :amap_key, TeslaMate.Vault.Encrypted.Binary, redact: true
     field :amap_security_code, TeslaMate.Vault.Encrypted.Binary, redact: true
     timestamps()

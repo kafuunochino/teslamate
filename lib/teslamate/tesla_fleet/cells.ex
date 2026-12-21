@@ -57,19 +57,25 @@ defmodule TeslaMate.TeslaFleet.Cells do
         [car_id]
       )
 
+    # Limit each series separately so a burst of voltage readings cannot
+    # evict the last valid temperatures. A mismatched ID is left blank.
     %{rows: history} =
       Repo.query!(
         """
-          SELECT measured_at,
-            max(value) FILTER (WHERE kind='BrickVoltageMin'),
-            max(value) FILTER (WHERE kind='BrickVoltageMax'),
-            max(value) FILTER (WHERE kind='ModuleTempMin'),
-            max(value) FILTER (WHERE kind='ModuleTempMax')
-          FROM (SELECT measured_at,kind,value FROM battery_extrema WHERE car_id=$1
-              AND value IS NOT NULL ORDER BY measured_at DESC LIMIT 10000) samples
-          GROUP BY measured_at
-          HAVING count(value) >= 2
-          ORDER BY measured_at DESC LIMIT 480
+          SELECT p.measured_at, k.low, p.low_value, p.high_value, p.low_id, p.high_id
+          FROM (VALUES ('BrickVoltageMin', 'BrickVoltageMax'),
+                       ('ModuleTempMin', 'ModuleTempMax')) AS k(low, high)
+          CROSS JOIN LATERAL (
+            SELECT lo.measured_at, lo.value AS low_value, hi.value AS high_value,
+                   lo.number AS low_id, hi.number AS high_id
+            FROM (SELECT measured_at, number, value FROM battery_extrema
+                  WHERE car_id=$1 AND kind=k.low AND value IS NOT NULL
+                  ORDER BY measured_at DESC LIMIT 10000) lo
+            JOIN battery_extrema hi ON hi.car_id=$1 AND hi.measured_at=lo.measured_at
+                  AND hi.kind=k.high AND hi.value>=lo.value
+            ORDER BY lo.measured_at DESC LIMIT 60
+          ) p
+          ORDER BY p.measured_at DESC
         """,
         [car_id]
       )
@@ -93,7 +99,7 @@ defmodule TeslaMate.TeslaFleet.Cells do
         }
       end
 
-    for type <- [:voltage, :temperature], into: %{} do
+    for {type, [low, _]} <- [voltage: @voltage, temperature: @temperature], into: %{} do
       items =
         result
         |> Enum.filter(&(&1.type == type))
@@ -101,17 +107,21 @@ defmodule TeslaMate.TeslaFleet.Cells do
         |> Enum.sort_by(& &1.id)
 
       pairs =
-        for [t, a, b, c, d] <- history,
-            {lo, hi} = if(type == :voltage, do: {a, b}, else: {c, d}),
-            delta = spread(type, lo, hi),
-            not is_nil(delta) do
-          %{at: utc(t), low: lo, high: hi, spread: delta}
+        for [t, ^low, lo, hi, low_id, high_id] <- history do
+          %{
+            at: utc(t),
+            low: lo,
+            high: hi,
+            low_id: low_id,
+            high_id: high_id,
+            spread: spread(type, lo, hi)
+          }
         end
 
       {type,
        %{
          items: items,
-         points: pairs |> Enum.take(60) |> Enum.reverse(),
+         points: Enum.reverse(pairs),
          latest: List.first(pairs)
        }}
     end

@@ -256,6 +256,10 @@ defmodule TeslaMate.TeslaFleet.ReadingsTest do
       })
 
     assert fields["NominalFullPackEnergyKwh"]["interval_seconds"] == 30
+
+    assert fields["PreconditioningEnabled"]["include_fields"] ==
+             ~w(InsideTemp HvacLeftTemperatureRequest HvacRightTemperatureRequest)
+
     assert fields["BMSState"]["include_fields"] == ["EnergyRemaining", "Soc"]
     assert fields["ACChargingEnergyIn"]["include_fields"] == ["DCChargingEnergyIn"]
 

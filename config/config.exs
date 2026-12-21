@@ -22,24 +22,9 @@ config :logger, :console,
 
 config :phoenix,
   json_library: Jason,
-  filter_parameters: [
-    "password",
-    "pin",
-    "intent",
-    "arguments",
-    "verification",
-    "calendar_data",
-    "token",
-    "secret",
-    "code",
-    "access",
-    "refresh",
-    "captcha_settings",
-    "captcha_token",
-    "captcha_randstr",
-    "captcha_setup_token",
-    "cf-turnstile-response"
-  ],
+  # Never write untrusted form, OAuth, telemetry or LiveView payload values to
+  # request logs. This also covers new provider fields and nested parameters.
+  filter_parameters: {:keep, []},
   static_compressors: [
     PhoenixBakery.Gzip,
     PhoenixBakery.Brotli,

@@ -30,7 +30,9 @@ defmodule TeslaMate.TeslaFleet do
             from car in Car,
               join: binding in UserCar,
               on: binding.car_id == car.id,
-              where: binding.user_id == ^user.id and car.vin in ^vins,
+              where:
+                binding.user_id == ^user.id and car.vin in ^vins and
+                  is_nil(car.account_archived_at),
               order_by: car.id
           )
 
@@ -339,17 +341,38 @@ defmodule TeslaMate.TeslaFleet do
     end)
   end
 
-  def check_vehicle(user, vin) do
+  # Network calls run outside the transaction. Check the exact grant as
+  # well as the login session at each boundary, including before disclosure.
+  def current_grant(%User{id: uid}, session, %Connection{id: gid, updated_at: version}, vin) do
+    with %User{id: ^uid} = user <- Accounts.get_user_by_session_token(session),
+         true <-
+           Repo.exists?(
+             from c in Connection,
+               where: c.id == ^gid and c.authorized_by_id == ^uid and c.updated_at == ^version
+           ),
+         true <- is_nil(vin) or known_vehicle(user, vin) == :ok do
+      :ok
+    else
+      _ -> {:error, :invalid_state}
+    end
+  end
+
+  def check_vehicle(user, vin, session) do
     with :ok <- known_vehicle(user, vin) do
-      with_token(user, fn access ->
-        with {:ok, status} <-
-               Client.request(:post, "/api/1/vehicles/fleet_status", access, %{"vins" => [vin]}),
+      with_grant(user, fn grant ->
+        with :ok <- current_grant(user, session, grant, vin),
+             {:ok, status} <-
+               Client.request(:post, "/api/1/vehicles/fleet_status", grant.access, %{
+                 "vins" => [vin]
+               }),
+             :ok <- current_grant(user, session, grant, vin),
              {:ok, config} <-
                Client.request(
                  :get,
                  "/api/1/vehicles/" <> vin <> "/fleet_telemetry_config",
-                 access
-               ) do
+                 grant.access
+               ),
+             :ok <- current_grant(user, session, grant, vin) do
           {:ok,
            %{
              "status" => status["response"] || status,
@@ -360,9 +383,8 @@ defmodule TeslaMate.TeslaFleet do
     end
   end
 
-  def configure_vehicle(user, vin, interval), do: configure_vehicle(user, vin, interval, [])
-
-  def configure_vehicle(user, vin, interval, groups) when interval in [5, 10, 30, 60, 300] do
+  def configure_vehicle(user, vin, interval, groups, session)
+      when interval in [5, 10, 30, 60, 300] do
     alias TeslaMate.TeslaFleet.Signals
 
     with :ok <- known_vehicle(user, vin),
@@ -373,12 +395,16 @@ defmodule TeslaMate.TeslaFleet do
          port when is_integer(port) and port in 1..65535 <- c["telemetry_port"],
          ca when is_binary(ca) <- c["telemetry_ca"],
          true <- String.contains?(ca, "BEGIN CERTIFICATE") do
-      with_token(user, fn access ->
-        with {:ok, status} <-
-               Client.request(:post, "/api/1/vehicles/fleet_status", access, %{"vins" => [vin]}) do
+      with_grant(user, fn grant ->
+        with :ok <- current_grant(user, session, grant, vin),
+             {:ok, status} <-
+               Client.request(:post, "/api/1/vehicles/fleet_status", grant.access, %{
+                 "vins" => [vin]
+               }),
+             :ok <- current_grant(user, session, grant, vin) do
           info = get_in(status["response"] || status, ["vehicle_info", vin]) || %{}
 
-          Client.configure(vin, access, %{
+          config = %{
             "hostname" => host,
             "port" => port,
             "ca" => ca,
@@ -388,7 +414,11 @@ defmodule TeslaMate.TeslaFleet do
                 groups,
                 interval
               )
-          })
+          }
+
+          with {:ok, result} <- Client.configure(vin, grant.access, config),
+               :ok <- current_grant(user, session, grant, vin),
+               do: {:ok, result}
         end
       end)
     else
@@ -406,7 +436,8 @@ defmodule TeslaMate.TeslaFleet do
                  from car in Car,
                    join: b in UserCar,
                    on: b.car_id == car.id,
-                   where: car.vin == ^vin and b.user_id == ^user.id
+                   where:
+                     car.vin == ^vin and b.user_id == ^user.id and is_nil(car.account_archived_at)
                ), do: :ok, else: {:error, :unknown_vehicle}
 
         _ ->
@@ -432,8 +463,8 @@ defmodule TeslaMate.TeslaFleet do
           join: c in Connection,
           on: c.authorized_by_id == u.id,
           where:
-            car.vin == ^vin and u.status == :active and
-              fragment("jsonb_exists(?, ?)", c.vehicles, ^vin)
+            car.vin == ^vin and is_nil(car.account_archived_at) and u.status == :active and
+              is_nil(u.deletion_scheduled_at) and fragment("jsonb_exists(?, ?)", c.vehicles, ^vin)
       )
 
     if allowed, do: :ok, else: {:error, :unknown_vehicle}
@@ -457,7 +488,7 @@ defmodule TeslaMate.TeslaFleet do
           on: u.id == b.user_id,
           where:
             car.id == ^id and car.vin == ^vin and is_nil(car.account_archived_at) and
-              settings.enabled and u.status == :active,
+              settings.enabled and u.status == :active and is_nil(u.deletion_scheduled_at),
           select: u
       )
 

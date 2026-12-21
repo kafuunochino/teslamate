@@ -8,6 +8,37 @@ defmodule TeslaMate.Maps do
 
   def get_settings!, do: Repo.get!(Settings, 1)
 
+  # Existing split installations retain their old setting until changed.
+  # The single-container deployment never sends coordinates by default.
+  def geocoding_enabled? do
+    case Repo.one(from s in Settings, where: s.id == 1, select: {s.external_geocoding}) do
+      {nil} ->
+        not TeslaMate.Vehicles.ActivityWindow.configured?() and
+          System.get_env("TESLAMATE_BUNDLED_FLEET") != "true"
+
+      {true} ->
+        true
+
+      _ ->
+        false
+    end
+  end
+
+  def set_geocoding(%User{} = user, enabled) when is_boolean(enabled) do
+    with true <- Accounts.authorized_admin?(user),
+         {1, _} <-
+           Repo.update_all(from(s in Settings, where: s.id == 1),
+             set: [external_geocoding: enabled]
+           ) do
+      if enabled, do: TeslaMate.Repair.trigger_run()
+      :ok
+    else
+      _ -> {:error, :forbidden}
+    end
+  end
+
+  def set_geocoding(_, _), do: {:error, :forbidden}
+
   def preferences do
     settings = get_settings!()
 

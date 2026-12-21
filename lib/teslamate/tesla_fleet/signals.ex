@@ -358,6 +358,7 @@ defmodule TeslaMate.TeslaFleet.Signals do
           on: car.id == binding.car_id,
           where:
             car.vin == ^vin and is_nil(car.account_archived_at) and user.status == :active and
+              is_nil(user.deletion_scheduled_at) and
               fragment("jsonb_exists(?, ?)", c.vehicles, ^vin),
           limit: 1
       )

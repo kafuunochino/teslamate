@@ -165,6 +165,13 @@ defmodule TeslaMateWeb.PlatformComponents do
     value |> DateTime.from_naive!("Etc/UTC") |> date_time()
   end
 
+  def sample_time(%DateTime{} = at, format \\ "%Y-%m-%d %H:%M:%S") do
+    local = DateTime.shift_zone!(at, "Asia/Shanghai")
+    {microseconds, _} = local.microsecond
+    ms = microseconds |> div(1000) |> Integer.to_string() |> String.pad_leading(3, "0")
+    Calendar.strftime(local, format) <> "." <> ms
+  end
+
   def telemetry_time(report) do
     [report.live && report.live.data_updated_at, report.position && report.position.date]
     |> Enum.filter(&match?(%DateTime{}, &1))

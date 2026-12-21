@@ -1,8 +1,10 @@
 # 特友会 5.0 单容器部署
 
-单个 `teslamate-cn:5.0.1` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
+单个 `teslamate-cn:5.0.2` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
 
 ## 已完成 5.0 部署后的更新
+
+**升级到 5.0.2** 后，请重新登录。原有 Tesla 授权、配对和历史数据保持不变。反向代理应把 `CHECK_ORIGIN` 配置为带协议和非默认端口的外部地址，例如 `https://car.example.com`。采集器写入接口要求有效管理员会话、同源请求和 CSRF 令牌。手动唤醒需要验证本站密码，已开启两步验证时还要提供验证码。
 
 从可信渠道取得新版单镜像包，核对发布的 SHA-256。保持 `/opt/teslamate-cn`、`/opt/teslamate-fleet` 和现有数据库不变。将下载的镜像放到 `/root/teslamate.tar.gz` 后执行以下命令。
 
@@ -30,7 +32,7 @@ cd /opt/teslamate-cn
 
 ```bash
 # 从源码构建时执行。已有镜像可以直接 docker load -i 导入。
-docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.1 .
+docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.2 .
 install -m 0750 deployment/single/teslamate-v5 ./teslamate-v5
 printf '%s\n' '替换为原数据库容器名' >.teslamate-postgres
 ./teslamate-v5 config --quiet
@@ -43,9 +45,10 @@ printf '%s\n' '替换为原数据库容器名' >.teslamate-postgres
 
 ## 使用说明
 
+- **位置隐私**。单容器默认关闭服务器向 OpenStreetMap Nominatim 发送坐标的地址查询。管理员可在「系统设置 → 地图」明确开启外部地址查询，同时补齐全站历史记录中缺少的地址。地图浏览仍会加载所选地图服务。
 - **默认只接收**。打开页面和刷新只读本地数据。车辆已经配置的遥测继续入库。车主令牌续期只访问授权服务。仅被动接收时不保证生成完整新行程、轨迹、充电过程或持续休眠状态。
 - **主动采集**。管理员在「我的 → 系统设置」按车开启。需要车辆数据和位置授权以及有效的遥测。驾驶员在座、行驶或充电等新鲜上报可启动采集。每次读取详情前先检查车辆是否在线。静置在线、零功率、重连和页面访问不触发采集。停车或结束充电后只保留一次最长 60 秒的收尾时间。休眠、离线、待机或遥测断开立即停止。缺少新鲜信号时窗口到期自动关闭。手动唤醒是独立的确认操作。
-- **车务 → 休眠记录**。选择 24 小时、3 天、7 天或 30 天，按本站唤醒请求、主动采集、车辆上报、读取与设置、旧版日志筛选。断开遥测不能直接判定为休眠。时间重合无法确定外部应用或钥匙是否触发了唤醒。
+- **车务 → 休眠记录**。选择 24 小时、3 天、7 天或 30 天，按本站唤醒请求、主动采集、车辆上报、读取与设置、旧版日志筛选。「预调温」单独列出开关状态、变化区间与同帧温度。断开遥测不能直接判定为休眠。时间重合无法确定外部应用或钥匙是否触发了唤醒。
 - **权限和费用**。在「车务 → Tesla 连接」检查官网实际授予的权限。需要控制时保留位置并选择车辆控制及充电与账单，通过 Tesla 官网授权。车辆配对、权限、车型、地区和固件都会影响操作可用性。命令不自动唤醒、不自动重试。接口查询和增加遥测频率可能产生费用。
 - **能源 → 电池**。只为同一车、同一测量时刻的极值和编号建立关联。电芯组电压和模组温度分开记录。电压差达到 30 / 80 mV、温差达到 5 / 10 °C 或最高温达到 45 / 55 °C 时分别标黄 / 红，低于提示阈值标绿，缺测、不同步或超过 120 秒显示灰色。色标供观察，不能作为安全诊断。兼容固件可在「车务 → Tesla 连接 → 启用或调整遥测频率」手动更新同步上报。已接收的独立读数仍可查看。
 - **公开能力**。接口覆盖按[车辆命令](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-commands)、[车辆接口](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-endpoints)和[遥测字段](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)维护。Tesla 没有公开供第三方使用的实时摄像头视频流，也没有提供每一颗电芯的完整实时电压与温度列表。在「爱车 → 车辆控制」搜索「摄像头」可查看适用地区的说明和哨兵模式设置。中国大陆暂不支持手机远程实时看车。

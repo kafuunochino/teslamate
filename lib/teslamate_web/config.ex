@@ -32,7 +32,7 @@ defmodule TeslaMateWeb.Config do
 
   @doc """
   Reject mutating `/api/*` requests whose `Origin` or `Referer` does not
-  match the host being hit. Default: `true`.
+  match the configured site origin (scheme, host and port). Default: `true`.
 
   Set to `false` only if you need to call the API from a different host
   with curl or programmatic clients (rare).

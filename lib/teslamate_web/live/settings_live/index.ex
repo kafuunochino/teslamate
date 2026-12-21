@@ -27,6 +27,7 @@ defmodule TeslaMateWeb.SettingsLive.Index do
       saved: nil,
       refresh_error: nil,
       map_preferences: map_preferences,
+      geocoding?: Maps.geocoding_enabled?(),
       map_form: %{
         "provider" => to_string(map_preferences.provider),
         "amap_key" => "",
@@ -131,6 +132,18 @@ defmodule TeslaMateWeb.SettingsLive.Index do
 
       _ ->
         {:noreply, put_flash(socket, :error, "邀请码已使用或状态已变化，请刷新列表")}
+    end
+  end
+
+  def handle_event("geocoding", %{"enabled" => choice}, socket)
+      when choice in ["true", "false"] do
+    case Maps.set_geocoding(socket.assigns.current_user, choice == "true") do
+      :ok ->
+        {:noreply,
+         assign(socket, geocoding?: choice == "true", addresses_migrated?: addresses_migrated?())}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "未能更改地址查询设置")}
     end
   end
 

@@ -67,4 +67,35 @@ defmodule TeslaMateWeb.MapSettingsTest do
   test "members cannot open map settings", %{conn: conn} do
     assert conn |> get("/admin/settings") |> response(404)
   end
+
+  test "automatic geocoding is opt-in on the passive installation, independent of map provider",
+       %{conn: conn, current_user: admin} do
+    old = Application.get_env(:teslamate, :activity_only)
+    Application.put_env(:teslamate, :activity_only, true)
+    on_exit(fn -> Application.put_env(:teslamate, :activity_only, old) end)
+    refute Maps.geocoding_enabled?()
+    assert {:error, :forbidden} = Maps.set_geocoding(TeslaMate.AccountFixtures.member(), true)
+
+    assert {:ok, _} =
+             Maps.update_settings(admin, %{
+               "provider" => "openstreetmap",
+               "external_geocoding" => true
+             })
+
+    refute Maps.geocoding_enabled?()
+    assert {:ok, view, _} = live(conn, "/admin/settings")
+    assert has_element?(view, "#address-privacy", "外部地址查询 · 已关闭")
+    assert has_element?(view, "#global_settings_language[disabled]")
+    view |> element("#address-privacy button[data-confirm]") |> render_click()
+    assert Maps.geocoding_enabled?()
+    view |> element("#address-privacy button") |> render_click()
+    refute Maps.geocoding_enabled?()
+
+    assert {:error, :geocoding_disabled} =
+             TeslaMate.Locations.find_address(%{latitude: 1.2, longitude: 2.3})
+
+    assert :ok = TeslaMate.Locations.refresh_addresses("zh")
+    assert {:error, :geocoding_disabled} = TeslaMate.Locations.Geocoder.reverse_lookup(1.2, 2.3)
+    assert Maps.browser_config() == %{provider: "openstreetmap"}
+  end
 end

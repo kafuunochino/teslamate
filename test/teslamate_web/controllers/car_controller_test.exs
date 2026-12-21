@@ -740,4 +740,46 @@ defmodule TeslaMateWeb.CarControllerTest do
 
     :ok
   end
+
+  test "even authenticated local API requests require a browser CSRF token", %{conn: conn} do
+    conn =
+      conn
+      |> put_private(:plug_skip_csrf_protection, false)
+      |> put_req_header("accept", "application/json")
+
+    assert_error_sent 403, fn -> put(conn, "/api/car/1/logging/resume") end
+    form = get(conn |> delete_req_header("accept"), "/dashboard")
+
+    [csrf] =
+      form.resp_body
+      |> Floki.parse_document!()
+      |> Floki.attribute("meta[name=csrf-token]", "content")
+
+    response =
+      form
+      |> recycle()
+      |> put_private(:plug_skip_csrf_protection, false)
+      |> put_req_header("accept", "application/json")
+      |> put_req_header("x-csrf-token", csrf)
+      |> put("/api/car/99999999/logging/resume")
+
+    assert response.status == 404
+    assert get_resp_header(response, "cache-control") == ["no-store"]
+    assert get_resp_header(response, "cross-origin-resource-policy") == ["same-origin"]
+    assert get_resp_header(response, "x-content-type-options") == ["nosniff"]
+  end
+
+  @tag auth: false
+  test "collector operations never accept a missing session", %{conn: conn} do
+    assert conn |> put("/api/car/1/logging/suspend") |> json_response(401) == %{
+             "error" => "unauthorized"
+           }
+  end
+
+  @tag platform_role: :member
+  test "collector operations never accept a member session", %{conn: conn} do
+    assert conn |> put("/api/car/1/logging/suspend") |> json_response(403) == %{
+             "error" => "forbidden"
+           }
+  end
 end

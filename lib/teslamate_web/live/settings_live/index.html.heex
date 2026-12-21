@@ -410,12 +410,15 @@
                       if(@refreshing_addresses?, do: "is-loading")
                     ]}>
                       <%= select(f, :language, supported_address_languages(),
-                        disabled: !@addresses_migrated? or @refreshing_addresses?
+                        disabled: !@geocoding? or !@addresses_migrated? or @refreshing_addresses?
                       ) %>
                     </div>
                   </div>
                   <p class="help is-danger"><%= @refresh_error || error_tag(f, :language) %></p>
-                  <p :if={!@addresses_migrated?} class="help">历史记录中仍有未解析的地址，暂时无法切换地址语言。</p>
+                  <p :if={!@geocoding?} class="help">已关闭外部地址查询，保留本地已有地址。</p>
+                  <p :if={@geocoding? && !@addresses_migrated?} class="help">
+                    历史记录中仍有未解析的地址，暂时无法切换地址语言。
+                  </p>
                 </div>
               </div>
             </div>
@@ -807,6 +810,22 @@
             <span class="help">选择提供商或输入 Key 后，点击保存才会应用。</span>
           </div>
         </.form>
+
+        <div id="address-privacy" class="mt-5">
+          <h3 class="label">外部地址查询 · <%= if @geocoding?, do: "已开启", else: "已关闭" %></h3>
+          <p class="help mb-3">
+            开启后，服务器会向 OpenStreetMap 的 Nominatim 服务发送全站车辆的行程起终点和充电坐标，查询地名并补齐历史缺失地址。关闭后保留已有地址与围栏。浏览地图时仍会加载所选地图服务的资源。
+          </p>
+          <button
+            type="button"
+            class="button is-light"
+            phx-click="geocoding"
+            phx-value-enabled={to_string(!@geocoding?)}
+            data-confirm={if !@geocoding?, do: "允许向 OpenStreetMap 发送行程和充电坐标，查询地名并补齐历史地址？"}
+          >
+            <%= if @geocoding?, do: "关闭外部地址查询", else: "允许外部地址查询" %>
+          </button>
+        </div>
       </div>
     </section>
     <.live_component

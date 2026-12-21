@@ -30,7 +30,12 @@ defmodule TeslaMateWeb.MapControllerTest do
     refute policy =~ "https://jsapi-service.amap.com"
     refute policy =~ "https://mapplugin.amap.com"
     assert policy =~ "worker-src 'self';"
-    assert policy =~ "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org;"
+
+    assert policy =~
+             "connect-src 'self' ws://www.example.com https://nominatim.openstreetmap.org;"
+
+    refute policy =~ " ws: "
+    refute policy =~ " wss: "
   end
 
   test "browser config excludes the security code and applies CSP for the saved provider", %{

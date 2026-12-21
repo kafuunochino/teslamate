@@ -17,6 +17,9 @@ defmodule TeslaMateWeb.UserAuth do
       |> Plug.Conn.assign(:current_user_session_token, token)
       |> Plug.Conn.assign(:current_user, user)
       |> put_resp_header("cache-control", "no-store")
+      |> put_resp_header("x-content-type-options", "nosniff")
+      |> put_resp_header("cross-origin-resource-policy", "same-origin")
+      |> put_resp_header("x-robots-tag", "noindex, nofollow, noarchive")
 
     if user do
       Accounts.touch_session(token)

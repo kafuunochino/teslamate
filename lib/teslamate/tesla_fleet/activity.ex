@@ -1,10 +1,13 @@
 defmodule TeslaMate.TeslaFleet.Activity do
   @moduledoc """
-  Durable evidence for investigating parked activity. Store a timestamp and a
-  known event code only. Connectivity, power and sleep are distinct signals.
+  Durable evidence for investigating parked activity. Store fixed event codes
+  and a small set of supporting preconditioning measurements. Connectivity, power and sleep are distinct signals.
   """
   import Ecto.Query
   alias TeslaMate.{Log.Car, Repo, TeslaFleet}
+
+  alias TeslaMate.TeslaFleet.Preconditioning
+  @climate Preconditioning.kinds()
 
   @connection %{"CONNECTED" => "connected", "DISCONNECTED" => "disconnected"}
   @fields %{
@@ -12,8 +15,6 @@ defmodule TeslaMate.TeslaFleet.Activity do
     {"BMSState", "BMSStateCharge"} => "charge",
     {"BMSState", "BMSStateStandby"} => "standby",
     {"BMSState", "BMSStateSupport"} => "support",
-    {"PreconditioningEnabled", true} => "climate",
-    {"PreconditioningEnabled", false} => "climate_end",
     {"DriverSeatOccupied", true} => "presence",
     {"DriverPresence", true} => "presence",
     {"Locked", false} => "unlocked",
@@ -37,8 +38,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
     "standby" => "电池待机",
     "support" => "电池辅助供电",
     "battery_heat" => "电池加热开启",
-    "climate" => "车辆预热或预冷",
-    "climate_end" => "预热或预冷结束",
+    "climate" => "预调温处于开启状态",
+    "climate_end" => "预调温处于关闭状态",
     "sentry" => "哨兵模式布防",
     "alarm" => "哨兵模式报警",
     "presence" => "检测到乘员",
@@ -94,7 +95,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
 
   def ingest(_, _), do: :ignored
 
-  def signal(id, field, value, date) do
+  def signal(id, field, value, date, received) do
+    Preconditioning.record(id, field, value, date, received)
     if kind = @fields[{field, value}], do: record(id, kind, "telemetry", date)
   end
 
@@ -136,6 +138,7 @@ defmodule TeslaMate.TeslaFleet.Activity do
     {"wake", "本站唤醒请求"},
     {"collector", "主动采集"},
     {"telemetry", "车辆上报"},
+    {"climate", "预调温"},
     {"local", "读取与设置"},
     {"legacy", "旧版日志"}
   ]
@@ -153,7 +156,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
           at: type(a.inserted_at, :utc_datetime_usec),
           kind: a.operation,
           source: fragment("CASE WHEN ? = 'wake_up' THEN 'wake' ELSE 'local' END", a.operation),
-          state: a.state
+          state: a.state,
+          detail: type(fragment("NULL::jsonb"), :map)
         }
 
     events =
@@ -164,7 +168,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
           at: type(e.occurred_at, :utc_datetime_usec),
           kind: e.kind,
           source: e.source,
-          state: type(fragment("NULL::varchar"), :string)
+          state: type(fragment("NULL::varchar"), :string),
+          detail: type(e.detail, :map)
         }
 
     from(event in subquery(union_all(events, ^actions)))
@@ -173,27 +178,51 @@ defmodule TeslaMate.TeslaFleet.Activity do
   def overview(car_id, since, filter, page) do
     rows = evidence(car_id, since)
 
-    counts =
-      Repo.all(from e in rows, group_by: e.source, select: {e.source, count()}) |> Map.new()
+    by_source =
+      Repo.all(
+        from e in rows,
+          group_by: e.source,
+          select: {e.source, count(), filter(count(), e.kind in @climate)}
+      )
 
+    counts = for {source, n, _} <- by_source, into: %{}, do: {source, n}
     counts = Map.put(counts, "all", Enum.sum(Map.values(counts)))
+
+    counts =
+      case List.keyfind(by_source, "telemetry", 0) do
+        {_, _, n} when n > 0 -> Map.put(counts, "climate", n)
+        _ -> counts
+      end
+
     pages = max(1, ceil(Map.get(counts, filter, 0) / 24))
     page = min(max(page, 1), pages)
-    rows = if filter == "all", do: rows, else: where(rows, [e], e.source == ^filter)
-    %{counts: counts, pages: pages, page: page, rows: list(rows, 24, (page - 1) * 24)}
+
+    rows =
+      case filter do
+        "all" -> rows
+        "climate" -> where(rows, [e], e.source == "telemetry" and e.kind in @climate)
+        _ -> where(rows, [e], e.source == ^filter)
+      end
+
+    %{counts: counts, pages: pages, page: page, rows: list(rows, car_id, 24, (page - 1) * 24)}
   end
 
-  def timeline(car_id, since, limit \\ 40), do: list(evidence(car_id, since), limit, 0)
+  def timeline(car_id, since, limit \\ 40), do: list(evidence(car_id, since), car_id, limit, 0)
 
-  defp list(query, limit, offset) do
-    Repo.all(
+  defp list(query, car_id, limit, offset) do
+    page =
       from e in query,
         order_by: [desc: e.at, asc: e.kind, asc: e.source],
         offset: ^offset,
         limit: ^limit,
         select: e
-    )
-    |> Enum.map(&label/1)
+
+    page
+    |> Preconditioning.with_previous(car_id)
+    |> Repo.all()
+    |> Enum.map(fn {event, previous} ->
+      event |> label() |> Preconditioning.describe(previous) |> Map.delete(:detail)
+    end)
   end
 
   defp label(%{state: nil} = event) do

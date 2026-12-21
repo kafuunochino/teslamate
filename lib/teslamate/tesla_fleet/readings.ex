@@ -81,6 +81,14 @@ defmodule TeslaMate.TeslaFleet.Readings do
       # pairs retain the shared timestamp needed by derived calculations.
       fields
       |> TeslaMate.TeslaFleet.Cells.companions()
+      |> Map.update!(
+        "PreconditioningEnabled",
+        &Map.put(
+          &1,
+          "include_fields",
+          ~w(InsideTemp HvacLeftTemperatureRequest HvacRightTemperatureRequest)
+        )
+      )
       |> Map.update!("BMSState", &Map.put(&1, "include_fields", ["EnergyRemaining", "Soc"]))
       |> Map.update!("EnergyRemaining", &Map.put(&1, "include_fields", ["Soc"]))
       |> Map.update!("ACChargingEnergyIn", &Map.put(&1, "include_fields", ["DCChargingEnergyIn"]))
@@ -132,6 +140,8 @@ defmodule TeslaMate.TeslaFleet.Readings do
 
       {:ok, changed} =
         Repo.transaction(fn ->
+          received = DateTime.utc_now()
+
           %{num_rows: changed} =
             Ecto.Adapters.SQL.query!(
               Repo,
@@ -142,10 +152,12 @@ defmodule TeslaMate.TeslaFleet.Readings do
               SET data = EXCLUDED.data, measured_at = EXCLUDED.measured_at, received_at = EXCLUDED.received_at
               WHERE fleet_readings.measured_at < EXCLUDED.measured_at
               """,
-              [car_id, field, data, date, DateTime.utc_now()]
+              [car_id, field, data, date, received]
             )
 
-          if changed == 1, do: TeslaMate.TeslaFleet.Activity.signal(car_id, field, value, date)
+          if changed == 1,
+            do: TeslaMate.TeslaFleet.Activity.signal(car_id, field, value, date, received)
+
           TeslaMate.TeslaFleet.Cells.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
           changed

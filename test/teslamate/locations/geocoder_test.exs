@@ -1,5 +1,5 @@
 defmodule TeslaMate.Locations.GeocoderTest do
-  use ExUnit.Case, async: false
+  use TeslaMate.DataCase, async: false
 
   alias TeslaMate.Locations.Geocoder
 
