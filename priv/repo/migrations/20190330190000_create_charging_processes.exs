@@ -3,8 +3,9 @@ defmodule TeslaMate.Repo.Migrations.CreateChargingProcesses do
 
   def change do
     create table(:charging_processes) do
-      # Note the typo: 'nul' – This is fixed in 20211022103654_add_not_null_constraint_to_start_date
-      add(:start_date, :utc_datetime, nul: false)
+      # Originally nullable. Migration 20211022103654 applies NOT NULL.
+      # Leave out the historic misspelled option rejected by Ecto SQL 3.15.
+      add(:start_date, :utc_datetime)
       add(:end_date, :utc_datetime)
       add(:charge_energy_added, :float)
       add(:start_soc, :float)
