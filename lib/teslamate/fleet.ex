@@ -1236,8 +1236,8 @@ defmodule TeslaMate.Fleet do
   defp normalize_days(days) when is_integer(days) and days in @allowed_ranges, do: days
 
   defp normalize_days(days) when is_binary(days) do
-    case Integer.parse(days) do
-      {value, ""} when value in @allowed_ranges -> value
+    case Repo.parse_id(days, :smallint) do
+      value when value in @allowed_ranges -> value
       _ -> 30
     end
   end
@@ -1246,7 +1246,7 @@ defmodule TeslaMate.Fleet do
 
   defp pagination(requested_page, total_count) do
     total_pages = max(div(total_count + @page_size - 1, @page_size), 1)
-    page = requested_page |> Repo.parse_id(:integer) |> clamp(1, total_pages)
+    page = page_number(requested_page, total_pages)
 
     %{
       page: page,
@@ -1257,6 +1257,22 @@ defmodule TeslaMate.Fleet do
       to: min(page * @page_size, total_count)
     }
   end
+
+  # A page is an offset within a result set, not a database identifier. Cap
+  # oversized, numeric requests at the final page without parsing huge integers.
+  defp page_number(page, total) when is_integer(page), do: clamp(page, 1, total)
+
+  defp page_number(page, total) when is_binary(page) do
+    digits = String.trim_leading(page, "0")
+
+    cond do
+      not Regex.match?(~r/^[0-9]+\z/, digits) -> 1
+      byte_size(digits) > byte_size(Integer.to_string(total)) -> total
+      true -> min(String.to_integer(digits), total)
+    end
+  end
+
+  defp page_number(_, _), do: 1
 
   defp since(days), do: DateTime.add(DateTime.utc_now(), -days, :day)
   defp clamp(value, minimum, maximum), do: value |> max(minimum) |> min(maximum)

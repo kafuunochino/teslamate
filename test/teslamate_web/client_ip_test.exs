@@ -45,7 +45,7 @@ defmodule TeslaMateWeb.ClientIPTest do
     assert [%{ip: "198.51.100.10", outcome: :success}] = LoginAudit.recent()
 
     html = conn |> recycle() |> get("/account") |> html_response(200)
-    assert html =~ "IP：198.51.100.10"
+    assert html =~ ~r{<dt>IP</dt>\s*<dd>198\.51\.100\.10</dd>}
     refute html =~ "::ffff:172.18.0.1"
   end
 

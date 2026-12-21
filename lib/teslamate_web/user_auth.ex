@@ -46,9 +46,7 @@ defmodule TeslaMateWeb.UserAuth do
       conn
     else
       conn
-      |> put_status(:not_found)
-      |> put_view(TeslaMateWeb.ErrorView)
-      |> render("404.html")
+      |> TeslaMateWeb.FallbackController.not_found()
       |> halt()
     end
   end

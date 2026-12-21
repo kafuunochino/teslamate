@@ -18,7 +18,7 @@ defmodule TeslaMateWeb.UserRegistrationController do
         changeset: Accounts.change_registration()
       )
     else
-      conn |> put_status(:not_found) |> put_view(TeslaMateWeb.ErrorView) |> render("404.html")
+      conn |> TeslaMateWeb.FallbackController.not_found()
     end
   end
 
@@ -55,7 +55,7 @@ defmodule TeslaMateWeb.UserRegistrationController do
           |> render("new.html", page_title: "注册", changeset: Accounts.change_registration())
       end
     else
-      conn |> put_status(:not_found) |> put_view(TeslaMateWeb.ErrorView) |> render("404.html")
+      conn |> TeslaMateWeb.FallbackController.not_found()
     end
   end
 
@@ -69,7 +69,7 @@ defmodule TeslaMateWeb.UserRegistrationController do
         |> UserAuth.log_in_user(user)
 
       {:error, :registration_closed} ->
-        conn |> put_status(:not_found) |> put_view(TeslaMateWeb.ErrorView) |> render("404.html")
+        conn |> TeslaMateWeb.FallbackController.not_found()
 
       {:error, :invalid_invitation} ->
         changeset =

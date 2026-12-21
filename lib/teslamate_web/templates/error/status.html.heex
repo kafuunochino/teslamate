@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme-mode="system">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title><%= @heading %> · 特友会</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href={Routes.static_path(TeslaMateWeb.Endpoint, "/images/crest.svg")}
+    />
+    <script
+      nonce={@conn.assigns[:csp_nonce]}
+      src={Routes.static_path(TeslaMateWeb.Endpoint, "/assets/theme.js")}
+    >
+    </script>
+    <link rel="stylesheet" href={Routes.static_path(TeslaMateWeb.Endpoint, "/assets/app.css")} />
+  </head>
+  <body class="auth-body">
+    <main class="error-screen">
+      <article>
+        <header>
+          <span class="alpine-road" aria-hidden="true"></span>
+          <a href={Routes.portal_path(@conn, :index)}>
+            <span class="brand-mark" aria-hidden="true"></span> 特友会
+          </a>
+          <strong><%= @code %></strong>
+        </header>
+        <section>
+          <h1><%= @heading %></h1>
+          <p><%= @hint %></p>
+          <a class="button is-primary" href={Routes.dashboard_path(@conn, :home)}>前往车辆总览</a>
+          <a class="button" href={Routes.portal_path(@conn, :index)}>返回首页</a>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

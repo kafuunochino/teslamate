@@ -134,7 +134,7 @@ defmodule TeslaMateWeb.UserSettingsController do
         end
 
       _ ->
-        conn |> put_status(:not_found) |> put_view(TeslaMateWeb.ErrorView) |> render("404.html")
+        conn |> TeslaMateWeb.FallbackController.not_found()
     end
   end
 

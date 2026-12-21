@@ -14,9 +14,15 @@ defmodule TeslaMateWeb.FallbackController do
   end
 
   def call(conn, {:error, :not_found}) do
+    not_found(conn, :"404")
+  end
+
+  def not_found(conn, template \\ "404.html") do
     conn
+    |> put_root_layout(false)
+    |> put_layout(false)
     |> put_status(:not_found)
     |> put_view(TeslaMateWeb.ErrorView)
-    |> render(:"404")
+    |> render(template)
   end
 end

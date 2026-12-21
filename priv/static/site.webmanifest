@@ -11,9 +11,14 @@
             "src": "/android-chrome-512x512.png?v=5AB53N3ALo",
             "sizes": "512x512",
             "type": "image/png"
+        },
+        {
+            "src": "/images/crest.svg",
+            "sizes": "any",
+            "type": "image/svg+xml"
         }
     ],
-    "theme_color": "#ffffff",
-    "background_color": "#ffffff",
+    "theme_color": "#0e302f",
+    "background_color": "#f2f6f5",
     "display": "standalone"
 }

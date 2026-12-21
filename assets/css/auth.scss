@@ -204,3 +204,54 @@
 @media (max-width: 360px) {
   .auth-main { padding-inline: 14px; }
 }
+
+.error-screen {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 20px;
+  article {
+    width: min(100%, 550px);
+    color: var(--platform-text);
+    background: var(--platform-surface);
+    border: 1px solid var(--platform-border);
+    border-radius: 22px;
+    box-shadow: 0 16px 60px rgb(16 57 55 / 7%);
+    overflow: hidden;
+  }
+  header, section { padding: clamp(24px, 6vw, 44px); }
+  header {
+    position: relative;
+    isolation: isolate;
+    background: #103937;
+    color: #fff;
+    .alpine-road {
+      background-position: right 70%;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, #103937, transparent 100%);
+      }
+    }
+    a {
+      display: inline-flex;
+      align-items: center;
+      font-weight: 700;
+      gap: 10px;
+      color: inherit;
+    }
+    strong {
+      display: block;
+      margin-top: 28px;
+      font-size: clamp(4rem, 18vw, 6rem);
+      line-height: 1;
+      letter-spacing: -.04em;
+      color: inherit;
+    }
+  }
+  h1 { font-size: 1.4rem; font-weight: 700; }
+  p { color: var(--platform-muted); line-height: 1.75; margin: 10px 0 22px; }
+  .button { margin: 4px 4px 0 0; }
+}
