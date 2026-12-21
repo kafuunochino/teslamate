@@ -80,6 +80,16 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
     do:
       "#{period_state(p.state)} · #{clock(p.start)} 至 #{clock(p.finish)} · #{elapsed(p.seconds)}"
 
+  defp probe_label(:checking), do: "轻量确认中"
+  defp probe_label(:asleep), do: "回到休眠 · 未读详情"
+  defp probe_label(:offline), do: "转为离线 · 未读详情"
+  defp probe_label(:stream), do: "流式信号确认活动"
+  defp probe_label(:telemetry), do: "Fleet 遥测确认活动"
+  defp probe_label(:window), do: "持续在线 · 尝试读取详情"
+  defp probe_label(:immediate), do: "零等待 · 尝试读取详情"
+  defp probe_label(:rate_limited), do: "接口限流 · 等待重试"
+  defp probe_label(_), do: "确认中断"
+
   defp signals(nil), do: []
 
   defp signals(live) do

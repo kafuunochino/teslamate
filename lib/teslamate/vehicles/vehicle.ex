@@ -3,7 +3,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   require Logger
 
-  alias __MODULE__.Summary
+  alias __MODULE__.{Summary, WakeLog}
   alias TeslaMate.{Vehicles, Api, Log, Locations, Settings, Convert, Repo, Terrain}
   alias TeslaMate.Settings.CarSettings
   alias TeslaMate.Locations.GeoFence
@@ -38,6 +38,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
               #   :confirmed_real   – stream reported numeric power, treating as real online
               pre_online_check: :idle,
               online_since: nil,
+              confirmed_by: nil,
+              wake_log: [],
               status_only?: false,
               awaiting_auth?: false,
               last_activity_check: nil,
@@ -314,6 +316,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
         car: data.car
       })
 
+    # Include local diagnostics only in a direct read, never in the
+    # high-frequency PubSub/MQTT stream or the telemetry database.
+    summary = if data.wake_log == [], do: summary, else: %{summary | wake_log: data.wake_log}
     {:keep_state_and_data, {:reply, from, summary}}
   end
 
@@ -433,6 +438,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
     data =
       case fetch_result do
         {:ok, %Vehicle{state: "online"}} -> data
+        {:ok, %Vehicle{state: "asleep"}} -> reset_probe(data, :asleep)
+        {:ok, %Vehicle{state: "offline"}} -> reset_probe(data, :offline)
+        {:error, :too_many_request, _} -> reset_probe(data, :rate_limited)
         _ -> reset_probe(data)
       end
 
@@ -612,11 +620,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
         :keep_state_and_data
 
       is_nil(sample.power) ->
-        {:keep_state, %{data | pre_online_check: :confirmed_fake}}
+        {:keep_state, %{data | pre_online_check: :confirmed_fake, confirmed_by: nil}}
 
       is_number(sample.power) and data.pre_online_check != :confirmed_real ->
         Logger.info("Vehicle activity confirmed by stream", car_id: data.car.id)
-        {:keep_state, %{data | pre_online_check: :confirmed_real}, schedule_fetch(0, data)}
+
+        {:keep_state, %{data | pre_online_check: :confirmed_real, confirmed_by: :stream},
+         schedule_fetch(0, data)}
 
       true ->
         :keep_state_and_data
@@ -739,6 +749,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       %Stream.Data{shift_state: shift_state} when shift_state in ~w(D N R) ->
         Logger.info("Suspended / Start of drive initiated by: #{inspect(stream_data)}")
 
+        data = reset_probe(data, :stream)
         %{elevation: elevation} = position = create_position(stream_data, data)
         {drive, data} = start_drive(position, data)
 
@@ -751,6 +762,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       %Stream.Data{shift_state: s, power: power}
       when s in [nil, "P"] and is_number(power) and power < 0 ->
         Logger.info("Suspended / Charging detected: #{power} kW", car_id: data.car.id)
+        data = reset_probe(data, :stream)
 
         {:next_state, prev_state, %{data | last_used: DateTime.utc_now()},
          schedule_fetch(0, data)}
@@ -758,6 +770,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       %Stream.Data{shift_state: s, power: power}
       when s in [nil, "P"] and is_number(power) and power > 0 ->
         Logger.info("Suspended / Usage detected: #{power} kW", car_id: data.car.id)
+        data = reset_probe(data, :stream)
 
         # update power to be used in can_fall_asleep / try_to_suspend
         vehicle = merge(data.last_response, stream_data, time: true)
@@ -887,7 +900,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
       task = Task.async(fn -> fetch(data, expected_state: state) end)
       # Consume confirmation once. A 408 followed by a light "online"
       # response must start a new probe, never loop on vehicle_data.
-      data = if data.pre_online_check == :confirmed_real, do: reset_probe(data), else: data
+      data =
+        if data.pre_online_check == :confirmed_real and not data.status_only?,
+          do: reset_probe(data, data.confirmed_by || :stream),
+          else: data
 
       {:keep_state, %{data | task: task, status_only?: false, retry_at: nil},
        broadcast_fetch(true)}
@@ -1569,7 +1585,15 @@ defmodule TeslaMate.Vehicles.Vehicle do
     end
   end
 
-  defp reset_probe(%Data{} = data), do: %{data | online_since: nil, pre_online_check: :idle}
+  defp reset_probe(%Data{} = data, outcome \\ :interrupted) do
+    %{
+      data
+      | online_since: nil,
+        pre_online_check: :idle,
+        confirmed_by: nil,
+        wake_log: WakeLog.finish(data.wake_log, outcome)
+    }
+  end
 
   defp observe_online(:start, vehicle, data) do
     {last, fence} =
@@ -1613,26 +1637,35 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
     # Check the complete confirmation window only on a new online status.
     # Never promote just because a timer fired or a stream stopped reporting.
-    active? =
+    data = %{data | wake_log: WakeLog.observe(data.wake_log)}
+    window = wake_confirmation_seconds(data.car.settings)
+
+    confirmation =
       cond do
         state == :suspended and streaming?(data) ->
-          false
+          nil
 
         data.pre_online_check == :confirmed_fake ->
-          false
+          nil
 
         data.pre_online_check == :confirmed_real ->
-          true
+          data.confirmed_by || :stream
 
         data.car.fleet_api and TeslaMate.TeslaFleet.Readings.active?(data.car.id) ->
-          true
+          :telemetry
+
+        window == 0 ->
+          :immediate
+
+        now - (data.online_since || now) >= window * 1000 ->
+          :window
 
         true ->
-          now - (data.online_since || now) >= wake_confirmation_seconds(data.car.settings) * 1000
+          nil
       end
 
-    if active? do
-      {:keep_state, %{data | pre_online_check: :confirmed_real},
+    if confirmation do
+      {:keep_state, %{data | pre_online_check: :confirmed_real, confirmed_by: confirmation},
        [broadcast_fetch(false), schedule_fetch(0, data)]}
     else
       actions = [broadcast_fetch(false), schedule_fetch(asleep_interval(), data)]

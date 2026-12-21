@@ -47,6 +47,29 @@
     color: var(--platform-muted);
     line-height: 1.75;
   }
+  #wake-checks ol {
+    list-style: none;
+    margin: 12px 0;
+    font-size: 0.78rem;
+    color: var(--platform-muted);
+  }
+  #wake-checks li {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    border-top: 1px solid var(--platform-border);
+    font-variant-numeric: tabular-nums;
+  }
+  #wake-checks strong {
+    width: 100%;
+    color: var(--platform-text);
+  }
+  #wake-checks li[data-result="asleep"] strong,
+  #wake-checks li[data-result="offline"] strong {
+    color: var(--platform-accent);
+  }
   .sleep-policy a {
     font-size: 0.84rem;
   }

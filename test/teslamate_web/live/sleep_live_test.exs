@@ -1,5 +1,6 @@
 defmodule TeslaMateWeb.SleepLiveTest do
   use TeslaMateWeb.ConnCase, async: false
+  import Mock
   alias TeslaMate.{Fleet, Log, Repo}
   alias TeslaMate.Log.{State, Drive, Position}
 
@@ -59,6 +60,34 @@ defmodule TeslaMateWeb.SleepLiveTest do
     assert_patch(view, "/sleep?car=#{other.id}&days=7")
     assert has_element?(view, ".sleep-inspector", "没有状态记录")
     refute has_element?(view, "#state-events", "有行程")
+  end
+
+  test "displays local confirmation outcomes only for the selected car", %{
+    conn: conn,
+    first: first,
+    other: other
+  } do
+    current = first.id
+
+    reading = %TeslaMate.Vehicles.Vehicle.Summary{
+      state: :asleep,
+      healthy: true,
+      checking_activity: false,
+      wake_log: [%{checks: 4, at: System.system_time(:second), outcome: :asleep}]
+    }
+
+    with_mock TeslaMate.Vehicles, [:passthrough],
+      summary: fn
+        ^current -> reading
+        _ -> nil
+      end do
+      {:ok, view, _} = live(conn, "/sleep?car=#{first.id}")
+      assert has_element?(view, "#wake-checks", "轻量在线 4 次")
+      assert has_element?(view, "#wake-checks", "回到休眠 · 未读详情")
+      view |> element("#vehicle-picker") |> render_change(%{"vehicle" => %{"id" => other.id}})
+      assert_patch(view, "/sleep?car=#{other.id}&days=1")
+      refute has_element?(view, "#wake-checks")
+    end
   end
 
   test "links comparable parking endpoints to the correct trips", %{conn: conn, first: car} do

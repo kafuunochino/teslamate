@@ -287,6 +287,20 @@
         >
           调整采集设置 →
         </.link>
+        <div :if={live && live.wake_log} id="wake-checks">
+          <h3>静置时的在线确认</h3>
+          <p>本次采集器启动后最近 8 组，按首次上线时间排列。每组可包含多次轻量检查。</p>
+          <ol>
+            <li :for={entry <- live.wake_log} data-result={entry.outcome}>
+              <time datetime={DateTime.from_unix!(entry.at) |> DateTime.to_iso8601()}><%= clock(
+                entry.at
+              ) %></time>
+              <span>轻量在线 <%= entry.checks %> 次</span>
+              <strong><%= probe_label(entry.outcome) %></strong>
+            </li>
+          </ol>
+          <p>这里记录采集器的判断。轻量检查不计入上方的休眠后上线次数。</p>
+        </div>
         <h3>最近一次车辆信号</h3>
         <p :if={live && live.data_updated_at}><%= date_time(live.data_updated_at) %></p>
         <div class="signal-tags">

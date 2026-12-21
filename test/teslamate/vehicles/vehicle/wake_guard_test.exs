@@ -40,7 +40,33 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
       assert_receive {:start_state, _car, :asleep, []}, 1_000
       refute_received {:start_state, _, :online, _}
       refute_received {:insert_position, _, _}
+      assert [%{outcome: :asleep, checks: 3, at: at}] = Vehicle.summary(name).wake_log
+      assert is_integer(at)
     end
+  end
+
+  @tag :capture_log
+  test "per-collector diagnostics group status reads and bound the history" do
+    probe = data(last_response: @light)
+
+    updated =
+      Enum.reduce(1..12, probe, fn count, log ->
+        {:keep_state, first, _} = response(log, {:ok, @light})
+        {:keep_state, latest, _} = response(first, {:ok, @light})
+        assert [%{checks: 2, outcome: :checking} | _] = latest.wake_log
+        {:keep_state, done, _} = response(latest, {:ok, @asleep})
+        assert length(done.wake_log) == min(count, 8)
+        assert Enum.all?(done.wake_log, &(Enum.sort(Map.keys(&1)) == [:at, :checks, :outcome]))
+        done
+      end)
+
+    {:keep_state, pending, _} = response(updated, {:ok, @light})
+    {:keep_state, limited, _} = response(pending, {:error, :too_many_request, 30})
+
+    assert [%{checks: 1, outcome: :rate_limited}, %{checks: 2, outcome: :asleep} | _] =
+             limited.wake_log
+
+    assert data().wake_log == []
   end
 
   test "startup probe reports pending and persists the first confirmed offline state", %{
@@ -199,6 +225,7 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
              Vehicle.handle_event(:info, stream(0), state, checked)
 
     assert confirmed.pre_online_check == :confirmed_real
+    assert confirmed.confirmed_by == :stream
     assert :keep_state_and_data = Vehicle.handle_event(:info, stream(0), state, confirmed)
   end
 
@@ -216,6 +243,7 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
 
     assert {:state_timeout, 0, :fetch} in actions
     assert confirmed.pre_online_check == :confirmed_real
+    assert confirmed.confirmed_by == :window
   end
 
   @tag :capture_log
