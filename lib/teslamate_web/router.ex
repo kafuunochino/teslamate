@@ -24,6 +24,7 @@ defmodule TeslaMateWeb.Router do
     plug Cldr.Plug.PutLocale,
       apps: [:cldr, :gettext],
       from: [:query, :session, :accept_language],
+      default: {TeslaMateWeb.Plugs.PutSession, :default_locale},
       gettext: TeslaMateWeb.Gettext,
       cldr: TeslaMateWeb.Cldr
 

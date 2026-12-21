@@ -10,7 +10,21 @@ defmodule TeslaMateWeb.Plugs.PutSession do
   """
 
   import Plug.Conn
-  alias Cldr.Plug.SetLocale
+  alias Cldr.Plug.PutLocale
+
+  # CLDR's compiled default is English even when a release has been
+  # configured with DEFAULT_LOCALE. Resolve it only if the request has
+  # supplied no valid language via query, session or Accept-Language.
+  @doc false
+  def default_locale(_conn, options) do
+    backend = Keyword.fetch!(options, :cldr)
+    configured = Application.get_env(:gettext, :default_locale, "en")
+
+    case Cldr.validate_locale(configured, backend) do
+      {:ok, %{gettext_locale_name: language}} = result when is_binary(language) -> result
+      _ -> {:ok, backend.default_locale()}
+    end
+  end
 
   @doc false
   def init(_options) do
@@ -19,11 +33,11 @@ defmodule TeslaMateWeb.Plugs.PutSession do
 
   @doc false
   def call(conn, _options) do
-    case SetLocale.get_cldr_locale(conn) do
+    case PutLocale.get_cldr_locale(conn) do
       %Cldr.LanguageTag{canonical_locale_name: cldr_locale, gettext_locale_name: gettext_locale} ->
         conn
         |> fetch_session()
-        |> put_session(SetLocale.session_key(), cldr_locale)
+        |> put_session(PutLocale.session_key(), cldr_locale)
         |> put_session("gettext_locale", gettext_locale)
 
       _other ->
