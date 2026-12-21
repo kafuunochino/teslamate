@@ -67,10 +67,18 @@ defmodule TeslaMate.UpdaterTest do
     end
   end
 
-  @tag :capture_log
-  test "handles invalid tags", %{test: name} do
+  test "understands unprefixed version numbers", %{test: name} do
     with_mocks HTTPMocck.vsn("2.0.0") do
       {:ok, pid} = start_updater(name, "1.0.0")
+      assert_update_check_count(1)
+      assert Updater.get_update(pid) == "2.0.0"
+    end
+  end
+
+  test "ignores a named release without a version", %{test: name} do
+    with_mocks HTTPMocck.vsn("正式版") do
+      {:ok, pid} = start_updater(name, "1.0.0")
+      assert_update_check_count(1)
       assert nil == Updater.get_update(pid)
     end
   end

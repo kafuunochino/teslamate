@@ -206,16 +206,18 @@ defmodule TeslaMate.Updater do
 
   defp parse_release(release) do
     case release do
-      %{"tag_name" => "v" <> tag, "prerelease" => prerelease?, "draft" => draft?} ->
-        case Version.parse(tag) do
+      %{"tag_name" => tag, "prerelease" => prerelease?, "draft" => draft?}
+      when is_binary(tag) and is_boolean(prerelease?) and is_boolean(draft?) ->
+        case Version.parse(String.replace_prefix(tag, "v", "")) do
           {:ok, version} ->
             {:ok, %Release{version: to_string(version), prerelease: prerelease? or draft?}}
 
           :error ->
-            {:error, :invalid_release_tag}
+            # Older, named releases have no comparable version.
+            {:ok, nil}
         end
 
-      %{} ->
+      _ ->
         {:error, :invalid_response}
     end
   end

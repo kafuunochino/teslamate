@@ -83,11 +83,22 @@ defmodule TeslaMateWeb.LayoutView do
   def section_active?(conn, items),
     do: Enum.any?(items, fn {path, _, _} -> nav_class(conn, path) end)
 
+  # Cross-session navigation must go through the destination's HTTP plugs.
+  # Asking LiveView to navigate first would cause an extra rejected socket join.
+  def nav_target(conn, path) do
+    with {_, _, %{name: current}} <- conn.private[:phoenix_live_view],
+         %{phoenix_live_view: {_, _, _, %{name: ^current}}} <-
+           Phoenix.Router.route_info(TeslaMateWeb.Router, "GET", path, conn.host) do
+      %{navigate: path}
+    else
+      _ -> %{href: path}
+    end
+  end
+
   def navigation_item(assigns) do
     ~H"""
     <.link
-      navigate={if @path not in ["/account", "/tesla-account"], do: @path}
-      href={if @path in ["/account", "/tesla-account"], do: @path}
+      {nav_target(@conn, @path)}
       data-category={assigns[:category]}
       class={@active && "is-active"}
       aria-current={@active && "page"}
