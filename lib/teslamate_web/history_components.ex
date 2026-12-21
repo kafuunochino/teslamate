@@ -111,6 +111,11 @@ defmodule TeslaMateWeb.HistoryComponents do
     ]
   end
 
+  def detail_path(:bill, id, report) do
+    params = with_kind([days: report.days, page: report.pagination.page], :charging, report.kind)
+    ~p"/charging/#{id}/cost?#{params}"
+  end
+
   def detail_path(view, id, report) do
     params = with_kind([days: report.days, page: report.pagination.page], view, report.kind)
 

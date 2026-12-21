@@ -106,3 +106,75 @@
     .import-files .responsive-table td[data-label] { padding-left: 94px; }
   }
 }
+
+.operations-page .bill-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1.35fr) minmax(345px,1fr);
+  gap: var(--platform-gap);
+  align-items: start;
+  .platform-map { height: clamp(225px, 30vw, 342px); }
+  .bill-details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 18px;
+    > div { display: flex; gap: 7px; align-items: center; }
+    .tag {
+      color: var(--platform-muted);
+      background: transparent;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      height: auto;
+      font-size: .85rem;
+      line-height: 1.5;
+      padding: 2px;
+    }
+    .tag:first-child {
+      flex: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      font-size: 1rem;
+      color: var(--platform-primary);
+      background: var(--platform-primary-soft);
+    }
+    #location-tag, #date-tag { width: 100%; }
+  }
+  .bill-editor form { grid-template-columns: minmax(0,1fr); }
+  .bill-totals {
+    padding: 16px;
+    border-radius: 14px;
+    background: var(--platform-surface-soft);
+    p {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      color: var(--platform-muted);
+      font-size: .84rem;
+      strong { font-weight: 570; }
+    }
+    p + p { margin-top: 6px; }
+    p:last-child {
+      margin-top: 12px;
+      border-top: 1px solid var(--platform-border);
+      padding-top: 12px;
+      color: var(--platform-text);
+      strong { font-size: 1.32rem; font-weight: 680; color: var(--platform-primary); }
+    }
+  }
+  .bill-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    .button { white-space: normal; overflow-wrap: anywhere; min-width: min(102px, 100%); min-height: 44px; }
+  }
+}
+@media (max-width: 850px) {
+  .operations-page .bill-grid {
+    grid-template-columns: minmax(0,1fr);
+    .bill-editor { order: -1; }
+  }
+}

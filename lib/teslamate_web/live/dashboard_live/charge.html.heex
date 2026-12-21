@@ -17,9 +17,20 @@
           else: "尚无结束记录" %>
       </p>
     </div>
-    <span class="privacy-badge">
-      <i class="mdi mdi-ev-station"></i><%= HistoryComponents.charge_type(@session.fast_charger) %> · #<%= @session.id %>
-    </span>
+    <div class="table-buttons">
+      <.link
+        :if={@session.end_date}
+        navigate={~p"/charging/#{@session.id}/cost?#{@params}"}
+        class="button"
+      >
+        <i class="mdi mdi-calculator-variant-outline"></i><%= if @session.cost,
+          do: "修改费用",
+          else: "补充费用" %>
+      </.link>
+      <span class="privacy-badge">
+        <i class="mdi mdi-ev-station"></i><%= HistoryComponents.charge_type(@session.fast_charger) %> · #<%= @session.id %>
+      </span>
+    </div>
   </header>
   <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
   <section class="metrics-grid" id="charge-summary">

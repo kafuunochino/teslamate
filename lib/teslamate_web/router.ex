@@ -134,6 +134,7 @@ defmodule TeslaMateWeb.Router do
       live "/battery", DashboardLive.Battery, :battery, as: :dashboard
       live "/charging", DashboardLive.Charging, :charging, as: :dashboard
       live "/charging/:id", DashboardLive.Charge, :charge, as: :dashboard
+      live "/charging/:id/cost", ChargeLive.Cost, :bill
       live "/analysis", DashboardLive.Analysis, :analysis, as: :dashboard
       live "/sleep", DashboardLive.Sleep, :sleep, as: :dashboard
       live "/vehicles", VehicleLive.Index

@@ -217,7 +217,13 @@ defmodule TeslaMateWeb.ChargingHistory do
                     >
                       <%= label(f, :cost, "本次充电实付总额（元）", class: "label") %>
                       <p id="charge-cost-help" class="charge-cost-help">
-                        填写账单最终金额，包含服务费与优惠。0 表示免费，留空表示未知；负数表示退款抵扣。
+                        填写最终金额，含服务费和优惠。0 表示免费，留空表示未知，负数表示退款。
+                        <.link
+                          class="text-link"
+                          navigate={HistoryComponents.detail_path(:bill, session.id, @report)}
+                        >
+                          按电量或时长计费
+                        </.link>
                       </p>
                       <div class="charge-cost-controls">
                         <%= number_input(f, :cost,

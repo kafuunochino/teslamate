@@ -151,6 +151,64 @@ defmodule TeslaMateWeb.ChargingCostsLiveTest do
     assert {:error, :in_progress} = ChargeCosts.update(user, charge, %{"cost" => "30"})
   end
 
+  @tag platform_role: :member
+  test "calculator rechecks grants, rounds once and preserves telemetry", c do
+    path = "/charging/#{c.charge.id}/cost"
+    assert {:error, {:redirect, %{to: "/charging"}}} = live(c.conn, path)
+    binding = Repo.insert!(%UserCar{user_id: c.current_user.id, car_id: c.car.id})
+    {:ok, view, _} = live(c.conn, path)
+    params = %{"mode" => "per_kwh", "cost" => "0.2535", "fee" => "-0.25", "duration_min" => "101"}
+    render_submit(view, "save", %{"charging_process" => params})
+    loaded = Repo.get!(ChargingProcess, c.charge.id)
+    assert loaded.cost == Decimal.new("2.29")
+    assert loaded.duration_min == c.charge.duration_min
+    Repo.delete!(binding)
+    render_submit(view, "save", %{"charging_process" => %{"cost" => "12.00"}})
+    assert_redirect(view, "/charging")
+    assert Repo.get!(ChargingProcess, c.charge.id).cost == loaded.cost
+  end
+
+  test "manual cost editor rejects missing quantities and concurrent changes", c do
+    incomplete =
+      charge_fixture(c.car, %{
+        duration_min: nil,
+        charge_energy_added: nil,
+        charge_energy_used: nil
+      })
+
+    {:ok, view, _} = live(c.conn, "/admin/charge-cost/#{incomplete.id}")
+
+    for params <- [
+          %{"mode" => "per_minute", "cost" => "4.5"},
+          %{"mode" => "per_kwh", "cost" => "2.0"},
+          %{"mode" => "other", "cost" => "100"},
+          %{"cost" => "NaN"},
+          %{"cost" => "1e100000000"},
+          %{"cost" => %{"value" => "9"}}
+        ] do
+      render_submit(view, :save, %{"charging_process" => params})
+      assert has_element?(view, "#bill-error")
+      assert is_nil(Repo.get!(ChargingProcess, incomplete.id).cost)
+    end
+
+    incomplete |> Ecto.Changeset.change(cost: Decimal.new("4.00")) |> Repo.update!()
+    render_submit(view, :save, %{"charging_process" => %{"cost" => "3.00"}})
+    assert has_element?(view, "#bill-error", "已更改")
+    assert Repo.get!(ChargingProcess, incomplete.id).cost == Decimal.new("4.00")
+    view |> element("button[phx-click=read_latest]") |> render_click()
+    assert has_element?(view, "#charging_process_cost[value='4.00']")
+  end
+
+  test "notification expiry cannot clear a new draft", c do
+    {:ok, view, _} = live(c.conn, "/charge-cost/#{c.charge.id}")
+    render_submit(view, :save, %{"charging_process" => %{"cost" => "15.00"}})
+    render_change(view, :quote, %{"charging_process" => %{"cost" => "14.30", "mode" => "total"}})
+    send(view.pid, {:remove_notification, make_ref()})
+    assert has_element?(view, "#charging_process_cost[value='14.30']")
+    assert has_element?(view, "#bill-total", "14.30")
+    assert Repo.get!(ChargingProcess, c.charge.id).cost == Decimal.new("15.00")
+  end
+
   defp edit(view, charge) do
     view |> element("#charge-cost-edit-#{charge.id}") |> render_click()
     assert has_element?(view, "#charge-cost-form")

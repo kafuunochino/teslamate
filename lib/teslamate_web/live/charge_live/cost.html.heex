@@ -1,179 +1,175 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")}>
-  <ul>
-    <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
-    <li class="is-active"><.link navigate=""><%= gettext("Charge Cost") %></.link></li>
-  </ul>
-</nav>
-
-<.form :let={f} for={@changeset} phx-submit="save" class="charging_process">
-  <div class="field is-horizontal">
-    <div class="field-label"></div>
-    <div class="field-body">
-      <div class="field">
-        <div class="card-image">
-          <figure
-            id={"map_#{@charging_process.id}_container"}
-            data-id={@charging_process.id}
-            data-zoom="1"
-            phx-update="ignore"
-            phx-hook="SimpleMap"
-          >
-            <div
-              id={"map_#{@charging_process.id}"}
-              class="map"
-              style="height: 250px; position: relative;"
-            />
-          </figure>
-          <%= text_input(:position, "#{@charging_process.id}",
-            value:
-              "#{@charging_process.position.latitude},#{@charging_process.position.longitude}",
-            phx_hook: "TriggerChange",
-            id: "position_#{@charging_process.id}",
-            class: "is-hidden",
-            disabled: true
-          ) %>
+<div
+  class="platform-page operations-page"
+  id="bill-page"
+  data-keep-scroll
+  data-current-car={@charge.car_id}
+  phx-hook="DrivingDashboard"
+>
+  <header class="page-heading">
+    <div>
+      <h1><%= gettext("Charge Cost") %></h1>
+      <p>
+        <%= Fleet.vehicle_label(@charge.car) %> · <%= date_time(@charge.start_date) %> · 充电记录 #<%= @charge.id %>
+      </p>
+    </div>
+    <.link class="button" navigate={~p"/charging/#{@charge.id}?#{@params}"}>
+      <i class="mdi mdi-chart-line"></i>充电详情
+    </.link>
+  </header>
+  <div class="drive-disconnected" role="status">连接已中断，正在等待恢复。</div>
+  <div class="bill-grid">
+    <section class="data-card bill-reading">
+      <div class="data-card__header">
+        <div>
+          <h2>充电地点与用量</h2>
+          <p>按电量计费取已记录用电量与充入电量中的较大值。</p>
         </div>
       </div>
-    </div>
-  </div>
-
-  <div class="field is-horizontal" style="margin-top: -6px;">
-    <div class="field-label is-normal"></div>
-    <div class="field-body">
-      <div class="field is-grouped is-grouped-multiline">
-        <%= unless is_nil(@charging_process.end_date) do %>
-          <div class="control">
-            <div id="date-tag" class="tags has-addons">
-              <span class="tag is-primary is-light">
-                <span class="icon"><span class="mdi mdi-calendar-range"></span></span>
-              </span>
-              <%= content_tag(:span, "–",
-                data: [
-                  start_date: DateTime.to_iso8601(@charging_process.start_date),
-                  end_date: DateTime.to_iso8601(@charging_process.end_date)
-                ],
-                phx_hook: "LocalTimeRange",
-                id: "date_range_#{@charging_process.id}",
-                class: "tag"
-              ) %>
-            </div>
-          </div>
-        <% end %>
-
-        <div class="control">
-          <div id="car-tag" class="tags has-addons">
-            <span class="tag is-info is-light">
-              <span class="icon"><span class="mdi mdi-car"></span></span>
-            </span>
-            <span class="tag"><%= @charging_process.car.name %></span>
-          </div>
-        </div>
-
-        <%= unless is_nil(@charging_process.charge_energy_added) do %>
-          <div class="control">
-            <div id="energy-tag" class="tags has-addons">
-              <span class="tag is-warning is-light">
-                <span class="icon"><span class="mdi mdi-flash"></span></span>
-              </span>
-              <span class="tag">
-                <%= Decimal.round(
-                  Decimal.max(
-                    @charging_process.charge_energy_used || 0,
-                    @charging_process.charge_energy_added
-                  ),
-                  2
-                ) %> kWh
-              </span>
-            </div>
-          </div>
-        <% end %>
-
-        <%= unless is_nil(@charging_process.duration_min) do %>
-          <div class="control">
-            <div id="duration-tag" class="tags has-addons">
-              <span class="tag is-light">
-                <span class="icon"><span class="mdi mdi-clock"></span></span>
-              </span>
-              <span class="tag"><%= @charging_process.duration_min %> min</span>
-            </div>
-          </div>
-        <% end %>
-
-        <div class="control">
-          <div id="location-tag" class="tags has-addons">
-            <span class="tag is-danger is-light">
-              <span class="icon"><span class="mdi mdi-map-marker"></span></span>
-            </span>
-            <span class="tag">
-              <%= case @charging_process do
-                %ChargingProcess{geofence: %GeoFence{name: name}} ->
-                  name
-
-                %ChargingProcess{
-                  address: %Address{name: name, road: road, house_number: no, city: city}
-                } ->
-                  [name || [road, no], city]
-                  |> List.flatten()
-                  |> Enum.reject(&is_nil/1)
-                  |> Enum.join(", ")
-
-                _ ->
-                  "???"
-              end %>
-            </span>
-          </div>
-        </div>
+      <div
+        :if={@points}
+        class="platform-map"
+        id={"bill-map-#{@charge.id}"}
+        phx-hook="PlatformMap"
+        phx-update="ignore"
+        data-mode="point"
+        data-points={@points}
+      >
       </div>
-    </div>
-  </div>
-
-  <div class="field is-horizontal">
-    <div class="field-label is-normal">
-      <%= label(f, :cost, gettext("Cost"), class: "label") %>
-    </div>
-    <div class="field-body">
-      <div class="field has-addons">
-        <p class="control">
-          <span class="select">
-            <%= select(f, :mode, [
-              {gettext("Total"), :total},
-              {gettext("Per kWh"), :per_kwh},
-              {gettext("Per Minute"), :per_minute}
-            ]) %>
+      <div class="bill-details">
+        <div id="location-tag">
+          <span class="tag is-danger is-light">
+            <span class="icon"><span class="mdi mdi-map-marker"></span></span>
           </span>
-        </p>
-        <p class="control is-expanded">
-          <%= text_input(f, :cost,
-            class: "input",
-            type: :number,
-            inputmode: :decimal,
-            step: 0.01,
-            placeholder: gettext("Enter charge cost"),
-            autofocus: true
-          ) %>
-        </p>
-        <p class="help is-danger"><%= error_tag(f, :cost) %></p>
-      </div>
-    </div>
-  </div>
-
-  <div class="field is-horizontal mt-5">
-    <div class="field-label"></div>
-    <div class="field-body">
-      <div class="field is-grouped">
-        <div class="control">
-          <%= link(gettext("Back"), to: @redirect_to, class: "button") %>
+          <span class="tag"><%= location(@charge) %></span>
         </div>
-        <div class="control charge-save-control">
-          <%= submit(if(is_nil(@notification), do: gettext("Save"), else: @notification.message),
-            phx_disable_with: gettext("Saving..."),
-            class: [
-              "button",
-              if(is_nil(@notification), do: "is-info", else: "is-#{@notification.key}")
-            ]
-          ) %>
+        <div id="car-tag">
+          <span class="tag is-info is-light">
+            <span class="icon"><span class="mdi mdi-car"></span></span>
+          </span>
+          <span class="tag"><%= Fleet.vehicle_label(@charge.car) %></span>
+        </div>
+        <div :if={@charge.end_date} id="date-tag">
+          <span class="tag is-primary is-light">
+            <span class="icon"><span class="mdi mdi-calendar-range"></span></span>
+          </span>
+          <span
+            class="tag"
+            data-start-date={DateTime.to_iso8601(@charge.start_date)}
+            data-end-date={DateTime.to_iso8601(@charge.end_date)}
+          >
+            <%= date_time(@charge.start_date) %> – <%= date_time(@charge.end_date) %>
+          </span>
+        </div>
+        <div :if={@billed} id="energy-tag">
+          <span class="tag is-warning is-light">
+            <span class="icon"><span class="mdi mdi-flash"></span></span>
+          </span>
+          <span class="tag"><%= Decimal.round(@billed, 2) %> kWh</span>
+        </div>
+        <div :if={@charge.duration_min} id="duration-tag">
+          <span class="tag is-light">
+            <span class="icon"><span class="mdi mdi-clock"></span></span>
+          </span>
+          <span class="tag"><%= @charge.duration_min %> min</span>
         </div>
       </div>
-    </div>
+    </section>
+    <section class="data-card operation-form bill-editor">
+      <h2>费用计算</h2>
+      <p>保存后仅记录总额。输入 0 表示免费，负数表示退款，留空总额可清除费用。</p>
+      <p :if={!@charge.end_date} class="operation-note">这条记录缺少结束时间。请先核对表计与账单，避免保存未结算的费用。</p>
+      <% rate? = @draft["mode"] != "total" %>
+      <form
+        id={"bill-form-#{@revision}"}
+        class="charging_process"
+        phx-submit="save"
+        phx-change="quote"
+        phx-auto-recover="ignore"
+      >
+        <div class="field">
+          <label for="charging_process_mode" class="label">计费方式</label>
+          <div class="select is-fullwidth">
+            <select id="charging_process_mode" name="charging_process[mode]">
+              <%= options_for_select(
+                [
+                  {gettext("Total"), "total"},
+                  {gettext("Per kWh"), "per_kwh"},
+                  {gettext("Per Minute"), "per_minute"}
+                ],
+                @draft["mode"]
+              ) %>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="charging_process_cost" class="label">
+            <%= case @draft["mode"] do
+              "per_kwh" -> "电费单价（元/kWh）"
+              "per_minute" -> "时间单价（元/分钟）"
+              _ -> "实付总额（元）"
+            end %>
+          </label>
+          <input
+            class="input"
+            id="charging_process_cost"
+            type="text"
+            inputmode="decimal"
+            name="charging_process[cost]"
+            value={@draft["cost"]}
+            required={rate?}
+            maxlength="22"
+            autocomplete="off"
+            placeholder={if rate?, do: "输入单价", else: "输入总额，留空表示未知"}
+          />
+        </div>
+        <div :if={rate?} class="field">
+          <label class="label" for="bill-fee">附加费或优惠（元）</label>
+          <input
+            class="input"
+            type="text"
+            inputmode="decimal"
+            name="charging_process[fee]"
+            id="bill-fee"
+            value={@draft["fee"]}
+            maxlength="22"
+            autocomplete="off"
+            placeholder="可选，优惠请填负数"
+          />
+        </div>
+        <div class="bill-totals">
+          <p :if={rate? && @draft["mode"] == "per_kwh" && @billed}>
+            <span>计费电量</span><strong><%= energy(@billed, 2) %></strong>
+          </p>
+          <p :if={rate? && @draft["mode"] == "per_minute" && @charge.duration_min}>
+            <span>计费时长</span><strong><%= @charge.duration_min %> min</strong>
+          </p>
+          <p>
+            <span>原记录</span>
+            <strong><%= if @charge.cost, do: money(@charge.cost), else: "未填写" %></strong>
+          </p>
+          <p aria-live="polite">
+            <span>保存总额</span>
+            <strong id="bill-total"><%= if @total, do: money(@total), else: "—" %></strong>
+          </p>
+        </div>
+        <p :if={@error} role="alert" id="bill-error" class="help is-danger"><%= @error %></p>
+        <div class="control bill-actions">
+          <a href={@redirect_to} class="button" rel="noreferrer noopener">
+            <%= gettext("Back") %><%= if @return_host, do: " · #{@return_host}" %>
+          </a>
+          <button
+            :if={!@conflict?}
+            type="submit"
+            class="button is-primary"
+            phx-disable-with="正在保存…"
+          >
+            <%= if @notification, do: gettext("Saved!"), else: gettext("Save") %>
+          </button>
+          <button :if={@conflict?} type="button" class="button is-primary" phx-click="read_latest">
+            读取最新记录
+          </button>
+        </div>
+      </form>
+    </section>
   </div>
-</.form>
+</div>
