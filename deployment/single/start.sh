@@ -23,7 +23,7 @@ as_service() {
 if [[ "${TESLAMATE_BUNDLED_FLEET:-false}" == true ]]; then
   # Only the authenticated Fleet broker is needed. Keep all other listeners
   # except the mTLS receiver and web UI on the container's loopback interface.
-  as_service 1883 /usr/sbin/mosquitto -c /etc/teslamate-mqtt.conf &
+  as_service 1883 /opt/broker/loader --library-path /opt/broker /opt/broker/mosquitto -c /etc/teslamate-mqtt.conf &
   children+=("$!")
   as_service 1000 /usr/local/bin/tesla-http-proxy \
     -tls-key /run/tesla-proxy/proxy-key.pem -cert /run/tesla-proxy/proxy-cert.pem \

@@ -97,11 +97,21 @@ ENV CGO_ENABLED=1 GOMAXPROCS=2 GOMEMLIMIT=768MiB CGO_LDFLAGS="-lstdc++"
 RUN python3 /tmp/timestamp_mqtt.py && go test -p 1 ./datastore/mqtt \
     && go build -p 1 -trimpath -ldflags '-s -w' -o /fleet-telemetry ./cmd/main.go
 
+# Preserve the 2.1 password-file and persistence formats used by the
+# existing Fleet broker. Keep the Alpine loader and its libraries private.
+FROM eclipse-mosquitto@sha256:6f8d8a947c506f8a2290ec65cd4bd2bc7cb4d43fb5f6271f861cb013e2ef9797 AS fleet-mqtt
+RUN set -eu; mkdir -p /opt/broker; \
+    cp /usr/sbin/mosquitto /opt/broker/; \
+    cp /lib/ld-musl-*.so.1 /opt/broker/loader; \
+    ldd /usr/sbin/mosquitto | awk '$2 == "=>" && $3 ~ /^\/usr\/lib\// {print $3}' | \
+      while read -r file; do cp -L "$file" /opt/broker/; done
+
 FROM app AS single
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        mosquitto libzmq5 libsodium23 curl util-linux bash \
+        libzmq5 libsodium23 curl util-linux bash \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --from=fleet-mqtt /opt/broker/ /opt/broker/
 COPY --from=fleet-commands --chmod=555 /tesla-http-proxy /usr/local/bin/
 COPY --from=fleet-telemetry --chmod=555 /fleet-telemetry /usr/local/bin/
 COPY --chmod=444 deployment/single/mosquitto.conf /etc/teslamate-mqtt.conf
