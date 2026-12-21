@@ -90,9 +90,10 @@ export const LocalTimeRange = {
 
 export const ConfirmGeoFenceDeletion = {
   mounted() {
-    const { id, msg } = this.el.dataset;
-
-    this.el.addEventListener("click", () => {
+    this.el.addEventListener("click", (event) => {
+      // Never follow href="#" on confirmation or cancellation.
+      event.preventDefault();
+      const { id, msg } = this.el.dataset;
       if (window.confirm(msg)) {
         this.pushEvent("delete", { id });
       }

@@ -1,87 +1,120 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")}>
-  <ul>
-    <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
-    <li class="is-active">
-      <.link navigate={~p"/admin/geo-fences"}><%= gettext("Geo-Fences") %></.link>
-    </li>
-  </ul>
-</nav>
+<div class="platform-page places-page" data-keep-scroll>
+  <header class="page-heading geofence-heading">
+    <div>
+      <h1>地理围栏</h1>
+      <p>为家、公司和常用充电站命名。行程起点、终点和充电记录落在围栏内时显示地点名称，还可设置充电计费规则。仅对当前账号绑定的车辆生效。</p>
+    </div>
+    <.link navigate={@path <> "/new"} class="button is-primary">
+      <i class="mdi mdi-plus"></i><%= gettext("Create") %>
+    </.link>
+  </header>
 
-<header class="page-heading geofence-heading">
-  <div>
-    <p class="page-kicker">常用地点与充电计费</p>
-    <h1>地理围栏</h1>
-    <p>
-      为家、公司或常用充电站划定范围。行程起点、终点和充电记录落在范围内时，会显示你设置的地点名称；还可设置该地点的充电计费规则。围栏仅用于当前账号绑定的车辆。
-    </p>
-  </div>
-  <.link
-    navigate={Routes.live_path(@socket, TeslaMateWeb.GeoFenceLive.Form)}
-    class="button is-info"
-  >
-    <span class="icon"><span class="mdi mdi-plus"></span></span>
-    <span><%= gettext("Create") %></span>
-  </.link>
-</header>
-
-<%= if @geofences == [] do %>
-  <p class="geofence-empty">还没有地理围栏。点击“新建”，在地图上选择地点并设置范围。</p>
-<% end %>
-
-<div class="responsive-table">
-  <table class="table is-fullwidth">
-    <thead>
-      <tr>
-        <th><%= gettext("Name") %></th>
-        <th><%= gettext("Position") %></th>
-        <th><%= gettext("Radius") %></th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody style="font-variant-numeric: tabular-nums;">
-      <%= for geofence <- @geofences do %>
-        <tr>
-          <td data-label="名称" class="has-text-weight-medium">
-            <%= geofence.name %>
-          </td>
-          <td data-label="位置" class="has-text-weight-light">
-            <%= geofence.latitude %>, <%= geofence.longitude %>
-          </td>
-          <td data-label="半径" class="has-text-weight-light">
-            <%= case @unit_of_length do
-              :ft -> geofence.radius |> Convert.m_to_ft() |> round()
-              :m -> geofence.radius |> round()
-            end %> <%= @unit_of_length %>
-          </td>
-          <td data-label="操作">
-            <div class="field is-grouped is-pulled-right">
-              <p class="control">
-                <.link
-                  navigate={
-                    Routes.live_path(@socket, TeslaMateWeb.GeoFenceLive.Form, geofence, [])
-                  }
-                  class="button is-info is-small is-inverted is-light"
-                >
-                  <span class="icon"><span class="mdi mdi-square-edit-outline"></span></span>
-                </.link>
-              </p>
-              <p class="control">
-                <%= link(raw("<span class='icon'><span class='mdi mdi-trash-can'></span></span>"),
-                  to: "#",
-                  phx_hook: "ConfirmGeoFenceDeletion",
-                  data: [
-                    id: geofence.id,
-                    msg: gettext("Delete '%{geo_fence}'?", geo_fence: geofence.name)
-                  ],
-                  type: "button",
-                  id: "delete_#{geofence.id}",
-                  class: "button is-danger is-small is-inverted is-light"
-                ) %>
-              </p>
-            </div>
-          </td>
-        </tr>
-      <% end %>
-    </tbody>
-  </table>
+  <% fences = filter(@geofences, @search) %>
+  <%= if @geofences == [] do %>
+    <section class="empty-state">
+      <div class="empty-state__icon"><i class="mdi mdi-map-marker-radius-outline"></i></div>
+      <h2>还没有地理围栏</h2>
+      <p>点击“新建”，在地图上选择地点，或手动输入中心坐标。</p>
+    </section>
+  <% else %>
+    <% activity = Map.values(@usage) %>
+    <section class="metrics-grid">
+      <.metric_card
+        title="常用地点"
+        value={"#{length(@geofences)} 处"}
+        icon="map-marker-radius-outline"
+        hint={"其中 #{Enum.count(@geofences, &priced?/1)} 处设有计费规则"}
+      />
+      <.metric_card
+        title="围栏内充电"
+        value={"#{Enum.sum(Enum.map(activity, & &1.count))} 次"}
+        icon="ev-station"
+        hint={"共涉及 #{map_size(@usage)} 个地点，统计已结束的会话"}
+      />
+      <.metric_card
+        title="费用待补充"
+        value={"#{Enum.sum(Enum.map(activity, &(&1.count - &1.priced)))} 次"}
+        icon="receipt-text-outline"
+        hint="编辑围栏可给历史空白账单补算费用"
+      />
+    </section>
+  <% end %>
+  <section class="data-card places-list" hidden={@geofences == []}>
+    <form class="manage-search" role="search" phx-change="filter" phx-submit="filter">
+      <i class="mdi mdi-magnify" aria-hidden="true"></i>
+      <input
+        type="search"
+        name="q"
+        class="input"
+        placeholder="搜索围栏名称"
+        aria-label="搜索围栏名称"
+        maxlength="255"
+        value={@search}
+        phx-debounce="180"
+      />
+      <span role="status"><%= length(fences) %> 个地点</span>
+    </form>
+    <div class="responsive-table">
+      <table class="table is-fullwidth">
+        <thead>
+          <tr>
+            <th><%= gettext("Name") %></th>
+            <th><%= gettext("Position") %> · WGS84</th>
+            <th><%= gettext("Radius") %></th>
+            <th>充电计费与管理</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={geofence <- fences} id={"place-#{geofence.id}"}>
+            <td data-label="名称" class="place-title">
+              <i class="mdi mdi-map-marker-outline"></i><%= geofence.name %>
+            </td>
+            <td data-label="位置"><%= geofence.latitude %>, <%= geofence.longitude %></td>
+            <td data-label="半径">
+              <%= case @unit_of_length do
+                :ft -> geofence.radius |> Convert.m_to_ft() |> round()
+                :m -> geofence.radius |> round()
+              end %> <%= @unit_of_length %>
+            </td>
+            <td data-label="计费与操作">
+              <% usage = @usage[geofence.id] %>
+              <div class="place-tools">
+                <div>
+                  <strong><%= if priced?(geofence), do: rate(geofence), else: "未设置计费" %></strong>
+                  <p :if={usage}>
+                    <%= usage.count %> 次充电 · <%= if usage.total,
+                      do: "已记 #{money(usage.total)}",
+                      else: "未记费用" %>
+                    <%= if usage.count > usage.priced, do: " · #{usage.count - usage.priced} 次待补" %>
+                  </p>
+                  <p :if={usage}>最近充电 <%= date_time(usage.last) %></p>
+                </div>
+                <div class="table-buttons">
+                  <.link
+                    navigate={@path <> "/#{geofence.id}/edit"}
+                    class="button is-info is-light"
+                    aria-label={"编辑 #{geofence.name}"}
+                  >
+                    <i class="mdi mdi-square-edit-outline"></i> 编辑
+                  </.link>
+                  <a
+                    href="#"
+                    id={"delete_#{geofence.id}"}
+                    class="button is-danger is-light"
+                    phx-hook="ConfirmGeoFenceDeletion"
+                    data-id={geofence.id}
+                    data-msg={gettext("Delete '%{geo_fence}'?", geo_fence: geofence.name)}
+                    aria-label={"删除 #{geofence.name}"}
+                  >
+                    <i class="mdi mdi-trash-can-outline"></i> 删除
+                  </a>
+                </div>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p :if={fences == []} class="empty-inline">未找到匹配的地点</p>
+  </section>
 </div>

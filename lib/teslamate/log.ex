@@ -20,7 +20,7 @@ defmodule TeslaMate.Log do
   end
 
   def get_car!(id) do
-    Repo.get!(Car, id)
+    Repo.get!(Car, Repo.parse_id(id, :smallint))
   end
 
   def get_car_by([{_key, nil}]), do: nil
@@ -396,7 +396,7 @@ defmodule TeslaMate.Log do
 
   def get_charging_process!(id) do
     ChargingProcess
-    |> where(id: ^id)
+    |> where(id: ^Repo.parse_id(id, :integer))
     |> preload([:address, :geofence, :car, :position])
     |> Repo.one!()
   end

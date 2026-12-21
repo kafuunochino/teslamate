@@ -30,8 +30,18 @@ defmodule TeslaMate.Locations.GeoFence do
       :billing_type
     ])
     |> validate_required([:name, :latitude, :longitude, :radius])
+    |> validate_length(:name, max: 255)
+    |> validate_number(:latitude, greater_than_or_equal_to: -90, less_than_or_equal_to: 90)
+    |> validate_number(:longitude, greater_than_or_equal_to: -180, less_than_or_equal_to: 180)
+    |> validate_number(:cost_per_unit,
+      greater_than_or_equal_to: Decimal.new("-99999.9999"),
+      less_than_or_equal_to: Decimal.new("99999.9999")
+    )
     |> validate_number(:radius, greater_than: 0, less_than: 5000)
-    |> validate_number(:session_fee, greater_than_or_equal_to: 0)
+    |> validate_number(:session_fee,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: Decimal.new("999999999999.99")
+    )
     |> update_change(:name, &String.trim/1)
   end
 end

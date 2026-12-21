@@ -1,8 +1,6 @@
 defmodule TeslaMateWeb.GeoFenceLive.Form do
   use TeslaMateWeb, :live_view
 
-  alias TeslaMateWeb.GeoFenceLive
-
   alias TeslaMate.Locations
   alias TeslaMate.Settings.GlobalSettings
   alias TeslaMate.Locations.GeoFence
@@ -19,14 +17,20 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
   end
 
   def mount(%{"lat" => lat, "lng" => lng}, %{"settings" => settings}, socket) do
-    geofence = %GeoFence{
-      user_id: socket.assigns.current_user.id,
-      radius: 20,
-      latitude: lat,
-      longitude: lng
-    }
+    with {:ok, latitude} <- coordinate(lat, 90),
+         {:ok, longitude} <- coordinate(lng, 180) do
+      fence = %GeoFence{
+        user_id: socket.assigns.current_user.id,
+        radius: 20,
+        latitude: latitude,
+        longitude: longitude
+      }
 
-    {:ok, base_assigns(socket, geofence, settings, :new)}
+      {:ok, base_assigns(socket, fence, settings, :new)}
+    else
+      _ ->
+        mount(%{}, %{"settings" => settings}, put_flash(socket, :error, "链接中的坐标无效，请重新选择位置"))
+    end
   end
 
   def mount(_params, %{"settings" => settings}, socket) do
@@ -53,7 +57,7 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
       |> Locations.change_geofence(params)
       |> Map.put(:action, :update)
 
-    {:noreply, assign(socket, changeset: changeset, show_errors: false)}
+    {:noreply, assign(socket, changeset: changeset, show_errors: false, show_modal: false)}
   end
 
   def handle_event("save", %{"geo_fence" => params}, socket) do
@@ -69,8 +73,9 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
     end
   end
 
-  def handle_event("calc-costs", %{"result" => result}, socket) do
-    case save(socket) do
+  def handle_event("calc-costs", %{"result" => result}, %{assigns: %{show_modal: true}} = socket)
+      when result in ["yes", "no"] do
+    case save(socket, result == "yes") do
       {:error, :forbidden} ->
         {:noreply, redirect(socket, to: "/geo-fences")}
 
@@ -78,14 +83,11 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
         {:noreply, assign(socket, changeset: changeset, show_modal: false, show_errors: true)}
 
       {:ok, socket} ->
-        if result == "yes" do
-          :ok =
-            Locations.calculate_charge_costs(socket.assigns.current_user, socket.assigns.geofence)
-        end
-
         {:noreply, socket}
     end
   end
+
+  def handle_event("calc-costs", _, socket), do: {:noreply, socket}
 
   def handle_event("close-modal", _, socket) do
     {:noreply, assign(socket, show_modal: false)}
@@ -101,10 +103,25 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
 
   # Private
 
+  defp coordinate(value, limit) when is_binary(value) and byte_size(value) <= 32 do
+    with {number, ""} when number >= -limit and number <= limit <- Float.parse(value) do
+      {:ok, Decimal.from_float(number)}
+    else
+      _ -> :error
+    end
+  end
+
+  defp coordinate(_, _), do: :error
+
   defp base_assigns(socket, %GeoFence{} = geofence, %GlobalSettings{} = settings, action)
        when action in [:new, :edit] do
     assigns = %{
       settings: settings,
+      back_path:
+        if(socket.assigns.live_action in [:admin_new, :admin_edit],
+          do: "/admin/geo-fences",
+          else: "/geo-fences"
+        ),
       geofence: geofence,
       changeset: Locations.change_geofence(geofence),
       charges_without_costs: 0,
@@ -154,19 +171,16 @@ defmodule TeslaMateWeb.GeoFenceLive.Form do
     end
   end
 
-  defp save(%{assigns: assigns} = socket) do
+  defp save(%{assigns: assigns} = socket, price_missing? \\ false) do
     %{changeset: %{params: params}, action: action, geofence: geofence} = assigns
 
     with {:ok, %GeoFence{name: name} = geofence} <-
-           (case action do
-              :new -> Locations.create_geofence(assigns.current_user, params)
-              :edit -> Locations.update_geofence(assigns.current_user, geofence, params)
-            end) do
+           Locations.save_geofence(assigns.current_user, geofence, params, price_missing?) do
       socket =
         socket
         |> assign(geofence: geofence)
         |> put_flash(:success, flash_msg(action, name))
-        |> push_navigate(to: Routes.live_path(socket, GeoFenceLive.Index))
+        |> push_navigate(to: assigns.back_path)
 
       {:ok, socket}
     end

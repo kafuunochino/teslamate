@@ -75,9 +75,9 @@ export function createAMapGeoFenceAdapter(AMap, canvas, { ready, failed }) {
       circle = new AMap.Circle({
         center,
         radius: value.radius,
-        strokeColor: "#4f7cff",
+        strokeColor: "#098775",
         strokeWeight: 3,
-        fillColor: "#4f7cff",
+        fillColor: "#098775",
         fillOpacity: 0.18,
       });
       map.add(circle);
@@ -190,9 +190,12 @@ export function createLeafletGeoFenceAdapter(
     circle?.pm.disable();
     const center = [value.latitude, value.longitude];
     if (!circle) {
+      // Leaflet queues layers until the first view is set. Both getBounds()
+      // and Geoman's drag handles need a projected, attached circle.
+      map.setView(center, 16, { animate: false });
       circle = new L.Circle(center, {
         radius: value.radius,
-        color: "#4f7cff",
+        color: "#098775",
         weight: 3,
         fillOpacity: 0.18,
       }).addTo(map);
@@ -213,13 +216,13 @@ export function createLeafletGeoFenceAdapter(
       circle.setLatLng(center);
       circle.setRadius(value.radius);
     }
-    circle.pm.enable({ preventMarkerRemoval: true });
     if (fit)
       map.fitBounds(circle.getBounds(), {
         padding: [40, 40],
         maxZoom: 18,
         animate: false,
       });
+    circle.pm.enable({ preventMarkerRemoval: true });
     rendering = false;
   };
   map.on("click", ({ latlng }) => {
@@ -299,7 +302,7 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
       this.searchStatus = this.form.querySelector(
         "[data-geofence-search-status]",
       );
-      this.onRadius = () => this.updated();
+      this.onGeometry = () => this.updated();
       this.onSearch = () => this.search();
       this.onSearchKey = (event) => {
         if (event.key === "Enter") {
@@ -308,7 +311,8 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
           this.search();
         }
       };
-      this.fields.radius.addEventListener("input", this.onRadius);
+      for (const field of Object.values(this.fields))
+        field.addEventListener("input", this.onGeometry);
       this.searchButton.addEventListener("click", this.onSearch);
       this.searchInput.addEventListener("keydown", this.onSearchKey);
       this.searchButton.disabled = true;
@@ -356,7 +360,7 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
       this.lastGeometry = JSON.stringify(value);
       for (const [name, field] of Object.entries(this.fields))
         field.value = value[name];
-      // One bubbling input event sends the entire form, including both hidden
+      // One bubbling input event sends the entire form, including both
       // coordinates, through LiveView validation before a later save.
       this.fields.radius.dispatchEvent(
         new win.Event("input", { bubbles: true }),
@@ -425,7 +429,8 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
     destroyed() {
       this.searchSequence++;
       win.clearTimeout(this.searchTimer);
-      this.fields.radius.removeEventListener("input", this.onRadius);
+      for (const field of Object.values(this.fields))
+        field.removeEventListener("input", this.onGeometry);
       this.searchButton.removeEventListener("click", this.onSearch);
       this.searchInput.removeEventListener("keydown", this.onSearchKey);
       this.results.replaceChildren();

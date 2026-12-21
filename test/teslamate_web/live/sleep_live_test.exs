@@ -94,6 +94,20 @@ defmodule TeslaMateWeb.SleepLiveTest do
     assert has_element?(view, ".vehicle-access-card", "83%")
   end
 
+  test "out-of-range URL identifiers cannot fail a read or match another record", %{
+    current_user: user
+  } do
+    for value <- ["999999999999", String.duplicate("8", 180), "3bad", %{}] do
+      assert is_nil(TeslaMate.Accounts.get_accessible_car(user, value))
+      assert is_nil(TeslaMate.Locations.get_geofence(user, value))
+      assert is_nil(Fleet.trip(user, value))
+      assert is_nil(Fleet.charge(user, value))
+    end
+
+    assert is_nil(TeslaMate.Accounts.get_accessible_car(user, "32768"))
+    assert is_nil(TeslaMate.Accounts.get_user("9223372036854775808"))
+  end
+
   test "home patches the car, refreshes saved samples in place and skips hidden ticks", %{
     conn: conn,
     first: car,

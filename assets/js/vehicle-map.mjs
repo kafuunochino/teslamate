@@ -422,7 +422,9 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
         this.showStatus(
           error.name === "AbortError"
             ? "读取地图设置超时，请重试"
-            : error.message,
+            : /[\u4e00-\u9fa5]/.test(error.message)
+              ? error.message
+              : "地图加载失败，请检查网络后重试",
           true,
         );
       }

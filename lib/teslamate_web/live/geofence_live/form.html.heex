@@ -1,183 +1,213 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")}>
-  <ul>
-    <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
-    <li><.link navigate={~p"/admin/geo-fences"}><%= gettext("Geo-Fences") %></.link></li>
-    <li class="is-active">
-      <a href="#">
-        <%= case @action do
-          :new -> Ecto.Changeset.get_field(@changeset, :name) || "…"
-          :edit -> @geofence.name
-        end %>
-      </a>
-    </li>
-  </ul>
-</nav>
-
-<header class="page-heading geofence-heading">
-  <div>
-    <p class="page-kicker">常用地点与充电计费</p>
-    <h1><%= if @action == :new, do: "新建地理围栏", else: "编辑地理围栏" %></h1>
-    <p>
-      为地点命名并划定范围，系统会据此识别行程起终点和充电地点；填写计费规则后，可计算该地点的充电费用。
-    </p>
-  </div>
-</header>
-
-<.form :let={f} for={@changeset} phx-change="validate" phx-submit="save" class="geofence">
-  <div class="field is-horizontal">
-    <div class="field-label is-normal">
-      <%= label(f, :position, gettext("Position"), class: "label") %>
+<div class="platform-page places-page place-editor" data-keep-scroll>
+  <header class="page-heading geofence-heading">
+    <div>
+      <p class="page-kicker">常用地点与充电计费</p>
+      <h1><%= if @action == :new, do: "新建地理围栏", else: "编辑地理围栏" %></h1>
+      <p>
+        为地点命名并划定范围，系统会据此识别行程起终点和充电地点；填写计费规则后，可计算该地点的充电费用。
+      </p>
     </div>
-    <div class="field-body">
-      <div class="field">
-        <div class="control">
-          <div id="geofence_search" class="geofence-search" phx-update="ignore">
-            <label for="geofence_query" class="label">查找地点</label>
-            <div class="geofence-search-controls">
-              <input
-                id="geofence_query"
-                type="search"
-                class="input"
-                placeholder="输入城市、地址或地点名称"
-                autocomplete="off"
-                data-geofence-query
-              />
-              <button type="button" class="button is-info" data-geofence-search disabled>
-                搜索
-              </button>
+    <.link navigate={@back_path} class="text-link"><i class="mdi mdi-arrow-left"></i> 围栏列表</.link>
+  </header>
+
+  <.form
+    :let={f}
+    for={@changeset}
+    phx-change="validate"
+    phx-submit="save"
+    class="geofence data-card"
+    id="geo_fence"
+  >
+    <div class="field is-horizontal">
+      <div class="field-body">
+        <div class="field">
+          <div class="control">
+            <div id="geofence_search" class="geofence-search" phx-update="ignore">
+              <label for="geofence_query" class="label">查找地点</label>
+              <div class="geofence-search-controls">
+                <input
+                  id="geofence_query"
+                  type="search"
+                  class="input"
+                  placeholder="输入城市、地址或地点名称"
+                  autocomplete="off"
+                  data-geofence-query
+                />
+                <button type="button" class="button is-info" data-geofence-search disabled>
+                  搜索
+                </button>
+              </div>
+              <p class="help" role="status" data-geofence-search-status></p>
+              <div class="geofence-search-results" data-geofence-results></div>
             </div>
-            <p class="help" role="status" data-geofence-search-status></p>
-            <div class="geofence-search-results" data-geofence-results></div>
+            <div id="map_container">
+              <figure
+                id="map"
+                class="geofence-map"
+                phx-hook="GeoFenceMap"
+                phx-update="ignore"
+                data-map-label="地理围栏地图"
+                data-latitude={input_value(f, :latitude)}
+                data-longitude={input_value(f, :longitude)}
+                data-radius={input_value(f, :radius)}
+              >
+              </figure>
+            </div>
+            <p class="help">点击地图、拖动圆心或输入 WGS84 坐标定位。拖动边缘可调整范围。地图不可用时仍可手动填写。</p>
+            <div class="geofence-coordinates">
+              <div>
+                <%= label(f, :latitude, "纬度", class: "label") %>
+                <%= number_input(f, :latitude,
+                  class: "input",
+                  min: -90,
+                  max: 90,
+                  step: "any",
+                  required: true
+                ) %>
+              </div>
+              <div>
+                <%= label(f, :longitude, "经度", class: "label") %>
+                <%= number_input(f, :longitude,
+                  class: "input",
+                  min: -180,
+                  max: 180,
+                  step: "any",
+                  required: true
+                ) %>
+              </div>
+              <div>
+                <%= label(f, :radius, "范围半径（米）", class: "label") %>
+                <%= number_input(f, :radius,
+                  class: "input",
+                  min: 1,
+                  max: 4999,
+                  step: 1,
+                  required: true
+                ) %>
+              </div>
+            </div>
           </div>
-          <div id="map_container">
-            <figure
-              id="map"
-              class="geofence-map"
-              phx-hook="GeoFenceMap"
-              phx-update="ignore"
-              data-map-label="地理围栏地图"
-              data-latitude={input_value(f, :latitude)}
-              data-longitude={input_value(f, :longitude)}
-              data-radius={input_value(f, :radius)}
-            >
-            </figure>
+          <%= if @show_errors do %>
+            <p class="help is-danger">
+              <%= error_tag(f, :address_id) %>
+              <%= error_tag(f, :latitude) %>
+              <%= error_tag(f, :longitude) %>
+              <%= error_tag(f, :radius) %>
+            </p>
+          <% end %>
+        </div>
+      </div>
+    </div>
+
+    <div class="place-billing">
+      <h2>地点与计费</h2>
+      <div class="field is-horizontal">
+        <div class="field-label is-normal">
+          <%= label(f, :name, gettext("Name"), class: "label") %>
+        </div>
+        <div class="field-body">
+          <div class="field is-expanded">
+            <div class="control">
+              <%= text_input(f, :name,
+                required: true,
+                maxlength: 255,
+                class: "input",
+                placeholder: "例如 家、公司、湖畔充电站"
+              ) %>
+            </div>
+            <%= if @show_errors do %>
+              <p class="help is-danger"><%= error_tag(f, :name) %></p>
+            <% end %>
           </div>
-          <p class="help">
-            地图跟随系统设置中的地图提供商和当前颜色模式。搜索后选择地点，也可点击地图或拖动圆心定位，拖动圆边缘调整范围。修改后点击“保存”才会生效。
-          </p>
-          <div class="geofence-radius">
-            <%= label(f, :radius, "范围半径（米）", class: "label") %>
-            <%= number_input(f, :radius, class: "input", min: 1, max: 4999, step: 1) %>
+        </div>
+      </div>
+
+      <div class="field is-horizontal mt-4">
+        <div class="field-label is-normal">
+          <%= label(f, :cost_per_unit, gettext("Cost"), class: "label") %>
+        </div>
+        <div class="field-body">
+          <div class="field has-addons">
+            <p class="control">
+              <span class="select">
+                <%= select(
+                  f,
+                  :billing_type,
+                  [
+                    {gettext("Per kWh"), :per_kwh},
+                    {gettext("Per Minute"), :per_minute}
+                  ],
+                  aria_label: "计费方式"
+                ) %>
+              </span>
+            </p>
+            <p class="control is-expanded">
+              <%= text_input(f, :cost_per_unit,
+                class: "input",
+                type: :number,
+                inputmode: :decimal,
+                step: 0.0001,
+                min: -99999.9999,
+                max: 99999.9999,
+                placeholder: "0.00"
+              ) %>
+            </p>
+            <%= if @show_errors do %>
+              <p class="help is-danger"><%= error_tag(f, :cost_per_unit) %></p>
+            <% end %>
           </div>
-          <%= hidden_input(f, :latitude) %>
-          <%= hidden_input(f, :longitude) %>
         </div>
-        <%= if @show_errors do %>
-          <p class="help is-danger">
-            <%= error_tag(f, :address_id) %>
-            <%= error_tag(f, :latitude) %>
-            <%= error_tag(f, :longitude) %>
-            <%= error_tag(f, :radius) %>
-          </p>
-        <% end %>
       </div>
-    </div>
-  </div>
 
-  <div class="field is-horizontal">
-    <div class="field-label is-normal">
-      <%= label class: "label" do
-        gettext("Name")
-      end %>
-    </div>
-    <div class="field-body">
-      <div class="field is-expanded">
-        <div class="control">
-          <%= text_input(f, :name, class: "input", placeholder: gettext("Name")) %>
+      <div class="field is-horizontal">
+        <div class="field-label is-normal">
+          <%= label(f, :session_fee, gettext("Session fee"), class: "label") %>
         </div>
-        <%= if @show_errors do %>
-          <p class="help is-danger"><%= error_tag(f, :name) %></p>
-        <% end %>
+        <div class="field-body">
+          <div class="field">
+            <div class="control">
+              <%= text_input(f, :session_fee,
+                class: "input",
+                type: :number,
+                inputmode: :decimal,
+                min: 0.0,
+                max: 999_999_999_999.99,
+                step: 0.01,
+                placeholder: "0.00"
+              ) %>
+            </div>
+            <%= if @show_errors do %>
+              <p class="help is-danger"><%= error_tag(f, :session_fee) %></p>
+            <% end %>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <div class="field is-horizontal mt-4">
-    <div class="field-label is-normal">
-      <%= label class: "label" do
-        gettext("Cost")
-      end %>
-    </div>
-    <div class="field-body">
-      <div class="field has-addons">
-        <p class="control">
-          <span class="select">
-            <%= select(f, :billing_type, [
-              {gettext("Per kWh"), :per_kwh},
-              {gettext("Per Minute"), :per_minute}
-            ]) %>
-          </span>
-        </p>
-        <p class="control is-expanded">
-          <%= text_input(f, :cost_per_unit,
-            class: "input",
-            type: :number,
-            inputmode: :decimal,
-            step: 0.0001,
-            placeholder: "0.00"
-          ) %>
-        </p>
-        <%= if @show_errors do %>
-          <p class="help is-danger"><%= error_tag(f, :cost_per_unit) %></p>
-        <% end %>
-      </div>
-    </div>
-  </div>
-
-  <div class="field is-horizontal">
-    <div class="field-label is-normal">
-      <%= label class: "label" do
-        gettext("Session fee")
-      end %>
-    </div>
-    <div class="field-body">
-      <div class="field">
-        <div class="control">
-          <%= text_input(f, :session_fee,
-            class: "input",
-            type: :number,
-            inputmode: :decimal,
-            min: 0.0,
-            step: 0.01,
-            placeholder: "0.00"
-          ) %>
-        </div>
-        <%= if @show_errors do %>
-          <p class="help is-danger"><%= error_tag(f, :session_fee) %></p>
-        <% end %>
-      </div>
-    </div>
-  </div>
-
-  <div class="field is-horizontal mt-5">
-    <div class="field-label"></div>
-    <div class="field-body">
-      <div class="field is-grouped">
-        <div class="control">
-          <.link navigate={Routes.live_path(@socket, GeoFenceLive.Index)} class="button">
-            <%= gettext("Back") %>
-          </.link>
-        </div>
-        <div class="control">
-          <%= submit(gettext("Save"),
-            phx_disable_with: gettext("Saving..."),
-            class: "button is-info"
-          ) %>
+      <p class="billing-hint">
+        费用可留空。按度计费取充入量和充电侧输入量中较大的值，按分钟计费取充电时长。每次固定费用另计。
+      </p>
+      <p class="billing-hint">保存后可选择补算历史空白账单，已填写的费用不会被改写。</p>
+      <div class="field is-horizontal mt-5">
+        <div class="field-label"></div>
+        <div class="field-body">
+          <div class="field is-grouped">
+            <div class="control">
+              <.link navigate={@back_path} class="button">
+                <%= gettext("Back") %>
+              </.link>
+            </div>
+            <div class="control">
+              <%= submit(gettext("Save"),
+                phx_disable_with: gettext("Saving..."),
+                class: "button is-info"
+              ) %>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-</.form>
+  </.form>
+</div>
 
 <div
   id="charging_cost_modal"
@@ -187,6 +217,9 @@
     if(not @connected?, do: "is-hidden")
   ]}
   phx-hook="Modal"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="billing-title"
 >
   <div
     class="modal-background"
@@ -196,7 +229,7 @@
   </div>
   <div class="modal-card modal-content">
     <header class="modal-card-head">
-      <p class="modal-card-title"><%= gettext("Charging Costs") %></p>
+      <p class="modal-card-title" id="billing-title"><%= gettext("Charging Costs") %></p>
       <button
         class="button is-text is-rounded"
         aria-label={gettext("Close")}

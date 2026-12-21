@@ -141,7 +141,7 @@ defmodule TeslaMate.Locations do
             earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(p.latitude, p.longitude)) < g.radius AND
             g.id != $4 AND g.user_id IS NOT DISTINCT FROM $5::bigint
           ORDER BY
-            earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(p.latitude, p.longitude)) ASC
+            earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(p.latitude, p.longitude)) ASC, g.id
           LIMIT 1
         )
         FROM positions p
@@ -168,28 +168,36 @@ defmodule TeslaMate.Locations do
   end
 
   def get_geofence(%User{} = user, id) do
-    GeoFence |> owned_geofences(user) |> where([g], g.id == ^safe_id(id)) |> Repo.one()
+    GeoFence
+    |> owned_geofences(user)
+    |> where([g], g.id == ^Repo.parse_id(id, :integer))
+    |> Repo.one()
   end
 
-  def create_geofence(%User{} = user, attrs) do
+  def create_geofence(%User{} = user, attrs),
+    do: save_geofence(user, %GeoFence{}, attrs, false)
+
+  def update_geofence(%User{} = user, %GeoFence{id: id} = fence, attrs) when not is_nil(id),
+    do: save_geofence(user, fence, attrs, false)
+
+  @doc "Apply a place and optional retroactive pricing under the same owner lock."
+  def save_geofence(%User{} = user, %GeoFence{id: id}, attrs, price_missing?) do
     owned_transaction(user, fn current ->
-      case %GeoFence{user_id: current.id} |> GeoFence.changeset(attrs) |> Repo.insert() do
-        {:ok, geofence} ->
-          :ok = apply_geofence(geofence)
-          geofence
+      result =
+        if is_nil(id) do
+          with {:ok, fence} <-
+                 %GeoFence{user_id: current.id} |> GeoFence.changeset(attrs) |> Repo.insert(),
+               :ok <- apply_geofence(fence) do
+            {:ok, fence}
+          end
+        else
+          current |> owned_geofence!(id) |> update_geofence(attrs)
+        end
 
-        {:error, changeset} ->
-          Repo.rollback(changeset)
-      end
-    end)
-  end
-
-  def update_geofence(%User{} = user, %GeoFence{id: id}, attrs) do
-    owned_transaction(user, fn current ->
-      geofence = owned_geofence!(current, id)
-
-      case update_geofence(geofence, attrs) do
-        {:ok, result} -> result
+      with {:ok, fence} <- result,
+           :ok <- if(price_missing?, do: calculate_charge_costs(fence), else: :ok) do
+        fence
+      else
         {:error, reason} -> Repo.rollback(reason)
       end
     end)
@@ -223,7 +231,7 @@ defmodule TeslaMate.Locations do
   defp owned_geofence!(user, id) do
     case GeoFence
          |> owned_geofences(user)
-         |> where([g], g.id == ^safe_id(id))
+         |> where([g], g.id == ^Repo.parse_id(id, :integer))
          |> lock("FOR UPDATE")
          |> Repo.one() do
       nil -> Repo.rollback(:forbidden)
@@ -242,17 +250,6 @@ defmodule TeslaMate.Locations do
       fun.(current)
     end)
   end
-
-  defp safe_id(id) when is_integer(id), do: id
-
-  defp safe_id(id) when is_binary(id) do
-    case Integer.parse(id) do
-      {n, ""} -> n
-      _ -> -1
-    end
-  end
-
-  defp safe_id(_), do: -1
 
   def latest_owned_position(user) do
     ids =
@@ -318,7 +315,7 @@ defmodule TeslaMate.Locations do
     query
     |> select([:id, :name, :user_id])
     |> where([geofence], within_geofence?(point, geofence, :left))
-    |> order_by([geofence], asc: distance(geofence, point))
+    |> order_by([geofence], asc: distance(geofence, point), asc: geofence.id)
     |> limit(1)
     |> Repo.one()
   end
@@ -362,6 +359,29 @@ defmodule TeslaMate.Locations do
   end
 
   alias TeslaMate.Log.ChargingProcess
+
+  @doc "Completed sessions at places owned by this account, limited to its currently bound cars."
+  def geofence_charging(%User{} = user) do
+    Repo.all(
+      from c in ChargingProcess,
+        join: g in assoc(c, :geofence),
+        join: b in UserCar,
+        on: b.user_id == g.user_id and b.car_id == c.car_id,
+        join: u in User,
+        on: u.id == b.user_id,
+        where: u.id == ^user.id and u.status == :active and not is_nil(c.end_date),
+        group_by: c.geofence_id,
+        select:
+          {c.geofence_id,
+           %{
+             count: count(c.id),
+             priced: count(c.cost),
+             total: sum(c.cost),
+             last: max(c.start_date)
+           }}
+    )
+    |> Map.new()
+  end
 
   def count_charging_processes_without_costs(%{latitude: _, longitude: _, radius: _} = geofence) do
     Repo.one(

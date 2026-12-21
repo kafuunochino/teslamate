@@ -70,8 +70,8 @@ defmodule TeslaMate.Accounts do
     {:error, :invalid_credentials}
   end
 
-  def get_user(id), do: Repo.get(User, parse_id(id))
-  def get_user!(id), do: Repo.get!(User, parse_id(id))
+  def get_user(id), do: Repo.get(User, Repo.parse_id(id))
+  def get_user!(id), do: Repo.get!(User, Repo.parse_id(id))
 
   def get_user_by_email(email) when is_binary(email) do
     normalized = normalize_email(email)
@@ -330,7 +330,7 @@ defmodule TeslaMate.Accounts do
 
   def revoke_session(%User{} = actor, id) do
     if active?(actor) do
-      query = from s in UserSession, where: s.user_id == ^actor.id and s.id == ^parse_id(id)
+      query = from s in UserSession, where: s.user_id == ^actor.id and s.id == ^Repo.parse_id(id)
 
       case remove_sessions(query) do
         0 -> {:error, :not_found}
@@ -520,7 +520,7 @@ defmodule TeslaMate.Accounts do
   def get_accessible_car(%User{} = user, id) do
     Car
     |> scope_cars(user)
-    |> where([c], c.id == ^parse_id(id))
+    |> where([c], c.id == ^Repo.parse_id(id, :smallint))
     |> Repo.one()
   end
 
@@ -543,7 +543,12 @@ defmodule TeslaMate.Accounts do
         )
 
       if is_nil(target), do: Repo.rollback(:forbidden)
-      car = Repo.one(from c in Car, where: c.id == ^parse_id(car_id), lock: "FOR UPDATE")
+
+      car =
+        Repo.one(
+          from c in Car, where: c.id == ^Repo.parse_id(car_id, :smallint), lock: "FOR UPDATE"
+        )
+
       if is_nil(car), do: Repo.rollback(:car_not_found)
       binding = bind_exclusive!(target, car, actor.id, allow_archived: true)
       audit(:vehicle_access_granted, actor, target_user: target, car: car)
@@ -583,7 +588,7 @@ defmodule TeslaMate.Accounts do
 
   def revoke_car(%User{} = actor, %User{} = target, car_id) do
     if active_admin_actor?(actor) do
-      id = parse_id(car_id)
+      id = Repo.parse_id(car_id, :smallint)
 
       {count, _} =
         Repo.delete_all(from uc in UserCar, where: uc.user_id == ^target.id and uc.car_id == ^id)
@@ -602,7 +607,7 @@ defmodule TeslaMate.Accounts do
 
   def unbind_own_car(%User{} = user, car_id) do
     if active_user_id?(user.id) do
-      id = parse_id(car_id)
+      id = Repo.parse_id(car_id, :smallint)
 
       {count, _} =
         Repo.delete_all(from uc in UserCar, where: uc.user_id == ^user.id and uc.car_id == ^id)
@@ -626,7 +631,7 @@ defmodule TeslaMate.Accounts do
     hours = opts |> Keyword.get(:hours, @default_claim_hours) |> clamp(1, @max_claim_hours)
 
     with true <- active_admin_actor?(actor),
-         %Car{} = car <- Repo.get(Car, parse_id(car_id)),
+         %Car{} = car <- Repo.get(Car, Repo.parse_id(car_id, :smallint)),
          false <- Repo.exists?(from b in UserCar, where: b.car_id == ^car.id) do
       raw_token = @claim_bytes |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
 
@@ -731,7 +736,7 @@ defmodule TeslaMate.Accounts do
              claim =
                Repo.one(
                  from c in VehicleClaim,
-                   where: c.id == ^parse_id(claim_id),
+                   where: c.id == ^Repo.parse_id(claim_id),
                    lock: "FOR UPDATE"
                )
 
@@ -828,15 +833,4 @@ defmodule TeslaMate.Accounts do
   defp normalize_email(email), do: email |> String.trim() |> String.downcase()
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:microsecond)
   defp clamp(value, minimum, maximum), do: value |> max(minimum) |> min(maximum)
-
-  defp parse_id(id) when is_integer(id), do: id
-
-  defp parse_id(id) when is_binary(id) do
-    case Integer.parse(id) do
-      {value, ""} -> value
-      _ -> -1
-    end
-  end
-
-  defp parse_id(_), do: -1
 end

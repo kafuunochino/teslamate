@@ -76,7 +76,7 @@ defmodule TeslaMate.Fleet do
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     days =
-      case parse_id(requested_days) do
+      case Repo.parse_id(requested_days, :integer) do
         n when n in [1, 3, 7, 30] -> n
         _ -> 1
       end
@@ -374,7 +374,7 @@ defmodule TeslaMate.Fleet do
 
     drive =
       Drive
-      |> where([d], d.id == ^record_id(drive_id) and d.car_id in ^accessible_ids)
+      |> where([d], d.id == ^Repo.parse_id(drive_id, :integer) and d.car_id in ^accessible_ids)
       |> preload([:car, :start_address, :end_address, :start_geofence, :end_geofence])
       |> Repo.one()
 
@@ -487,7 +487,7 @@ defmodule TeslaMate.Fleet do
     days = normalize_days(requested_days)
     kind = normalize_kind(type, kind)
 
-    if car = Accounts.get_accessible_car(user, record_id(requested_car_id)) do
+    if car = Accounts.get_accessible_car(user, requested_car_id) do
       case type do
         :trips ->
           rows =
@@ -522,7 +522,7 @@ defmodule TeslaMate.Fleet do
 
     session =
       ChargingProcess
-      |> where([c], c.car_id in ^ids and c.id == ^record_id(session_id))
+      |> where([c], c.car_id in ^ids and c.id == ^Repo.parse_id(session_id, :integer))
       |> preload([:car, :address, :geofence])
       |> Repo.one()
 
@@ -757,7 +757,7 @@ defmodule TeslaMate.Fleet do
   defp resolve_vehicle(user, requested_car_id) do
     cars = Accounts.list_accessible_cars(user)
 
-    requested_id = parse_id(requested_car_id)
+    requested_id = Repo.parse_id(requested_car_id, :smallint)
     requested = Enum.find(cars, &(&1.id == requested_id))
 
     {cars, requested || List.first(cars)}
@@ -1228,7 +1228,7 @@ defmodule TeslaMate.Fleet do
 
   defp pagination(requested_page, total_count) do
     total_pages = max(div(total_count + @page_size - 1, @page_size), 1)
-    page = requested_page |> parse_id() |> clamp(1, total_pages)
+    page = requested_page |> Repo.parse_id(:integer) |> clamp(1, total_pages)
 
     %{
       page: page,
@@ -1242,22 +1242,4 @@ defmodule TeslaMate.Fleet do
 
   defp since(days), do: DateTime.add(DateTime.utc_now(), -days, :day)
   defp clamp(value, minimum, maximum), do: value |> max(minimum) |> min(maximum)
-
-  defp record_id(value) do
-    case parse_id(value) do
-      id when id in 1..9_223_372_036_854_775_807 -> id
-      _ -> -1
-    end
-  end
-
-  defp parse_id(value) when is_integer(value), do: value
-
-  defp parse_id(value) when is_binary(value) do
-    case Integer.parse(value) do
-      {id, ""} -> id
-      _ -> -1
-    end
-  end
-
-  defp parse_id(_), do: -1
 end
