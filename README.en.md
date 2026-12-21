@@ -9,12 +9,14 @@ This is not the official `teslamate-org/teslamate` distribution. Review the chan
 ## What is included
 
 - A responsive, categorized UI for current vehicle data, location, trips, routes, battery trends, charging, cost, and explainable usage analytics.
-- Platform registration and password login. Registration can be disabled at runtime.
+- In-place LiveView updates, tab visibility handling, trip replay, charging bills, filtered CSV exports, a calendar of all recorded years, and a parking and sleep timeline.
+- Registration policies, optional invitations, password login, authenticator codes, recovery codes, and session management.
 - An administrator role that can see all collected vehicles and manage users.
 - Member accounts that can only query explicitly assigned vehicles.
 - One-time, expiring vehicle claim codes. The raw code is shown once and only a SHA-256 hash is stored.
 - Authorization-aware trip and GPX queries to prevent cross-tenant IDOR access.
-- Additive migrations in the existing `private` PostgreSQL schema; existing cars, positions, drives, charges, geofences, addresses, and encrypted Tesla tokens are retained.
+- Two incremental migrations from the previous unified release add four vehicle history indexes and an optional per-car setting. Existing telemetry and credentials remain in place.
+- `POLLING_WAKE_CONFIRM_SECONDS` defaults to 180 seconds for light status checks after a quiet period. Fresh activity can confirm sooner. Without it, short drives may lose their first samples. Adjust this per car in Settings. See the [screenshots and operating guide](docs/teyouhui/README.md).
 - A disabled `legacy-grafana` Compose profile that preserves the existing `teslamate-grafana-data` volume without publishing a host port.
 
 ## Runtime architecture
@@ -75,7 +77,7 @@ docker compose -f docker-compose.1panel.yml exec \
 unset ADMIN_PASSWORD
 ```
 
-Sign in at `/sign_in`. Tesla collector credentials are managed separately on the administrator-only Tesla connection page.
+Sign in at `/sign_in`. Each user manages their own Tesla OAuth connection. The administrator manages the legacy collector and sets the registration and invitation policy in the web interface.
 
 ## Safety rules
 

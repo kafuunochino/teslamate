@@ -1,4 +1,52 @@
-# 1Panel 无损升级指南：双端口部署迁移到统一 3000
+# TeslaMate CN 升级指南
+
+## 从已有统一平台更新到 4.2
+
+如果已经通过统一平台登录且只使用 `3000` 端口，按本节更新即可。后文“旧双端口部署”专用于仍在运行 Grafana 和旧采集器的实例。
+
+1. 记录当前 Git 版本和镜像 ID，备份 PostgreSQL、`.env`、Compose、地图与 Fleet 配置及原密钥文件。用 `pg_restore --list` 检查自定义格式备份，并在隔离数据库试恢复。核实数据库名、网络、原 `ENCRYPTION_KEY`、`SECRET_KEY_BASE` 和 `SIGNING_SALT` 保持不变。
+2. 从目标版本构建应用，保持原数据库及卷挂载。只让一个应用实例执行迁移，避免旧、新采集器重叠运行。下例适用于现有 1Panel 的本地构建，使用其他部署方式时请换成该实例正在用的 Compose 文件或服务管理方式。
+3. 确认启动日志中的迁移成功，再检查原账号、旧行程、账单、最近采样时间和充电费用。首次登录后到“休眠记录”核对保护设置。
+
+```bash
+# 在已经切到目标版本的项目目录执行。先核实配置和备份。
+export TESLAMATE_REVISION="$(git rev-parse HEAD)"
+docker compose -f docker-compose.1panel.yml config --quiet
+docker compose -f docker-compose.1panel.yml build teslamate
+docker compose -f docker-compose.1panel.yml up -d --no-deps teslamate
+docker compose -f docker-compose.1panel.yml logs --tail 120 teslamate
+```
+
+从迁移 `20260927090000` 升级会执行两项新增迁移。
+
+| 版本             | 变化                                                                                            | 对已有数据的影响                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `20261221090000` | 为 `drives`、`charging_processes`、`states`、`updates` 并发创建 `(car_id, start_date, id)` 索引 | 保留原索引与历史行。大库请预留索引空间和构建时间 |
+| `20261221090500` | `car_settings.wake_confirm_seconds` 可为空，约束为 0 至 600 秒                                  | 旧车保留空值并继承环境默认值                     |
+
+新安装也会执行这些迁移。旧的 `20190330190000` 定义移除了新版本 Ecto 拒绝的无效选项，保留当时可空的列定义，仍由 `20211022103654` 加入非空约束。已完成的迁移无需重跑。
+
+可选的 `POLLING_WAKE_CONFIRM_SECONDS` 默认为 180 秒。缺少近期活动信号时，记录起点可能延后一个确认窗口和下一次轻量状态检查。设置为 0 可在首次轻量在线响应后尝试读取详情，已明确报告空功率的流式信号仍会阻止误判。每辆车都可以在系统设置中单独调整。
+
+检查采集时请确认最近采样时间与车辆状态。实时详情缺少经纬度、行驶、充电或车辆状态的时间戳等必要字段时，采集器会保留上一次有效数据并退避。反复出现 `Discarded incomplete fetch result` 时，请检查 Fleet 定位授权或代理返回的字段。导入历史文件仍使用原有格式。
+
+在已有库核对迁移进度时可运行以下只读查询。
+
+```sql
+SELECT version FROM schema_migrations WHERE version >= 20261221090000 ORDER BY version;
+SELECT c.relname AS index_name, i.indisready, i.indisvalid
+FROM pg_index i
+JOIN pg_class c ON c.oid = i.indexrelid
+WHERE c.relname IN (
+  'drives_car_id_start_date_id_index', 'charging_processes_car_id_start_date_id_index',
+  'states_car_id_start_date_id_index', 'updates_car_id_start_date_id_index'
+);
+SELECT car_id, wake_confirm_seconds FROM car_settings ORDER BY car_id;
+```
+
+如果索引创建中断，请检查四个索引的 `indisready` 和 `indisvalid`。发现无效索引时先让数据库管理员修复，再继续升级。应用版本需要退回紧邻的上一版时，恢复原镜像和配置，保留新增索引、可空列以及升级后采集的记录。避免运行重置数据库、删除卷或清空历史表的命令。
+
+## 旧双端口部署
 
 本指南适用于当前服务器已有以下资源的部署：
 
@@ -22,17 +70,7 @@
 | PostgreSQL | 外部 `postgres:5432`              | 原地址、原库、原数据           |
 | Grafana 卷 | 运行中，名称可能带项目前缀        | 精确原名保留，默认不挂载运行   |
 
-新增迁移版本为 `20260801090000`，只创建：
-
-```text
-private.users
-private.user_sessions
-private.user_cars
-private.vehicle_claims
-private.audit_events
-```
-
-迁移不会 `DELETE`、`TRUNCATE` 或重建 `cars`、`drives`、`positions`、`charging_processes`、`charges`、`addresses`、`geofences`、`tokens`。
+账号表从 `20260801090000` 引入，后续迁移还包括个人 Fleet 连接、独占车辆归属、会话与两步验证、注册邀请及验证码设置。请先阅读[账号与车辆归属规则](ACCOUNT_SECURITY.zh-CN.md)，尤其是旧库含有多个管理员或同车多账号绑定时。更新前保留原数据库及密钥，按顺序执行尚未完成的迁移。
 
 ## 一、升级前检查与备份
 
@@ -207,8 +245,8 @@ CHECK_ORIGIN=https://你的公网域名
 TESLAMATE_API_ORIGIN_CHECK=true
 TESLAMATE_TRUSTED_PROXIES=1Panel反向代理容器IP或网段
 
-# 首次切换时先关闭，管理员创建并验证后再开启
-TESLAMATE_ALLOW_SIGN_UP=false
+# 注册策略由管理员登录后在“用户与权限”设置
+POLLING_WAKE_CONFIRM_SECONDS=180
 TESLAMATE_ACCOUNT_SESSION_DAYS=30
 ```
 
@@ -355,12 +393,12 @@ docker exec <PostgreSQL容器名> psql -U teslamate -d teslamate -Atc \
 人工执行一次最小验收：
 
 1. 管理员登录，确认能选择全部车辆。
-2. 临时把 `TESLAMATE_ALLOW_SIGN_UP=true` 后重建 `teslamate`，注册一个普通测试账号。
+2. 在“用户与权限”中临时开启邀请注册，用一次性邀请码创建普通测试账号。
 3. 测试账号首次登录必须显示“尚未绑定车辆”，不能枚举行程 URL 或 GPX。
 4. 管理员为其中一辆车生成一次性认领码。
 5. 测试账号兑换后只能看到该车；重复兑换相同认领码必须失败。
 6. 管理员撤销车辆权限后，该账号刷新页面应立即失去访问。
-7. 不需要公开注册时把 `TESLAMATE_ALLOW_SIGN_UP=false` 改回并重新创建应用。
+7. 恢复先前的注册和邀请策略。验证旧页面、详情、CSV 与 GPX 均无法再读取被撤销车辆。
 
 ```bash
 docker compose -f "$COMPOSE_FILE" up -d --force-recreate teslamate
@@ -385,7 +423,7 @@ docker compose -f "$COMPOSE_FILE" --profile legacy-grafana rm -f grafana
 
 ## 八、回滚（不删除任何卷）
 
-本次账号迁移是纯增量表，旧代码会忽略这些表。因此应用回滚不需要删除表或恢复数据库；这样可以保留升级后新采集的遥测记录。
+应用回滚时优先恢复旧版本、密钥、网络和配置，保留数据库。跨越账号归属或平台架构变化时，请先在备份副本演练，并核对旧版本的管理员和车辆访问规则。
 
 ```bash
 cd /opt/teslamate-cn

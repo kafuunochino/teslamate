@@ -2,6 +2,16 @@
 
 ## [unreleased]
 
+### TeslaMate CN 4.2
+
+- Refresh vehicle values in place and preserve focus, scroll position and edits during live updates. Pause background reads on hidden tabs.
+- Browse historical months and dates, compare driving and charging periods, review individual sessions and export filtered CSV files.
+- Add a sleep timeline and parking comparisons with explicit coverage and sample checks. Wait for evidence of activity before requesting full data after a quiet period. Configure `POLLING_WAKE_CONFIRM_SECONDS` globally or per car.
+- Refresh the portal, mobile navigation, account security, vehicle binding, map editor, billing, importer, administrator and collector pages. Retain legacy routes and existing data.
+- Ignore malformed or out-of-order stream samples, limit diagnostic logging and return to light checks when a parked snapshot is stale or incomplete.
+- Backfill only missing addresses, reuse lookups within each batch and preserve edits made while a lookup is running.
+- Update LiveView, Postgrex, Ecto and HTTP dependencies. Add concurrent history indexes and a nullable wake confirmation override. See the [upgrade guide](UPGRADE.zh-CN.md).
+
 ### New features
 
 - feat: add service mode to webview and reduce log when car is Unlocked at service mode (#5289 - @NirKli)
