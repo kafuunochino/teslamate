@@ -7,8 +7,6 @@ defmodule TeslaMate.Api do
   alias TeslaMate.{Vehicles, Convert}
   alias TeslaApi.Auth
 
-  alias Finch.Response
-
   import Core.Dependency, only: [call: 3, call: 2]
 
   defmodule State do
@@ -146,7 +144,10 @@ defmodule TeslaMate.Api do
                 schedule_refresh(refreshed_tokens, state)
 
               {:error, reason} ->
-                Logger.warning("Token refresh failed: #{inspect(reason, pretty: true)}")
+                Logger.warning(
+                  "Token refresh failed: #{inspect(TeslaApi.Error.category(reason))}"
+                )
+
                 true = insert_auth(name, restored_tokens)
                 schedule_refresh(restored_tokens, state)
             end
@@ -222,7 +223,7 @@ defmodule TeslaMate.Api do
             {:noreply, state}
 
           {:error, reason} ->
-            Logger.warning("Token refresh failed: #{inspect(reason, pretty: true)}")
+            Logger.warning("Token refresh failed: #{inspect(TeslaApi.Error.category(reason))}")
             Logger.warning("Retrying in 5 minutes...")
 
             if is_reference(state.refresh_timer), do: Process.cancel_timer(state.refresh_timer)
@@ -237,8 +238,8 @@ defmodule TeslaMate.Api do
     end
   end
 
-  def handle_info(msg, state) do
-    Logger.info("#{__MODULE__} / unhandled message: #{inspect(msg, pretty: true)}")
+  def handle_info(_msg, state) do
+    Logger.info("#{__MODULE__} / unhandled message")
     {:noreply, state}
   end
 
@@ -311,16 +312,15 @@ defmodule TeslaMate.Api do
             {:error, :unauthorized}
         end
 
-      {:error, %TeslaApi.Error{reason: reason, env: %Response{status: status, body: body}}} ->
-        Logger.error("TeslaApi.Error / #{status} – #{inspect(body, pretty: true)}")
-        {:error, reason}
-
       {:error, %TeslaApi.Error{reason: :too_many_request, message: retry_after}} ->
         Logger.warning("TeslaApi.Error / :too_many_request #{retry_after}")
         {:error, :too_many_request, retry_after}
 
-      {:error, %TeslaApi.Error{reason: reason, message: msg}} ->
-        if is_binary(msg) and msg != "", do: Logger.warning("TeslaApi.Error / #{msg}")
+      {:error, %TeslaApi.Error{reason: reason, env: %{status: status}}} ->
+        Logger.warning("Tesla API / #{status} / #{inspect(TeslaApi.Error.category(reason))}")
+        {:error, reason}
+
+      {:error, %TeslaApi.Error{reason: reason}} ->
         {:error, reason}
 
       # Discovery runs before per-car settings or archived status are known.

@@ -9,7 +9,8 @@ defmodule TeslaMate.Locations.Geocoder do
         {Tesla.Middleware.BaseUrl, "https://nominatim.openstreetmap.org"},
         {Tesla.Middleware.Headers, [{"user-agent", "TeslaMate/#{@version}"}]},
         Tesla.Middleware.JSON,
-        {Tesla.Middleware.Logger, debug: true, level: &log_level/1}
+        {Tesla.Middleware.Logger,
+         debug: false, format: &TeslaApi.format_log/3, level: &log_level/1}
       ],
       {Tesla.Adapter.Finch, name: TeslaMate.HTTP, receive_timeout: 30_000}
     )

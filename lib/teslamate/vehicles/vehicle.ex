@@ -581,7 +581,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
          [broadcast_fetch(false), broadcast_summary(), schedule_fetch(retry_after, data)]}
 
       {:error, reason} ->
-        Logger.error("Error / #{inspect(reason)}", car_id: data.car.id)
+        Logger.error("Error / #{inspect(TeslaApi.Error.category(reason))}", car_id: data.car.id)
 
         unless reason in [:timeout, :unauthorized] do
           :ok = fuse_name(:api_error, data.car.id) |> :fuse.melt()

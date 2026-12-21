@@ -380,7 +380,7 @@ defmodule TeslaMate.Log do
         Map.put(attrs, key, id)
 
       {:error, reason} ->
-        Logger.warning("Address not found: #{inspect(reason)}")
+        Logger.warning("Address not found: #{inspect(TeslaApi.Error.category(reason))}")
         attrs
     end
   end
@@ -418,7 +418,7 @@ defmodule TeslaMate.Log do
             id
 
           {:error, reason} ->
-            Logger.warning("Address not found: #{inspect(reason)}")
+            Logger.warning("Address not found: #{inspect(TeslaApi.Error.category(reason))}")
             nil
         end
       end

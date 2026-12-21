@@ -44,6 +44,29 @@ defmodule TeslaApi.ErrorTest do
     assert inspected =~ "[redacted]"
   end
 
+  test "response bodies, cookies, messages, locations and vehicle identifiers stay out of diagnostics" do
+    secret = "private-example"
+
+    env = %Tesla.Env{
+      method: :get,
+      status: 502,
+      url:
+        "https://user:#{secret}@owner.example.com/api/1/vehicles/#{secret}/vehicle_data?x=#{secret}##{secret}",
+      query: [lat: secret, lon: secret],
+      headers: [{"Set-Cookie", secret}],
+      body: %{"error" => %{"message" => secret}}
+    }
+
+    {:error, error} = Error.into({:ok, env}, :token_refresh)
+    assert inspect(error) =~ "502"
+    refute inspect(error) =~ secret
+    refute Exception.message(error) =~ secret
+    refute inspect(%Error{message: secret, reason: {:opaque, secret}, env: env}) =~ secret
+    text = TeslaApi.format_log(env, {:error, {:opaque, secret}}, 10) |> IO.iodata_to_binary()
+    assert text =~ "vehicles/[redacted]/vehicle_data"
+    refute text =~ secret
+  end
+
   test "keeps non-sensitive Tesla env details when inspected" do
     {:error, error} =
       Error.into(

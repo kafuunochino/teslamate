@@ -70,7 +70,7 @@ defmodule TeslaApiTest do
     assert log =~ "-> 408"
   end
 
-  test "filters capitalized authorization headers from debug logs" do
+  test "debug logs omit credentials, queries and raw API bodies" do
     secret = "secret-access-token"
 
     level = Logger.level()
@@ -84,9 +84,15 @@ defmodule TeslaApiTest do
                      %Tesla.Env{
                        method: :get,
                        url: "https://owner-api.teslamotors.com/api/1/vehicles",
-                       headers: [{"Authorization", "Bearer #{secret}"}]
+                       headers: [{"Authorization", "Bearer #{secret}"}],
+                       query: [token: "private-query"],
+                       body: "request-body"
                      },
-                     [fn: fn env -> {:ok, %{env | status: 200, headers: [], body: nil}} end],
+                     [
+                       fn: fn env ->
+                         {:ok, %{env | status: 200, headers: [], body: "private-response"}}
+                       end
+                     ],
                      tesla_api_logger_opts()
                    )
         end)
@@ -95,7 +101,11 @@ defmodule TeslaApiTest do
       end
 
     refute log =~ secret
-    assert log =~ "Authorization: [FILTERED]"
+    assert log =~ "GET https://owner-api.teslamotors.com/api/1/vehicles -> 200"
+    refute log =~ "Authorization"
+    refute log =~ "private-query"
+    refute log =~ "request-body"
+    refute log =~ "private-response"
   end
 
   defp tesla_api_logger_opts do
