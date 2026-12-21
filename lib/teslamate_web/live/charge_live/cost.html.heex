@@ -80,13 +80,15 @@
       <p :if={!@charge.end_date} class="operation-note">这条记录缺少结束时间。请先核对表计与账单，避免保存未结算的费用。</p>
       <% rate? = @draft["mode"] != "total" %>
       <form
-        id={"bill-form-#{@revision}"}
+        id={"bill-form-#{@charge.id}"}
         class="charging_process"
         phx-submit="save"
         phx-change="quote"
-        phx-auto-recover="ignore"
+        data-keep-focus={!@conflict?}
+        phx-auto-recover="recover_quote"
       >
-        <div class="field">
+        <input type="hidden" name="bill_base" value={ChargeCosts.draft_base(@charge)} />
+        <div id={"bill-mode-#{@revision}"} class="field">
           <label for="charging_process_mode" class="label">计费方式</label>
           <div class="select is-fullwidth">
             <select id="charging_process_mode" name="charging_process[mode]">
@@ -101,7 +103,7 @@
             </select>
           </div>
         </div>
-        <div class="field">
+        <div id={"bill-cost-#{@revision}"} class="field">
           <label for="charging_process_cost" class="label">
             <%= case @draft["mode"] do
               "per_kwh" -> "电费单价（元/kWh）"

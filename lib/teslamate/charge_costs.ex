@@ -15,6 +15,20 @@ defmodule TeslaMate.ChargeCosts do
     user |> scoped_query(Repo.parse_id(id, :integer)) |> Repo.one()
   end
 
+  @doc """
+  Compare a recovered browser draft with the freshly loaded bill. This is
+  a UI conflict check only. Writes still verify access and lock the row.
+  """
+  def draft_base(%ChargingProcess{} = charge) do
+    Jason.encode!([
+      charge.id,
+      charge.car_id,
+      charge.cost,
+      charge.duration_min,
+      billed_energy(charge)
+    ])
+  end
+
   def change(%ChargingProcess{} = charge, attrs \\ %{}) do
     # Bound input before decimal casting/rounding. In particular, exponent
     # notation must not cause an unbounded allocation for a numeric field.

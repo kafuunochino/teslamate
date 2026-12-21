@@ -78,8 +78,13 @@ export function keepReadingPosition(win, doc) {
 // If it returns on the next tick, restore the reader's place unless they
 // interacted with the error state or navigated to another route.
 export function watchDashboard(hook, win) {
+  let focus;
   const clear = () => {
     hook.readingPosition = null;
+  };
+  const cancel = () => {
+    clear();
+    focus = null;
   };
   const activity = [
     "wheel",
@@ -89,8 +94,49 @@ export function watchDashboard(hook, win) {
     "phx:navigate",
   ];
   for (const event of activity)
-    win.addEventListener(event, clear, { passive: true });
+    win.addEventListener(event, cancel, { passive: true });
   return {
+    // A rejoin can recreate a conditional field (e.g. a rate discount)
+    // between mount and form recovery. Only remember a cursor, never text.
+    disconnected() {
+      const field = win.document.activeElement;
+      if (
+        !field?.id ||
+        !field.form?.hasAttribute("data-keep-focus") ||
+        !hook.el.contains(field)
+      )
+        return;
+      focus = {
+        id: field.id,
+        form: field.form.id,
+        row: field.form.dataset.charge,
+        start: field.selectionStart,
+        end: field.selectionEnd,
+      };
+    },
+    reconnected() {
+      const saved = focus;
+      if (!saved) return;
+      win.requestAnimationFrame(() => {
+        if (focus !== saved) return;
+        focus = null;
+        const doc = win.document;
+        const field = doc.getElementById(saved.id);
+        if (
+          doc.activeElement !== doc.body ||
+          !field ||
+          !hook.el.contains(field) ||
+          field.form?.id !== saved.form ||
+          field.form.dataset.charge !== saved.row ||
+          !field.form.hasAttribute("data-keep-focus") ||
+          field.disabled
+        )
+          return;
+        field.focus({ preventScroll: true });
+        if (saved.start != null && field.selectionStart != null)
+          field.setSelectionRange(saved.start, saved.end);
+      });
+    },
     beforeUpdate() {
       if (win.scrollY > 0 && !hook.readingPosition)
         hook.readingPosition = win.scrollY;
@@ -102,7 +148,8 @@ export function watchDashboard(hook, win) {
       clear();
     },
     destroy() {
-      for (const event of activity) win.removeEventListener(event, clear);
+      cancel();
+      for (const event of activity) win.removeEventListener(event, cancel);
     },
   };
 }

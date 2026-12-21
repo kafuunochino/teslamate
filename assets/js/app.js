@@ -27,12 +27,16 @@ const liveSocket = new LiveSocket(
   Socket,
   {
     hooks,
-    params: {
+    // Only the record ID is needed to remount an open inline editor.
+    // LiveView recovers its fields separately after the server checks access.
+    params: (root) => ({
+      editing_charge:
+        root?.querySelector?.("#charge-cost-form")?.dataset.charge,
       _csrf_token: csrfToken,
       baseUrl: window.location.origin,
       referrer: document.referrer,
       tz: Intl && Intl.DateTimeFormat().resolvedOptions().timeZone,
-    },
+    }),
   },
 );
 

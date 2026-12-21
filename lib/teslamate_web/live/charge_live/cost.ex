@@ -48,25 +48,32 @@ defmodule TeslaMateWeb.ChargeLive.Cost do
 
   @impl true
   def handle_event(event, _, %{assigns: %{conflict?: true}} = socket)
-      when event in ["quote", "save"],
+      when event in ["quote", "recover_quote", "save"],
       do: {:noreply, socket}
 
-  def handle_event("quote", %{"charging_process" => params}, socket) when is_map(params) do
-    if Accounts.can_access_car?(socket.assigns.current_user, socket.assigns.charge.car_id) do
-      draft = Map.take(params, ~w(cost mode fee))
+  def handle_event(event, %{"charging_process" => params} = payload, socket)
+      when event in ["quote", "recover_quote"] and is_map(params) do
+    charge = socket.assigns.charge
 
-      # The current bill is a total, never a unit price. Do not silently
-      # multiply a pre-filled total after switching modes.
-      draft =
-        if draft["mode"] != socket.assigns.draft["mode"] do
-          Map.merge(draft, %{"cost" => "", "fee" => ""})
-        else
-          draft
-        end
+    cond do
+      not Accounts.can_access_car?(socket.assigns.current_user, charge.car_id) ->
+        {:noreply, unavailable(socket)}
 
-      {:noreply, quote_draft(socket, draft)}
-    else
-      {:noreply, unavailable(socket)}
+      event == "recover_quote" and payload["bill_base"] != ChargeCosts.draft_base(charge) ->
+        {:noreply,
+         assign(socket, error: bill_error(:conflict), conflict?: true, notification: nil)}
+
+      true ->
+        draft = Map.take(params, ~w(cost mode fee))
+
+        # Switching modes must clear a prefilled total. A recovered draft
+        # already contains the unit price the user entered in that mode.
+        draft =
+          if event == "quote" and draft["mode"] != socket.assigns.draft["mode"],
+            do: Map.merge(draft, %{"cost" => "", "fee" => ""}),
+            else: draft
+
+        {:noreply, quote_draft(socket, draft)}
     end
   end
 

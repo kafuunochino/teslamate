@@ -326,11 +326,13 @@ export const DrivingDashboard = {
   },
 
   disconnected() {
+    this.position.disconnected();
     this.el.classList.add("is-disconnected");
   },
 
   reconnected() {
     this.el.classList.remove("is-disconnected");
+    this.position.reconnected();
     this.onVisibility();
   },
 

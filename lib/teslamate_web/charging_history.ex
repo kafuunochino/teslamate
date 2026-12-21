@@ -218,10 +218,18 @@ defmodule TeslaMateWeb.ChargingHistory do
                       for={@cost_changeset}
                       as={:charge_cost}
                       id="charge-cost-form"
+                      data-charge={@editing_charge.id}
+                      data-keep-focus="true"
+                      phx-auto-recover="recover_cost"
                       class="charge-cost-editor"
                       phx-change="validate_cost"
                       phx-submit="save_cost"
                     >
+                      <input
+                        type="hidden"
+                        name="bill_base"
+                        value={TeslaMate.ChargeCosts.draft_base(@editing_charge)}
+                      />
                       <%= label(f, :cost, "本次充电实付总额（元）", class: "label") %>
                       <p id="charge-cost-help" class="charge-cost-help">
                         填写最终金额，含服务费和优惠。0 表示免费，留空表示未知，负数表示退款。

@@ -87,3 +87,51 @@ test("waits for a missing report fragment once without moving on later automatic
   win.dispatchEvent(new Event("phx:page-loading-stop"));
   assert.equal(moved, 1);
 });
+
+test("a reconnect restores the cursor only on the same open bill and without scrolling", () => {
+  for (const situation of [
+    "same",
+    "another-row",
+    "clicked",
+    "left",
+    "moved",
+    "conflict",
+  ]) {
+    const { win, doc } = environment();
+    const form = {
+      id: "inline-editor",
+      dataset: { charge: "19" },
+      hasAttribute: () => true,
+    };
+    const old = { form, id: "amount", selectionStart: 1, selectionEnd: 3 };
+    let calls = [];
+    const replacement = {
+      ...old,
+      focus: (opts) => calls.push(opts),
+      setSelectionRange: (a, b) => calls.push([a, b]),
+    };
+    win.document = doc;
+    doc.body = {};
+    doc.activeElement = old;
+    doc.getElementById = (id) => (id === old.id ? replacement : null);
+    let paint;
+    win.requestAnimationFrame = (f) => {
+      paint = f;
+    };
+    const w = watchDashboard({ el: { contains: () => true } }, win);
+    w.disconnected();
+    doc.activeElement = doc.body;
+    w.reconnected();
+    if (situation === "another-row") form.dataset.charge = "21";
+    if (situation === "clicked") win.dispatchEvent(new Event("pointerdown"));
+    if (situation === "left") w.destroy();
+    if (situation === "moved") doc.activeElement = { id: "other" };
+    if (situation === "conflict") form.hasAttribute = () => false;
+    paint();
+    assert.deepEqual(
+      calls,
+      situation === "same" ? [{ preventScroll: true }, [1, 3]] : [],
+    );
+    w.destroy();
+  }
+});

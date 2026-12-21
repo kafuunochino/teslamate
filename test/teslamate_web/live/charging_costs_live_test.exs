@@ -199,6 +199,53 @@ defmodule TeslaMateWeb.ChargingCostsLiveTest do
     assert has_element?(view, "#charging_process_cost[value='4.00']")
   end
 
+  test "a reconnect can recover a visible inline draft without saving it", c do
+    base = ChargeCosts.draft_base(c.charge)
+    path = "/charging?car=#{c.car.id}"
+    conn = put_connect_params(c.conn, %{"editing_charge" => to_string(c.charge.id)})
+    {:ok, view, _} = live(conn, path)
+    assert has_element?(view, "#charge-cost-form[data-charge='#{c.charge.id}']")
+
+    params = %{"bill_base" => base, "charge_cost" => %{"cost" => "31.20"}}
+    render_change(view, :recover_cost, params)
+    assert has_element?(view, "#charge-cost-form_cost[value='31.20']")
+    assert is_nil(Repo.get!(ChargingProcess, c.charge.id).cost)
+
+    c.charge |> Ecto.Changeset.change(cost: Decimal.new("22.10")) |> Repo.update!()
+    {:ok, changed, _} = live(conn, path)
+    render_change(changed, :recover_cost, params)
+    assert has_element?(changed, "#charge-cost-notice", "断线期间")
+    refute has_element?(changed, "#charge-cost-form")
+    assert Repo.get!(ChargingProcess, c.charge.id).cost == Decimal.new("22.10")
+
+    {:ok, hidden, _} = live(conn, path <> "&kind=unpriced")
+    refute has_element?(hidden, "#charge-cost-form")
+  end
+
+  test "calculator restores rates and discounts and refuses a changed bill on reconnect", c do
+    path = "/charging/#{c.charge.id}/cost"
+
+    params = %{
+      "bill_base" => ChargeCosts.draft_base(c.charge),
+      "charging_process" => %{"mode" => "per_kwh", "cost" => "0.935", "fee" => "-1.00"}
+    }
+
+    {:ok, view, _} = live(c.conn, path)
+    render_change(view, :recover_quote, params)
+    assert has_element?(view, "#charging_process_cost[value='0.935']")
+    assert has_element?(view, "#bill-fee[value='-1.00']")
+    assert has_element?(view, "#bill-total", "8.35")
+    assert is_nil(Repo.get!(ChargingProcess, c.charge.id).cost)
+
+    c.charge |> Ecto.Changeset.change(cost: Decimal.new("12.10")) |> Repo.update!()
+    {:ok, other, _} = live(c.conn, path)
+    render_change(other, :recover_quote, params)
+    assert has_element?(other, "#bill-error", "已更改")
+    refute has_element?(other, ".bill-actions button[type=submit]")
+    render_submit(other, :save, params)
+    assert Repo.get!(ChargingProcess, c.charge.id).cost == Decimal.new("12.10")
+  end
+
   test "notification expiry cannot clear a new draft", c do
     {:ok, view, _} = live(c.conn, "/charge-cost/#{c.charge.id}")
     render_submit(view, :save, %{"charging_process" => %{"cost" => "15.00"}})
