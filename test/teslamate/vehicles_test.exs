@@ -18,6 +18,19 @@ defmodule TeslaMate.VehiclesTest do
   @tag :capture_log
   test "disabling a collector and re-enabling it leave other cars and the supervisor running" do
     alias TeslaMate.{Log, Settings}
+
+    # Exercise the single-container mode. Without an activity signal the
+    # test never races a legacy background fetch against the sandbox owner.
+    previous = Application.fetch_env(:teslamate, :activity_only)
+    Application.put_env(:teslamate, :activity_only, true)
+
+    on_exit(fn ->
+      case previous do
+        {:ok, value} -> Application.put_env(:teslamate, :activity_only, value)
+        :error -> Application.delete_env(:teslamate, :activity_only)
+      end
+    end)
+
     {:ok, first} = Log.create_car(%{eid: 9101, vid: 9101, vin: "test-first"})
     {:ok, other} = Log.create_car(%{eid: 9102, vid: 9102, vin: "test-other"})
     sup = start_supervised!({Vehicles, vehicles: []})
