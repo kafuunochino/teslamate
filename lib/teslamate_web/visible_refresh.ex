@@ -10,7 +10,7 @@ defmodule TeslaMateWeb.VisibleRefresh do
     |> attach_hook(:visible_report, :handle_info, fn
       {:refresh, token}, %{assigns: %{refresh_token: token, visible?: true}} = socket
       when is_reference(token) ->
-        {:halt, socket |> callback.() |> schedule()}
+        {:halt, socket |> refresh(callback) |> schedule()}
 
       {:refresh, _}, socket ->
         {:halt, socket}
@@ -21,16 +21,23 @@ defmodule TeslaMateWeb.VisibleRefresh do
     |> attach_hook(:report_visibility, :handle_event, fn
       "visibility", %{"visible" => visible}, socket when is_boolean(visible) ->
         socket = assign(socket, visible?: visible)
-        socket = if visible, do: callback.(socket), else: socket
+        socket = if visible, do: refresh(socket, callback), else: socket
         {:halt, schedule(socket)}
 
       "refresh", _, socket ->
-        {:halt, socket |> callback.() |> schedule()}
+        {:halt, socket |> refresh(callback) |> schedule()}
 
       _, _, socket ->
         {:cont, socket}
     end)
     |> schedule()
+  end
+
+  defp refresh(socket, callback) do
+    socket |> Phoenix.LiveView.clear_flash(:report_read) |> callback.()
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] ->
+      Phoenix.LiveView.put_flash(socket, :report_read, "读取暂时中断，当前显示上次结果。恢复后将自动更新。")
   end
 
   defp schedule(socket) do

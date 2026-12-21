@@ -68,7 +68,9 @@ defmodule TeslaMate.AccountsTest do
     assert {:ok, raw_token} = Accounts.create_session(member)
     refute Repo.get_by(UserSession, token_hash: raw_token)
     assert Repo.get_by(UserSession, token_hash: :crypto.hash(:sha256, raw_token))
-    assert Accounts.get_user_by_session_token(raw_token).id == member.id
+    session_user = Accounts.get_user_by_session_token(raw_token)
+    assert session_user.id == member.id
+    assert is_nil(session_user.password_hash)
 
     assert {:ok, disabled} =
              Accounts.update_user_access(admin, member, %{status: :disabled, role: :member})

@@ -20,6 +20,9 @@ defmodule TeslaMate.Accounts do
   alias TeslaMate.Log.Car
   alias TeslaMate.Repo
 
+  # Web requests and LiveViews only need the account details. Password
+  # verification loads the current locked row in its own transaction.
+  @session_fields User.__schema__(:fields) -- [:password_hash]
   @session_bytes 32
   @claim_bytes 24
   @default_claim_hours 24
@@ -268,7 +271,7 @@ defmodule TeslaMate.Accounts do
           s.token_hash == ^token_hash(token) and s.expires_at > ^time and
             u.status == :active and is_nil(u.deletion_scheduled_at) and
             s.auth_version == u.auth_version,
-        select: u,
+        select: struct(u, ^@session_fields),
         lock: "FOR SHARE"
     )
   end
@@ -495,17 +498,16 @@ defmodule TeslaMate.Accounts do
 
   def scope_cars(query, user)
 
-  def scope_cars(query, %User{id: user_id, status: :active}) do
-    if active_admin_id?(user_id) do
-      query
-    else
-      from c in query,
-        join: uc in UserCar,
-        on: uc.car_id == c.id,
-        join: u in User,
-        on: u.id == uc.user_id,
-        where: uc.user_id == ^user_id and u.status == :active and is_nil(u.deletion_scheduled_at)
-    end
+  def scope_cars(query, %User{id: user_id, status: :active}) when is_integer(user_id) do
+    # Resolve privileges and ownership in the same snapshot as the cars.
+    active =
+      from u in User,
+        where: u.id == ^user_id and u.status == :active and is_nil(u.deletion_scheduled_at)
+
+    admin = from u in active, where: u.is_system_admin and u.role == :admin, select: 1
+    grants = from u in active, join: b in UserCar, on: b.user_id == u.id, select: b.car_id
+
+    from car in query, where: exists(subquery(admin)) or car.id in subquery(grants)
   end
 
   def scope_cars(query, _), do: from(c in query, where: false)

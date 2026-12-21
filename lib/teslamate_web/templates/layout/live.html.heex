@@ -1,4 +1,12 @@
-<div :for={{key, message} <- @flash} class={"platform-flash platform-flash--#{key}"} role="status">
+<div
+  :for={{key, message} <- @flash}
+  class={[
+    "platform-flash",
+    "platform-flash--#{key}",
+    to_string(key) in ["session_check", "report_read"] && "platform-flash--error"
+  ]}
+  role="status"
+>
   <span><%= message %></span>
   <button type="button" phx-click="lv:clear-flash" phx-value-key={key} aria-label="关闭消息">
     <i class="mdi mdi-close"></i>
