@@ -64,9 +64,27 @@ defmodule TeslaMate.Fleet do
           select: {c.id, p, s, u}
       )
 
+    # A blocked collector cannot hold up each other vehicle in sequence.
+    # Cards never display a private fence, so omit it from the LiveView data.
+    live =
+      ids
+      |> Task.async_stream(fn id -> {id, Vehicles.summary(id)} end,
+        max_concurrency: 10,
+        timeout: 1_000,
+        on_timeout: :kill_task,
+        ordered: false
+      )
+      |> Enum.reduce(%{}, fn
+        {:ok, {id, %{} = summary}}, reports ->
+          Map.put(reports, id, Map.put(summary, :geofence, nil))
+
+        _, reports ->
+          reports
+      end)
+
     reports =
       Map.new(snapshots, fn {id, position, state, update} ->
-        {id, %{position: position, state: state, update: update, live: driving_summary(id)}}
+        {id, %{position: position, state: state, update: update, live: live[id]}}
       end)
 
     %{cars: cars, reports: reports}

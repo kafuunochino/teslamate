@@ -13,77 +13,82 @@ defmodule TeslaMateWeb.CarLive.Summary do
   @impl true
   def mount(_params, %{"summary" => %Summary{car: car} = summary} = session, socket) do
     if connected?(socket) do
-      send(self(), :update_duration)
-      send(self(), {:status, Vehicle.busy?(car.id)})
-
       :ok = Vehicles.subscribe_to_summary(car.id)
       :ok = Vehicles.subscribe_to_fetch(car.id)
     end
 
+    busy? = Vehicle.busy?(car.id)
+
     assigns = %{
       car: car,
       summary: summary,
-      fetch_status: Vehicle.busy?(car.id),
-      fetch_start: 0,
+      fetch_status: busy?,
+      fetch_start: System.monotonic_time(),
       fetch_timer: nil,
       settings: session["settings"],
       translate_state: &translate_state/1,
       duration: humanize_duration(summary.since),
+      duration_timer: nil,
       error: nil,
       error_timeout: nil,
       loading: false
     }
 
-    {:ok, assign(socket, assigns)}
+    {:ok, socket |> assign(assigns) |> schedule_duration()}
   end
 
   @impl true
-  def handle_event("suspend_logging", _val, socket) do
+  def handle_event(action, _, %{assigns: %{loading: false}} = socket)
+      when action in ["suspend_logging", "resume_logging"] do
     cancel_timer(socket.assigns.error_timeout)
-    send(self(), :suspend_logging)
-    {:noreply, assign(socket, loading: true)}
+    car_id = socket.assigns.car.id
+
+    {:noreply,
+     socket
+     |> assign(loading: true, error_timeout: nil, error: nil)
+     |> start_async(:command, fn ->
+       if action == "suspend_logging",
+         do: Vehicles.suspend_logging(car_id),
+         else: Vehicles.resume_logging(car_id)
+     end)}
   end
 
-  def handle_event("resume_logging", _val, socket) do
-    send(self(), :resume_logging)
-    {:noreply, assign(socket, loading: true)}
-  end
+  def handle_event(_, _, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_info(:update_duration, socket) do
-    Process.send_after(self(), :update_duration, :timer.seconds(1))
-    {:noreply, assign(socket, duration: humanize_duration(socket.assigns.summary.since))}
-  end
+  def handle_async(:command, {:ok, :ok}, socket),
+    do: {:noreply, assign(socket, loading: false)}
 
-  def handle_info(:resume_logging, socket) do
-    :ok = Vehicles.resume_logging(socket.assigns.car.id)
-    {:noreply, socket}
-  end
-
-  def handle_info(:suspend_logging, socket) do
-    assigns =
-      case Vehicles.suspend_logging(socket.assigns.car.id) do
-        :ok ->
-          %{error: nil, error_timeout: nil, loading: false}
-
-        {:error, reason} ->
-          %{
-            error: error_to_str(reason),
-            error_timeout: Process.send_after(self(), :hide_error, 5_000),
-            loading: false
-          }
+  def handle_async(:command, result, socket) do
+    reason =
+      case result do
+        {:ok, {:error, reason}} -> reason
+        _ -> :collector_unavailable
       end
 
-    {:noreply, assign(socket, assigns)}
+    {:noreply,
+     assign(socket,
+       error: error_to_str(reason),
+       loading: false,
+       error_timeout: Process.send_after(self(), :hide_error, 5_000)
+     )}
   end
+
+  @impl true
+  def handle_info({:update_duration, since}, %{assigns: %{summary: %{since: since}}} = socket) do
+    {:noreply, socket |> assign(duration: humanize_duration(since)) |> schedule_duration()}
+  end
+
+  def handle_info({:update_duration, _}, socket), do: {:noreply, socket}
 
   def handle_info(:hide_error, socket) do
     {:noreply, assign(socket, error: nil, error_timeout: nil)}
   end
 
   def handle_info(%Summary{since: since} = summary, socket) do
-    {:noreply,
-     assign(socket, summary: summary, duration: humanize_duration(since), loading: false)}
+    changed = socket.assigns.summary.since != since
+    socket = assign(socket, summary: summary, duration: humanize_duration(since))
+    {:noreply, if(changed, do: schedule_duration(socket), else: socket)}
   end
 
   def handle_info({:status, true}, socket) do
@@ -160,11 +165,28 @@ defmodule TeslaMateWeb.CarLive.Summary do
   defp error_to_str(:user_present), do: gettext("Driver present")
   defp error_to_str(:downloading_update), do: gettext("Downloading update")
   defp error_to_str(:update_in_progress), do: gettext("Update in progress")
+  defp error_to_str(:collector_unavailable), do: "采集器已暂停或不可用"
+  defp error_to_str(:too_many_request), do: "已达请求频率上限，请稍后重试"
   defp error_to_str(:timeout), do: gettext("Timeout")
   defp error_to_str(_other), do: gettext("An error occurred")
 
   defp cancel_timer(nil), do: :ok
   defp cancel_timer(ref) when is_reference(ref), do: Process.cancel_timer(ref)
+
+  defp schedule_duration(socket) do
+    cancel_timer(socket.assigns.duration_timer)
+    since = socket.assigns.summary.since
+    # Once only minutes are shown, update at minute boundaries. Every
+    # server message also incurs an authenticated session recheck.
+    timer =
+      if connected?(socket) && since do
+        seconds = DateTime.diff(DateTime.utc_now(), since, :second)
+        delay = if seconds >= 60, do: 60 - rem(seconds, 60), else: 1
+        Process.send_after(self(), {:update_duration, since}, :timer.seconds(delay))
+      end
+
+    assign(socket, duration_timer: timer)
+  end
 
   defp humanize_duration(nil), do: nil
 

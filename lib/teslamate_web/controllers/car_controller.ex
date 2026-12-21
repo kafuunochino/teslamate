@@ -23,26 +23,23 @@ defmodule TeslaMateWeb.CarController do
     )
   end
 
-  def suspend_logging(conn, %{"id" => id}) do
+  def suspend_logging(conn, %{"id" => id}), do: command(conn, id, &Vehicles.suspend_logging/1)
+  def resume_logging(conn, %{"id" => id}), do: command(conn, id, &Vehicles.resume_logging/1)
+
+  defp command(conn, id, action) do
     car = Log.get_car!(id)
 
-    case Vehicles.suspend_logging(car.id) do
+    case action.(car.id) do
       :ok ->
         send_resp(conn, :no_content, "")
 
       {:error, reason} ->
-        Logger.info("Could not suspend manually: #{inspect(reason)}")
+        Logger.info("Collector command failed: #{inspect(reason)}", car_id: car.id)
 
         conn
         |> put_status(:precondition_failed)
         |> render("command_failed.json", reason: reason)
     end
-  end
-
-  def resume_logging(conn, %{"id" => id}) do
-    car = Log.get_car!(id)
-    :ok = Vehicles.resume_logging(car.id)
-    send_resp(conn, :no_content, "")
   end
 
   case Mix.env() do

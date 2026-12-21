@@ -13,7 +13,7 @@ defmodule TeslaMateWeb.CarLive.Index do
   def mount(_params, %{"settings" => settings}, socket) do
     socket =
       socket
-      |> assign(page_title: gettext("Home"))
+      |> assign(page_title: "采集器状态")
       |> assign_new(:summaries, fn -> Vehicles.list() end)
       |> assign_new(:settings, fn -> update_base_url(settings, socket) end)
 

@@ -106,6 +106,7 @@ import {
   TileLayer,
   Marker,
   Icon,
+  DivIcon,
   Circle,
   CircleMarker,
   Polyline,
@@ -121,211 +122,7 @@ const icon = new Icon({
   popupAnchor: [0, -25],
 });
 
-const DirectionArrow = CircleMarker.extend({
-  initialize(latLng, heading, options) {
-    this._heading = heading;
-    CircleMarker.prototype.initialize.call(this, latLng, {
-      fillOpacity: 1,
-      radius: 5,
-      ...options,
-    });
-  },
-
-  setHeading(heading) {
-    this._heading = heading;
-    this.redraw();
-  },
-
-  _updatePath() {
-    const { x, y } = this._point;
-
-    if (this._heading === "")
-      return CircleMarker.prototype._updatePath.call(this);
-
-    this.getElement().setAttributeNS(
-      null,
-      "transform",
-      `translate(${x},${y}) rotate(${this._heading})`,
-    );
-
-    const path = this._empty() ? "" : `M0,${3} L-4,${5} L0,${-5} L4,${5} z}`;
-
-    this._renderer._setPath(this, path);
-  },
-});
-
-function createMap(opts) {
-  const map = new M(opts.elId != null ? `map_${opts.elId}` : "map", opts);
-
-  const osm = new TileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-  });
-
-  map.addLayer(osm);
-
-  return map;
-}
-
-export const SimpleMap = {
-  mounted() {
-    const $position = document.querySelector(`#position_${this.el.dataset.id}`);
-    const $fullscreenButton = this.el.querySelector(".map-fullscreen-button");
-    const $fullscreenIcon = $fullscreenButton
-      ? $fullscreenButton.querySelector(".mdi")
-      : null;
-    this.positionInput = $position;
-    this.fullscreenButton = $fullscreenButton;
-
-    const map = createMap({
-      elId: this.el.dataset.id,
-      zoomControl: !!this.el.dataset.zoom,
-      boxZoom: false,
-      doubleClickZoom: false,
-      keyboard: false,
-      scrollWheelZoom: false,
-      tap: false,
-      dragging: false,
-      touchZoom: false,
-    });
-    this.map = map;
-
-    const isArrow = this.el.dataset.marker === "arrow";
-    const [lat, lng, heading] = $position.value.split(",");
-
-    const marker = isArrow
-      ? new DirectionArrow([lat, lng], heading)
-      : new Marker([lat, lng], { icon });
-
-    const compactZoom = 17;
-    map.setView([lat, lng], compactZoom);
-    marker.addTo(map);
-
-    const setZoomControlVisible = (visible) => {
-      if (map.zoomControl) {
-        if (visible) {
-          map.addControl(map.zoomControl);
-        } else {
-          map.removeControl(map.zoomControl);
-        }
-      }
-    };
-
-    setZoomControlVisible(false);
-
-    map.on("mouseover", () => setZoomControlVisible(true));
-    map.on("mouseout", () => {
-      if (!this.el.classList.contains("is-map-fullscreen")) {
-        setZoomControlVisible(false);
-      }
-    });
-
-    const setInteractive = (enabled) => {
-      for (const handler of [
-        map.boxZoom,
-        map.doubleClickZoom,
-        map.dragging,
-        map.keyboard,
-        map.scrollWheelZoom,
-        map.tap,
-        map.touchZoom,
-      ]) {
-        if (handler) {
-          enabled ? handler.enable() : handler.disable();
-        }
-      }
-    };
-
-    const invalidateMapSize = (callback) => {
-      window.setTimeout(() => {
-        map.invalidateSize();
-        if (callback) callback();
-      }, 0);
-    };
-
-    const resetMapView = () => {
-      map.setView(marker.getLatLng(), compactZoom, { animate: false });
-    };
-
-    const setFullscreenButtonState = (isFullscreen) => {
-      const label = isFullscreen
-        ? $fullscreenButton.dataset.exitLabel
-        : $fullscreenButton.dataset.enterLabel;
-
-      $fullscreenButton.setAttribute("aria-label", label);
-      $fullscreenButton.dataset.tooltip = label;
-      $fullscreenIcon.classList.toggle("mdi-fullscreen-exit", isFullscreen);
-      $fullscreenIcon.classList.toggle("mdi-fullscreen", !isFullscreen);
-    };
-
-    const toggleFullscreen = () => {
-      const isFullscreen = this.el.classList.toggle("is-map-fullscreen");
-      document.documentElement.classList.toggle("is-clipped", isFullscreen);
-      setFullscreenButtonState(isFullscreen);
-      setZoomControlVisible(isFullscreen);
-      setInteractive(isFullscreen);
-      invalidateMapSize(isFullscreen ? null : resetMapView);
-    };
-
-    if ($fullscreenButton && $fullscreenIcon) {
-      $fullscreenButton.dataset.enterLabel =
-        $fullscreenButton.getAttribute("aria-label");
-      this.handleFullscreenClick = toggleFullscreen;
-      this.handleFullscreenKeyup = (e) => {
-        if (
-          e.key === "Escape" &&
-          this.el.classList.contains("is-map-fullscreen")
-        ) {
-          toggleFullscreen();
-        }
-      };
-
-      $fullscreenButton.addEventListener("click", this.handleFullscreenClick);
-      document.addEventListener("keyup", this.handleFullscreenKeyup);
-    }
-
-    if (isArrow) {
-      const setView = () => {
-        const [lat, lng, heading] = $position.value.split(",");
-        marker.setHeading(heading);
-        marker.setLatLng([lat, lng]);
-        map.setView([lat, lng], map.getZoom());
-      };
-
-      this.handlePositionChange = setView;
-      $position.addEventListener("change", this.handlePositionChange);
-    }
-  },
-
-  destroyed() {
-    if (this.fullscreenButton && this.handleFullscreenClick) {
-      this.fullscreenButton.removeEventListener(
-        "click",
-        this.handleFullscreenClick,
-      );
-    }
-
-    if (this.handleFullscreenKeyup) {
-      document.removeEventListener("keyup", this.handleFullscreenKeyup);
-    }
-
-    if (this.positionInput && this.handlePositionChange) {
-      this.positionInput.removeEventListener(
-        "change",
-        this.handlePositionChange,
-      );
-    }
-
-    if (this.el.classList.contains("is-map-fullscreen")) {
-      document.documentElement.classList.remove("is-clipped");
-    }
-
-    if (this.map) {
-      this.map.remove();
-    }
-  },
-};
-
-function createLeafletVehicleMap(canvas, { theme, mode, ready, failed }) {
+function createLeafletVehicleMap(canvas, { theme, mode, ready, failed, directional }) {
   const map = new M(canvas, {
     zoomControl: true,
     preferCanvas: true,
@@ -370,7 +167,14 @@ function createLeafletVehicleMap(canvas, { theme, mode, ready, failed }) {
         }
         map.fitBounds(route.getBounds(), { padding: [28, 28], maxZoom: 16 });
       } else if (!marker) {
-        marker = new Marker(coordinates[0], { icon }).addTo(map);
+        const pointIcon = directional
+          ? new DivIcon({
+              className: "vehicle-marker",
+              html: '<span class="vehicle-pointer"></span>',
+              iconSize: [30, 30],
+            })
+          : icon;
+        marker = new Marker(coordinates[0], { icon: pointIcon }).addTo(map);
         map.setView(coordinates[0], 15);
       } else {
         marker.setLatLng(coordinates[0]);
@@ -422,12 +226,6 @@ export const CopyText = {
 
   destroyed() {
     this.el.removeEventListener("click", this.handleClick);
-  },
-};
-
-export const TriggerChange = {
-  updated() {
-    this.el.dispatchEvent(new CustomEvent("change"));
   },
 };
 

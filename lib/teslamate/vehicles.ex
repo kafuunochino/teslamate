@@ -17,15 +17,21 @@ defmodule TeslaMate.Vehicles do
   def list do
     Supervisor.which_children(@name)
     |> Enum.filter(fn {_, pid, _, _} -> is_pid(pid) end)
-    |> Task.async_stream(fn {_, pid, _, _} -> Vehicle.summary(pid) end,
+    |> Task.async_stream(fn {_, pid, _, _} -> summary(pid) end,
       ordered: false,
       max_concurrency: 10,
-      timeout: 5000
+      timeout: 1_000,
+      on_timeout: :kill_task
     )
-    |> Enum.map(fn {:ok, vehicle} -> vehicle end)
+    |> Enum.flat_map(fn
+      {:ok, %Vehicle.Summary{} = summary} -> [summary]
+      _ -> []
+    end)
     |> Enum.sort_by(fn %Vehicle.Summary{car: %Car{id: id, display_priority: dp}} ->
       {dp, id}
     end)
+  catch
+    :exit, _ -> []
   end
 
   def ensure_started(%Car{} = car) do
@@ -96,9 +102,29 @@ defmodule TeslaMate.Vehicles do
     end
   end
 
-  defdelegate summary(id), to: Vehicle
-  defdelegate resume_logging(id), to: Vehicle
-  defdelegate suspend_logging(id), to: Vehicle
+  # Dashboards can fall back to the last stored position while a collector
+  # is starting, stopping, or blocked on a manual command.
+  def summary(id) do
+    Vehicle.summary(id, 500)
+  catch
+    :exit, _ -> nil
+  end
+
+  def resume_logging(id), do: command(&Vehicle.resume_logging/1, id)
+  def suspend_logging(id), do: command(&Vehicle.suspend_logging/1, id)
+
+  defp command(request, id) do
+    case request.(id) do
+      :ok -> :ok
+      {:error, reason} when is_atom(reason) -> {:error, reason}
+      {:error, {:too_many_request, _}} -> {:error, :too_many_request}
+      _ -> {:error, :collector_unavailable}
+    end
+  catch
+    :exit, {:timeout, _} -> {:error, :timeout}
+    :exit, _ -> {:error, :collector_unavailable}
+  end
+
   defdelegate subscribe_to_summary(id), to: Vehicle
   defdelegate unsubscribe_from_summary(id), to: Vehicle
   defdelegate subscribe_to_fetch(id), to: Vehicle

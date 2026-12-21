@@ -112,7 +112,7 @@ export function loadAMap(config, win = window, doc = document) {
   return promise;
 }
 
-export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
+export function createAMapAdapter(AMap, canvas, { mode, ready, failed, directional }) {
   const map = new AMap.Map(canvas, {
     viewMode: "2D",
     zoom: 15,
@@ -158,6 +158,7 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
           marker = new AMap.Marker({
             position: coordinates[0],
             title: "车辆位置",
+            ...(directional ? {content: '<span class="vehicle-pointer"></span>', anchor: "center"} : {}),
           });
           map.add(marker);
           map.setZoomAndCenter(15, coordinates[0], true);
@@ -279,6 +280,46 @@ function localPreview(doc, points, mode) {
   return preview;
 }
 
+// The map stays mounted while expanded, preserving its position and zoom.
+// CSS expansion also works inside embedded browsers without Fullscreen API.
+export function mountMapSize(el, button, win) {
+  const enter = button.getAttribute("aria-label") || "放大地图";
+  const exit = button.dataset.exitLabel || "缩小地图";
+  const icon = button.querySelector(".mdi");
+  const set = (expanded) => {
+    el.classList.toggle("vehicle-map--expanded", expanded);
+    button.setAttribute("aria-pressed", String(expanded));
+    button.setAttribute("aria-label", expanded ? exit : enter);
+    button.dataset.tooltip = expanded ? exit : enter;
+    if (icon) icon.className = expanded ? "mdi mdi-fullscreen-exit" : "mdi mdi-fullscreen";
+  };
+  const toggle = () => set(!el.classList.contains("vehicle-map--expanded"));
+  const dismiss = (event) => {
+    if (!el.classList.contains("vehicle-map--expanded")) return;
+    if (event.key === "Escape") {
+      set(false);
+      button.focus({preventScroll: true});
+    } else if (event.key === "Tab") {
+      // Keep keyboard focus inside the visible map and its close control.
+      const items = Array.from(el.querySelectorAll("a[href], button:not(:disabled), [tabindex='0']"))
+        .filter((node) => node.getClientRects().length);
+      const next = event.shiftKey ? items.at(-1) : items[0];
+      const edge = event.shiftKey ? items[0] : items.at(-1);
+      if (event.target === edge || !el.contains(event.target)) {
+        event.preventDefault();
+        next?.focus({preventScroll: true});
+      }
+    }
+  };
+  button.addEventListener("click", toggle);
+  win.addEventListener("keydown", dismiss);
+  return () => {
+    button.removeEventListener("click", toggle);
+    win.removeEventListener("keydown", dismiss);
+    set(false);
+  };
+}
+
 export function createVehicleMapHook(createLeaflet, dependencies = {}) {
   const win = dependencies.window || globalThis.window;
   const doc = dependencies.document || globalThis.document;
@@ -320,7 +361,21 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
       this.reload.textContent = "重试地图";
       this.reload.onclick = () => this.restart();
       this.status.append(this.statusText, this.reload);
+      const existing = this.el.querySelector?.(".map-fullscreen-button");
       this.el.replaceChildren(this.canvas, this.fallback, this.status);
+      if (this.el.querySelector) {
+        const button = existing || doc.createElement("button");
+        if (!existing) {
+          button.type = "button";
+          button.className = "map-fullscreen-button button is-small";
+          button.setAttribute("aria-label", "放大地图");
+          const icon = doc.createElement("i");
+          icon.className = "mdi mdi-fullscreen";
+          button.append(icon);
+        }
+        this.el.append(button);
+        this.removeSizeControl = mountMapSize(this.el, button, win);
+      }
       this.onTheme = () =>
         this.adapter?.setTheme?.(doc.documentElement.dataset.theme || "light");
       win.addEventListener("themechange", this.onTheme);
@@ -392,6 +447,7 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
         const options = {
           theme: doc.documentElement.dataset.theme || "light",
           mode: this.el.dataset.mode,
+          directional: this.el.dataset.directional === "true",
           ready: () => {
             if (current()) {
               win.clearTimeout(this.timeout);
@@ -431,6 +487,13 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
     },
 
     updated() {
+      if (this.el.dataset.directional === "true") {
+        const raw = this.el.dataset.heading;
+        const heading = raw && Number(raw);
+        const known = Number.isFinite(heading) && heading >= 0 && heading <= 360;
+        this.canvas.classList.toggle("has-heading", known);
+        this.canvas.style.setProperty("--vehicle-heading", (known ? heading : 0) + "deg");
+      }
       if (this.lastPoints === this.el.dataset.points) return;
       const points = parseMapPoints(this.el.dataset.points);
       if (!points.length) {
@@ -450,6 +513,7 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
 
     destroyed() {
       this.disposed = true;
+      this.removeSizeControl?.();
       if (this.routeFocus) this.el.removeEventListener?.("route-focus", this.routeFocus);
       this.abort?.abort();
       win.clearTimeout(this.timeout);

@@ -681,6 +681,16 @@ defmodule TeslaMateWeb.CarControllerTest do
     end
   end
 
+  test "collector commands for a disabled car fail gracefully", %{conn: conn} do
+    car = car_fixture(%{enabled: false})
+    assert TeslaMate.Vehicles.summary(car.id) == nil
+
+    for action <- [:resume_logging, :suspend_logging] do
+      response = put(conn, Routes.car_path(conn, action, car.id))
+      assert json_response(response, 412)["error"] == "collector_unavailable"
+    end
+  end
+
   describe "resume" do
     test "resumes logging", %{conn: conn} do
       alias TeslaMate.Vehicles.Vehicle.Summary

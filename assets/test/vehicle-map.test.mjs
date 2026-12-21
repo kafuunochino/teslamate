@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   parseMapPoints,
+  mountMapSize,
   routeSketch,
   toGCJ02,
   createAMapAdapter,
@@ -345,4 +346,32 @@ test("a local route sketch is bounded and handles one point or crossing the date
   assert.equal(routeSketch([p]), "");
   assert.equal(routeSketch([p, p]), "");
   assert.equal(routeSketch([p, {...p, longitude: -179}]), "23.0,90.0 377.0,90.0");
+});
+
+test("expanding a map keeps the live map node and escape restores keyboard focus", () => {
+  const win = new EventTarget();
+  const button = new EventTarget();
+  const icon = {};
+  let expanded = false;
+  let focused = false;
+  const el = {classList: {
+    toggle(name, enabled) {assert.equal(name, "vehicle-map--expanded"); expanded = enabled;},
+    contains() {return expanded;},
+  }};
+  button.dataset = {exitLabel: "收起"};
+  button.getAttribute = () => "展开";
+  button.setAttribute = (key, value) => {button[key] = value;};
+  button.querySelector = () => icon;
+  button.focus = () => {focused = true;};
+  const release = mountMapSize(el, button, win);
+  button.dispatchEvent(new Event("click"));
+  assert.equal(button["aria-label"], "收起");
+  assert.equal(expanded, true);
+  win.dispatchEvent(Object.assign(new Event("keydown"), {key: "Escape"}));
+  assert.equal(button["aria-label"], "展开");
+  assert.equal(expanded, false);
+  assert.equal(focused, true);
+  release();
+  button.dispatchEvent(new Event("click"));
+  assert.equal(expanded, false);
 });

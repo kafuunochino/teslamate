@@ -210,3 +210,72 @@
     .connection-actions { margin-top: 8px; }
   }
 }
+
+.collector-page {
+  .car.card {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(390px,1.16fr);
+    background: var(--platform-surface);
+    border: 1px solid var(--platform-border);
+    border-radius: var(--platform-radius);
+    box-shadow: var(--platform-shadow);
+    color: var(--platform-text);
+    margin: 0;
+  }
+  .card-image { position: relative; min-height: 270px; }
+  .platform-map { position: absolute; inset: 0; height: 100%; width: 100%; border-radius: var(--platform-radius) 0 0 var(--platform-radius); }
+  .card-content {
+    padding: clamp(18px, 2vw, 28px);
+    min-width: 0;
+    .media { justify-content: space-between; flex-wrap: wrap; gap: 15px; }
+    .media-content { overflow-wrap: anywhere; }
+    .icons {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      font-size: 1.06rem;
+      color: var(--platform-muted);
+      max-width: 100%;
+      [data-tooltip] { border: none; }
+    }
+    .subtitle { color: var(--platform-muted); }
+    .title { color: var(--platform-text); }
+    .table {
+      background: transparent;
+      font-size: .9rem;
+      thead { display: none; }
+      td {
+        padding: 10px 6px;
+        color: var(--platform-text);
+        border-color: var(--platform-border);
+        font-weight: 560;
+        overflow-wrap: anywhere;
+        &:first-child { width: 44%; color: var(--platform-muted); }
+      }
+    }
+    .button.is-small { font-size: .88rem; }
+  }
+  .collector-check {
+    padding: 10px 14px;
+    border-radius: 12px;
+    color: var(--platform-primary);
+    background: var(--platform-primary-soft);
+    margin-bottom: 12px;
+    font-size: .84rem;
+  }
+  .collector-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    a { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; font-size: .85rem; color: var(--platform-primary); }
+    i { font-size: 1rem; }
+  }
+}
+@media (max-width: 880px) {
+  .collector-page {
+    .car.card { grid-template-columns: minmax(0, 1fr); }
+    .platform-map { border-radius: var(--platform-radius) var(--platform-radius) 0 0; }
+    .card-content .icons.ml-5 { margin-left: 0 !important; }
+  }
+}

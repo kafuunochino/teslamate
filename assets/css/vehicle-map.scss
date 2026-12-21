@@ -201,3 +201,49 @@
     }
   }
 }
+
+html:has(.vehicle-map--expanded) { overflow: hidden; }
+.platform-content .vehicle-map.vehicle-map--expanded {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  z-index: 1100;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+.platform-content .vehicle-map .map-fullscreen-button {
+  position: absolute;
+  z-index: 1001;
+  right: max(14px, env(safe-area-inset-right));
+  top: max(14px, env(safe-area-inset-top));
+  width: 42px;
+  height: 42px;
+  font-size: 1.35rem;
+  padding: 0;
+  box-shadow: var(--platform-shadow);
+}
+.vehicle-map .vehicle-pointer {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #086f62;
+  box-shadow: 0 2px 9px #07312c66;
+  &::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    background: white;
+    border-radius: 50%;
+  }
+}
+.vehicle-map .has-heading .vehicle-pointer::before {
+  width: 16px;
+  height: 18px;
+  clip-path: polygon(50% 0%, 100% 100%, 50% 76%, 0 100%);
+  border-radius: 0;
+  transform: rotate(var(--vehicle-heading, 0deg));
+}

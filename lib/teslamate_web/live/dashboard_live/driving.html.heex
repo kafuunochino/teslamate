@@ -296,6 +296,8 @@
           id="driving-position-map"
           data-mode="point"
           class="platform-map drive-map"
+          data-directional="true"
+          data-heading={snapshot_value(@report, :heading)}
           phx-hook="DrivingMap"
           phx-update="ignore"
           data-points={Jason.encode!([%{latitude: latitude, longitude: longitude}])}

@@ -1,11 +1,23 @@
-<%= for summary <- @summaries do %>
-  <%= live_render(@socket, TeslaMateWeb.CarLive.Summary,
-    id: "car_#{summary.car.id}",
-    session: %{
-      "summary" => summary,
-      "settings" => @settings,
-      "locale" => @locale,
-      "user_session_token" => @current_user_session_token
-    }
-  ) %>
-<% end %>
+<div class="platform-page operations-page collector-page" id="car-collector" data-keep-scroll>
+  <header class="page-heading">
+    <div>
+      <h1>采集器状态</h1>
+      <p>当前可读取 <%= length(@summaries) %> 辆车的采集状态。休眠或离线时显示最近一次记录。</p>
+    </div>
+    <a class="button" href={~p"/admin/settings#collector"}>
+      <i class="mdi mdi-tune-variant"></i>采集与休眠
+    </a>
+  </header>
+  <aside :if={@summaries == []} class="operation-note">目前没有可读取的采集器。请检查车辆连接和采集设置，稍后再试。</aside>
+  <%= for summary <- @summaries do %>
+    <%= live_render(@socket, TeslaMateWeb.CarLive.Summary,
+      id: "car_#{summary.car.id}",
+      session: %{
+        "summary" => summary,
+        "settings" => @settings,
+        "locale" => @locale,
+        "user_session_token" => @current_user_session_token
+      }
+    ) %>
+  <% end %>
+</div>
