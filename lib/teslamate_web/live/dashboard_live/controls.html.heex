@@ -63,9 +63,10 @@
     </div>
     <div class="command-body">
       <% rows = filtered(@ops, @group, @search) %>
+      <% camera? = show_camera?(@group, @search) %>
       <div class="command-title">
         <h2><%= if @search == "", do: elem(Catalog.group(@group), 1), else: "搜索结果" %></h2>
-        <small><%= length(rows) %> 项</small>
+        <small><%= if rows == [] and camera?, do: "使用说明", else: "#{length(rows)} 项" %></small>
       </div>
       <div class="command-grid">
         <button
@@ -98,13 +99,26 @@
           <i class="mdi mdi-chevron-right"></i>
         </button>
       </div>
-      <p :if={rows == []} class="empty-inline">未找到功能，请尝试其他关键词。</p>
-      <section :if={@group in ["security", "vehicle"] && @search == ""} class="camera-note">
+      <p :if={rows == [] and not camera?} class="empty-inline">未找到功能，请尝试其他关键词。</p>
+      <section :if={camera?} class="camera-note" id="camera-guide">
         <i class="mdi mdi-cctv"></i>
         <div>
           <h3>实时摄像头</h3>
-          <p>在车机「控制 → 安全」中允许通过手机查看实时摄像头。停车后，在 Tesla App 的「安全与驾驶员 → 哨兵模式」中选择查看实时摄像头。</p>
-          <p>实际可用性取决于地区、车型、车机版本和网络服务。Tesla 暂未公开供第三方网页接入的实时视频接口。</p>
+          <%= if @ctx.region == "cn" do %>
+            <p><strong>中国大陆暂不支持手机远程实时看车。</strong>配对钥匙或增加授权无法开通实时画面。</p>
+            <p>可在 Tesla App 开关哨兵模式、接收警报。已启用行车记录仪并接入合适的 USB 设备时，可停车后在车机查看保存的事件录像。</p>
+            <p>
+              哨兵模式会增加驻车耗电，可能影响休眠。<a
+                href={sentry_manual(@car)}
+                rel="noopener noreferrer"
+                target="_blank"
+                class="text-link"
+              >特斯拉中国车主指南 ↗</a>
+            </p>
+          <% else %>
+            <p>仅在支持的地区和车型上，可在车机「控制 → 安全」中允许手机查看实时摄像头，再于停车后在 Tesla App 的哨兵模式中查看。可能需要高级车载娱乐服务包。</p>
+          <% end %>
+          <p>Tesla 未向第三方开放实时视频接口。本站只提供哨兵模式控制。</p>
           <button
             type="button"
             class="text-link"

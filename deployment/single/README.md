@@ -1,6 +1,6 @@
 # 特友会 5.0 单容器部署
 
-单个 `teslamate-cn:5.0.0` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
+单个 `teslamate-cn:5.0.1` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
 
 ## 已完成 5.0 部署后的更新
 
@@ -30,7 +30,7 @@ cd /opt/teslamate-cn
 
 ```bash
 # 从源码构建时执行。已有镜像可以直接 docker load -i 导入。
-docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.0 .
+docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.1 .
 install -m 0750 deployment/single/teslamate-v5 ./teslamate-v5
 printf '%s\n' '替换为原数据库容器名' >.teslamate-postgres
 ./teslamate-v5 config --quiet
@@ -48,4 +48,4 @@ printf '%s\n' '替换为原数据库容器名' >.teslamate-postgres
 - **车务 → 休眠记录**。选择 24 小时、3 天、7 天或 30 天，按本站唤醒请求、主动采集、车辆上报、读取与设置、旧版日志筛选。断开遥测不能直接判定为休眠。时间重合无法确定外部应用或钥匙是否触发了唤醒。
 - **权限和费用**。在「车务 → Tesla 连接」检查官网实际授予的权限。需要控制时保留位置并选择车辆控制及充电与账单，通过 Tesla 官网授权。车辆配对、权限、车型、地区和固件都会影响操作可用性。命令不自动唤醒、不自动重试。接口查询和增加遥测频率可能产生费用。
 - **能源 → 电池**。只为同一车、同一测量时刻的极值和编号建立关联。电芯组电压和模组温度分开记录。电压差达到 30 / 80 mV、温差达到 5 / 10 °C 或最高温达到 45 / 55 °C 时分别标黄 / 红，低于提示阈值标绿，缺测、不同步或超过 120 秒显示灰色。色标供观察，不能作为安全诊断。兼容固件可在「车务 → Tesla 连接 → 启用或调整遥测频率」手动更新同步上报。已接收的独立读数仍可查看。
-- **公开能力**。接口覆盖按[车辆命令](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-commands)、[车辆接口](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-endpoints)和[遥测字段](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)维护。Tesla 没有公开供第三方使用的实时摄像头视频流，也没有提供每一颗电芯的完整实时电压与温度列表。在「爱车 → 车辆控制」可查看 Tesla App 的操作指引和哨兵模式设置。
+- **公开能力**。接口覆盖按[车辆命令](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-commands)、[车辆接口](https://developer.tesla.com/docs/fleet-api/endpoints/vehicle-endpoints)和[遥测字段](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)维护。Tesla 没有公开供第三方使用的实时摄像头视频流，也没有提供每一颗电芯的完整实时电压与温度列表。在「爱车 → 车辆控制」搜索「摄像头」可查看适用地区的说明和哨兵模式设置。中国大陆暂不支持手机远程实时看车。

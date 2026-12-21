@@ -2,6 +2,13 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.1
+
+- Reorganize the interface into five sections with in-place data updates, a vehicle dashboard, daily timeline, energy readings, vehicle archive and sleep evidence. See the [illustrated guide](docs/teyouhui/v5.md).
+- Add a vehicle-specific control panel with scope checks, single-use confirmations, signed commands and a history of requests. Camera guidance follows the configured Fleet region. Mainland China uses Sentry Mode alerts and stored recordings.
+- Correlate brick voltage and module temperature extremes with their IDs only when sample times match. Show missing or stale comparisons in grey.
+- Package the application, official signing proxy, telemetry receiver and MQTT in [one image](deployment/single/README.md) with an existing PostgreSQL database. Start in receive-only mode on migration. When explicitly enabled, collect on fresh activity, stop within 60 seconds of parking and cancel on sleep or disconnection.
+
 ### TeslaMate CN 4.2
 
 - Refresh vehicle values in place and preserve focus, scroll position and edits during live updates. Pause background reads on hidden tabs.

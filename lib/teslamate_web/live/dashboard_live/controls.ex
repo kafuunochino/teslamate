@@ -160,6 +160,19 @@ defmodule TeslaMateWeb.DashboardLive.Controls do
     assign(socket, history: Audit.recent(user.id, id))
   end
 
+  defp show_camera?(group, search) do
+    case String.downcase(String.trim(search)) do
+      "" -> group in ["security", "vehicle"]
+      q -> String.contains?("实时摄像头 远程看车 实时视频 哨兵模式 录像 live camera sentry", q)
+    end
+  end
+
+  defp sentry_manual(%{model: model}) when model in ~w(3 Y S X y s x) do
+    "https://www.tesla.cn/ownersmanual/model#{String.downcase(model)}/zh_cn/GUID-56703182-8191-4DAE-AF07-2FDC0EB64663.html"
+  end
+
+  defp sentry_manual(_), do: "https://www.tesla.cn/support/vehicle-safety-security-features"
+
   defp filtered(ops, group, search) do
     case String.trim(search) |> String.downcase() do
       "" ->

@@ -136,6 +136,29 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     refute_received {:outgoing, _, _, _}
   end
 
+  test "camera search gives mainland guidance without sending a request", ctx do
+    Repo.update!(Ecto.Changeset.change(ctx.car, model: "Y"))
+    {:ok, view, _} = live(ctx.conn, "/controls?car=#{ctx.car.id}&group=security")
+    assert has_element?(view, "#camera-guide", "中国大陆暂不支持手机远程实时看车")
+    assert has_element?(view, "#camera-guide a[href*='tesla.cn/ownersmanual/modely/']")
+    refute has_element?(view, "#camera-guide", "允许手机查看")
+    view |> element("#command-search") |> render_change(%{"q" => "摄像头"})
+    assert has_element?(view, "#camera-guide", "事件录像")
+    refute has_element?(view, ".empty-inline", "未找到功能")
+    view |> element("#camera-guide button") |> render_click()
+    assert has_element?(view, "#command-set_sentry_mode")
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "other regions see the conditional official app guide", ctx do
+    cfg = Application.fetch_env!(:teslamate, :tesla_fleet_config)
+    Application.put_env(:teslamate, :tesla_fleet_config, Map.put(cfg, "region", "na"))
+    {:ok, view, _} = live(ctx.conn, "/controls?car=#{ctx.car.id}")
+    assert has_element?(view, "#camera-guide", "仅在支持的地区和车型")
+    refute has_element?(view, "#camera-guide", "中国大陆")
+    refute_received {:outgoing, _, _, _}
+  end
+
   test "the LiveView form sends a signed request once and replaces the form with a receipt",
        ctx do
     {:ok, view, _} = live(ctx.conn, "/controls?car=#{ctx.car.id}&action=door_lock")
