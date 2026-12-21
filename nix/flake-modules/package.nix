@@ -28,7 +28,7 @@
       nodePackages = pkgs.buildNpmPackage {
         name = "${pname}-assets";
         src = "${src}/assets";
-        npmDepsHash = "sha256-ShJzRb8MMjTQfLQz9zHLE7sPEToHOHYVJfzXvoi6ONY="; # if you change the npm deps, you need to update this hash
+        npmDepsHash = "sha256-clHFYNzf4va1VyT5DOqwjwSegU2cxsH3dLl+eo2SocI="; # if you change the npm deps, you need to update this hash
         # npmDepsHash = pkgs.lib.fakeHash;
         dontNpmBuild = true;
         inherit nodejs;
