@@ -256,7 +256,13 @@
           </div>
           <div>
             <dt>在线确认窗口</dt>
-            <dd><%= Vehicle.wake_confirmation_seconds() %> 秒</dd>
+            <dd>
+              <%= Vehicle.wake_confirmation_seconds(settings) %> 秒 · <%= if is_nil(
+                                                                              settings.wake_confirm_seconds
+                                                                            ),
+                                                                            do: "跟随全局",
+                                                                            else: "单车设置" %>
+            </dd>
           </div>
           <div>
             <dt>闲置后暂停采集</dt>

@@ -19,6 +19,7 @@ services:
       start_period: 60s
     environment:
       PORT: 3000
+      POLLING_WAKE_CONFIRM_SECONDS: ${POLLING_WAKE_CONFIRM_SECONDS:-180}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?请在 .env 中设置 ENCRYPTION_KEY}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?请在 .env 中设置 SECRET_KEY_BASE}
       SIGNING_SALT: ${SIGNING_SALT:?请在 .env 中设置 SIGNING_SALT}

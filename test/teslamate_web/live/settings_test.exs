@@ -309,6 +309,29 @@ defmodule TeslaMateWeb.SettingsLiveTest do
       assert Settings.get_car_settings!(car).polling_interval == 0
     end
 
+    test "a car-specific wake guard persists, rejects invalid delays and can inherit again", %{
+      conn: conn
+    } do
+      car = car_fixture(settings: %{use_streaming_api: true})
+      {:ok, view, _} = live(conn, "/admin/settings?car=#{car.id}")
+      setting = "#car_settings_#{car.id}_wake_confirm_seconds"
+      assert has_element?(view, "#{setting} option[value=''][selected]")
+
+      change = fn n ->
+        render_change(view, :change, %{"car_settings_#{car.id}" => %{wake_confirm_seconds: n}})
+        Settings.get_car_settings!(car).wake_confirm_seconds
+      end
+
+      assert change.("300") == 300
+      assert has_element?(view, "#wake-confirm-help", "在线确认 300 秒")
+      assert has_element?(view, "#{setting} option[value='300'][selected]")
+      for n <- ["-1", "601", "oops"], do: assert(change.(n) == 300)
+      assert change.("0") == 0
+      assert has_element?(view, "#wake-confirm-help", "确认等待已关闭")
+      assert change.("") == nil
+      assert has_element?(view, "#{setting} option[value=''][selected]")
+    end
+
     test "administrator switches in place and ignores delayed changes for another car", %{
       conn: conn
     } do

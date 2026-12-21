@@ -98,6 +98,11 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   # A brief subsystem check can advertise "online" for 2–3 minutes. Keep
   # using status-only reads unless the car itself confirms activity.
+  def wake_confirmation_seconds(%CarSettings{wake_confirm_seconds: seconds})
+      when seconds in 0..600, do: seconds
+
+  def wake_confirmation_seconds(%CarSettings{}), do: wake_confirmation_seconds()
+
   def wake_confirmation_seconds do
     case Integer.parse(System.get_env("POLLING_WAKE_CONFIRM_SECONDS", "180")) do
       {seconds, ""} when seconds in 0..600 -> seconds
@@ -1607,11 +1612,20 @@ defmodule TeslaMate.Vehicles.Vehicle do
     # Never promote just because a timer fired or a stream stopped reporting.
     active? =
       cond do
-        state == :suspended and streaming?(data) -> false
-        data.pre_online_check == :confirmed_fake -> false
-        data.pre_online_check == :confirmed_real -> true
-        data.car.fleet_api and TeslaMate.TeslaFleet.Readings.active?(data.car.id) -> true
-        true -> now - (data.online_since || now) >= wake_confirmation_seconds() * 1000
+        state == :suspended and streaming?(data) ->
+          false
+
+        data.pre_online_check == :confirmed_fake ->
+          false
+
+        data.pre_online_check == :confirmed_real ->
+          true
+
+        data.car.fleet_api and TeslaMate.TeslaFleet.Readings.active?(data.car.id) ->
+          true
+
+        true ->
+          now - (data.online_since || now) >= wake_confirmation_seconds(data.car.settings) * 1000
       end
 
     if active? do

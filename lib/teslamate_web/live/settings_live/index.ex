@@ -413,4 +413,12 @@ defmodule TeslaMateWeb.SettingsLive.Index do
       {id, %{original: s, changeset: Settings.change_car_settings(s)}}
     end
   end
+
+  defp confirmation_options(default, override) do
+    choices = [60, 90, 120, 180, 240, 300, 600]
+    choices = if override in 1..600, do: Enum.sort(Enum.uniq([override | choices])), else: choices
+
+    [{"跟随全局（#{default} 秒）", ""}] ++
+      Enum.map(choices, &{"持续在线 #{&1} 秒", &1}) ++ [{"不等待（增加唤醒风险）", 0}]
+  end
 end

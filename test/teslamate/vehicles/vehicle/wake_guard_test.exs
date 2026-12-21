@@ -185,6 +185,25 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
     end
   end
 
+  test "per-car overrides can lengthen the confirmation window without changing any other car" do
+    base = data(online_since: System.monotonic_time(:millisecond) - 180_010)
+
+    with_delay = fn seconds ->
+      put_in(base.car.settings.wake_confirm_seconds, seconds)
+    end
+
+    assert {:keep_state, checked, actions} = response(with_delay.(300), {:ok, @light})
+    refute checked.pre_online_check == :confirmed_real
+    assert {:state_timeout, 30, :fetch} in actions
+    assert {:keep_state, %{pre_online_check: :confirmed_real}, _} = response(base, {:ok, @light})
+
+    assert {:keep_state, %{pre_online_check: :confirmed_real}, _} =
+             response(%{with_delay.(0) | online_since: nil}, {:ok, @light})
+
+    assert {:keep_state, %{pre_online_check: :confirmed_fake}, _} =
+             response(%{with_delay.(0) | pre_online_check: :confirmed_fake}, {:ok, @light})
+  end
+
   test "a short user collection interval does not speed up idle polling" do
     vehicle = online_event(System.os_time(:millisecond))
 

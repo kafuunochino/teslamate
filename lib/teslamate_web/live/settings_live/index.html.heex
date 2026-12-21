@@ -113,15 +113,38 @@
             <h3 class="title is-4">
               <i class="mdi mdi-power-sleep"></i> <%= gettext("Sleep Mode") %>
             </h3>
-            <div class="sleep-settings-notice">
+            <% default = TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %>
+            <% override = Ecto.Changeset.get_field(f.source, :wake_confirm_seconds) %>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal">
+                <%= label(f, :wake_confirm_seconds, "在线确认", class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(
+                        f,
+                        :wake_confirm_seconds,
+                        confirmation_options(default, override),
+                        value: override || "",
+                        aria_describedby: "wake-confirm-help"
+                      ) %>
+                    </div>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :wake_confirm_seconds) %></p>
+                </div>
+              </div>
+            </div>
+            <div class="sleep-settings-notice" id="wake-confirm-help">
               <i class="mdi mdi-weather-night" aria-hidden="true"></i>
               <div>
-                <% confirmation = TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %>
+                <% confirmation = override || default %>
                 <strong>
                   <%= if confirmation == 0, do: "在线确认等待已关闭", else: "静置保护 · 在线确认 #{confirmation} 秒" %>
                 </strong>
                 <p :if={confirmation > 0}>
-                  遇到短暂在线，先查轻量状态。收到有效实时功率或近期行驶、充电信号可提前确认。缺少信号时，行程开头可能延迟记录。
+                  车辆报告在线时，每隔 <%= TeslaMate.Vehicles.Vehicle.asleep_interval() %> 秒轻量确认一次。收到有效实时功率或近期行驶、充电信号可提前确认。等待越长，越可能漏记短途开头。
                 </p>
                 <p :if={confirmation == 0}>车辆报告在线时可立即请求详情，短暂上线时也可能延长清醒时间。</p>
                 <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>

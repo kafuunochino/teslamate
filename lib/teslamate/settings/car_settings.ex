@@ -12,12 +12,13 @@ defmodule TeslaMate.Settings.CarSettings do
     field :use_streaming_api, :boolean, default: true
     field :enabled, :boolean, default: true
     field :polling_interval, :integer, default: 0
+    field :wake_confirm_seconds, :integer
     field :lfp_battery, :boolean, default: false
 
     has_one :car, Car, foreign_key: :settings_id
   end
 
-  @all_fields [
+  @required_fields [
     :suspend_min,
     :suspend_after_idle_min,
     :req_not_unlocked,
@@ -36,8 +37,13 @@ defmodule TeslaMate.Settings.CarSettings do
   @doc false
   def changeset(units, attrs) do
     units
-    |> cast(attrs, @all_fields)
-    |> validate_required(@all_fields)
+    |> cast(attrs, [:wake_confirm_seconds | @required_fields])
+    |> validate_required(@required_fields)
+    |> validate_number(:wake_confirm_seconds,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 600
+    )
+    |> check_constraint(:wake_confirm_seconds, name: :car_settings_wake_confirm_seconds_valid)
     |> validate_inclusion(:polling_interval, polling_intervals())
     |> validate_number(:suspend_min, greater_than: 0, less_than_or_equal_to: @max_timer_minutes)
     |> validate_number(:suspend_after_idle_min,
