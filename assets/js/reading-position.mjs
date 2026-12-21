@@ -17,10 +17,7 @@ export function keepReadingPosition(win, doc) {
   const remember = () => {
     if (!page()) return;
     try {
-      history.replaceState(
-        { ...history.state, scroll: win.scrollY },
-        "",
-      );
+      history.replaceState({ ...history.state, scroll: win.scrollY }, "");
     } catch {
       // Some embedded browsers disable history writes.
     }
@@ -29,8 +26,10 @@ export function keepReadingPosition(win, doc) {
   // A LiveView redirect can commit the URL before handle_params has rendered
   // the list. Follow its explicit fragment once the report is actually there.
   let fragment;
-  const cancelFragment = () => { fragment = null; };
-  win.addEventListener("phx:navigate", ({detail}) => {
+  const cancelFragment = () => {
+    fragment = null;
+  };
+  win.addEventListener("phx:navigate", ({ detail }) => {
     cancelFragment();
     if (!detail || detail.pop) return;
     if (detail.patch && !win.location.hash) remember();
@@ -43,13 +42,19 @@ export function keepReadingPosition(win, doc) {
     const target = doc.getElementById(fragment);
     if (!target) return;
     cancelFragment();
-    target.scrollIntoView({block: "start", behavior: "instant"});
+    target.scrollIntoView({ block: "start", behavior: "instant" });
   });
   for (const event of ["wheel", "pointerdown", "touchstart", "keydown"])
     win.addEventListener(event, cancelFragment, { passive: true });
 
   if (!restore) return;
-  const activity = ["wheel", "pointerdown", "touchstart", "keydown", "phx:navigate"];
+  const activity = [
+    "wheel",
+    "pointerdown",
+    "touchstart",
+    "keydown",
+    "phx:navigate",
+  ];
   const finish = () => {
     for (const event of activity) win.removeEventListener(event, finish);
     win.removeEventListener("phx:page-loading-stop", reposition);
@@ -73,8 +78,16 @@ export function keepReadingPosition(win, doc) {
 // If it returns on the next tick, restore the reader's place unless they
 // interacted with the error state or navigated to another route.
 export function watchDashboard(hook, win) {
-  const clear = () => { hook.readingPosition = null; };
-  const activity = ["wheel", "touchstart", "pointerdown", "keydown", "phx:navigate"];
+  const clear = () => {
+    hook.readingPosition = null;
+  };
+  const activity = [
+    "wheel",
+    "touchstart",
+    "pointerdown",
+    "keydown",
+    "phx:navigate",
+  ];
   for (const event of activity)
     win.addEventListener(event, clear, { passive: true });
   return {

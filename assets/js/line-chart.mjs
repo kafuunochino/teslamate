@@ -64,8 +64,12 @@ export const LineChart = {
       if (!play) return;
       play.setAttribute("aria-pressed", String(active));
       play.querySelector("span").textContent = active ? "暂停" : "回放";
-      play.querySelector("i").className = active ? "mdi mdi-pause" : "mdi mdi-play";
-      this.el.querySelector(".line-chart__readout").setAttribute("aria-live", active ? "off" : "polite");
+      play.querySelector("i").className = active
+        ? "mdi mdi-pause"
+        : "mdi mdi-play";
+      this.el
+        .querySelector(".line-chart__readout")
+        .setAttribute("aria-live", active ? "off" : "polite");
     };
     const stop = () => {
       if (frame === null) return;
@@ -91,11 +95,17 @@ export const LineChart = {
       tooltip.hidden = !showTooltip;
       if (seek) {
         seek.value = selected;
-        seek.setAttribute("aria-valuetext", point.label + " · " + point.formatted);
+        seek.setAttribute(
+          "aria-valuetext",
+          point.label + " · " + point.formatted,
+        );
       }
-      if (target) doc.getElementById(target)?.dispatchEvent(
-        new win.CustomEvent("route-focus", {detail: point}),
-      );
+      if (target)
+        doc
+          .getElementById(target)
+          ?.dispatchEvent(
+            new win.CustomEvent("route-focus", { detail: point }),
+          );
     };
     const toggle = () => {
       if (frame !== null) return stop();

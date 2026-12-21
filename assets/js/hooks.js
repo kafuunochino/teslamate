@@ -122,7 +122,10 @@ const icon = new Icon({
   popupAnchor: [0, -25],
 });
 
-function createLeafletVehicleMap(canvas, { theme, mode, ready, failed, directional }) {
+function createLeafletVehicleMap(
+  canvas,
+  { theme, mode, ready, failed, directional },
+) {
   const map = new M(canvas, {
     zoomControl: true,
     preferCanvas: true,
@@ -190,10 +193,15 @@ function createLeafletVehicleMap(canvas, { theme, mode, ready, failed, direction
       }
       const position = [point.latitude, point.longitude];
       if (focus) focus.setLatLng(position);
-      else focus = new CircleMarker(position, {
-        radius: 8, color: "#102e2a", weight: 3, fillColor: "#f5af42", fillOpacity: 1,
-        interactive: false,
-      }).addTo(map);
+      else
+        focus = new CircleMarker(position, {
+          radius: 8,
+          color: "#102e2a",
+          weight: 3,
+          fillColor: "#f5af42",
+          fillOpacity: 1,
+          interactive: false,
+        }).addTo(map);
     },
     setTheme,
     resize() {
@@ -360,7 +368,11 @@ export const DistanceHistory = {
   },
   updated() {
     const target = this.el.querySelector("[data-bar-readout]");
-    if (target !== this.readout || !this.active || target.textContent !== this.active.getAttribute("aria-label"))
+    if (
+      target !== this.readout ||
+      !this.active ||
+      target.textContent !== this.active.getAttribute("aria-label")
+    )
       this.defaultText = target.textContent;
     this.readout = target;
     if (this.active?.isConnected) {

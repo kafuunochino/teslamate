@@ -25,7 +25,9 @@ export function mountPasswordControls(win, doc) {
       input.type = visible ? "text" : "password";
       button.title = visible ? "隐藏密码" : "显示密码";
       button.setAttribute("aria-label", button.title);
-      icon.className = visible ? "mdi mdi-eye-off-outline" : "mdi mdi-eye-outline";
+      icon.className = visible
+        ? "mdi mdi-eye-off-outline"
+        : "mdi mdi-eye-outline";
     }
     reveal(false);
     button.addEventListener("click", () => reveal(input.type === "password"));

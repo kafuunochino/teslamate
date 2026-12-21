@@ -121,7 +121,7 @@ test("latest selection follows new samples and recovers after empty data", () =>
 });
 
 test("playback follows recorded times, holding the last sample across a gap", () => {
-  const series = [0, 1, 5, 60, 67].map((time) => ({time}));
+  const series = [0, 1, 5, 60, 67].map((time) => ({ time }));
   assert.equal(playbackIndex(series, -1), 0);
   assert.equal(playbackIndex(series, 5), 2);
   assert.equal(playbackIndex(series, 59), 2);

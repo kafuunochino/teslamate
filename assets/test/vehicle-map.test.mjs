@@ -315,16 +315,29 @@ test("AMap keeps its theme target across LiveView refreshes and theme changes", 
 });
 
 test("retries only the map and ignores a late callback from the old adapter", async () => {
-  const {win, doc, element} = environment();
+  const { win, doc, element } = environment();
   win.location.reload = () => assert.fail("must not reload the page");
   const adapters = [];
-  const hook = createVehicleMapHook((_canvas, options) => {
-    const adapter = { options, render() {}, destroy() { this.destroyed = true; }};
-    adapters.push(adapter);
-    return adapter;
-  }, {window: win, document: doc, fetchConfig: async () => ({provider: "openstreetmap"})});
+  const hook = createVehicleMapHook(
+    (_canvas, options) => {
+      const adapter = {
+        options,
+        render() {},
+        destroy() {
+          this.destroyed = true;
+        },
+      };
+      adapters.push(adapter);
+      return adapter;
+    },
+    {
+      window: win,
+      document: doc,
+      fetchConfig: async () => ({ provider: "openstreetmap" }),
+    },
+  );
   hook.el = element();
-  hook.el.dataset.points = JSON.stringify([{latitude: 35, longitude: 121}]);
+  hook.el.dataset.points = JSON.stringify([{ latitude: 35, longitude: 121 }]);
   hook.mounted();
   await hook.loading;
   adapters[0].options.failed();
@@ -342,10 +355,13 @@ test("retries only the map and ignores a late callback from the old adapter", as
 });
 
 test("a local route sketch is bounded and handles one point or crossing the date line", () => {
-  const p = {latitude: 30, longitude: 179};
+  const p = { latitude: 30, longitude: 179 };
   assert.equal(routeSketch([p]), "");
   assert.equal(routeSketch([p, p]), "");
-  assert.equal(routeSketch([p, {...p, longitude: -179}]), "23.0,90.0 377.0,90.0");
+  assert.equal(
+    routeSketch([p, { ...p, longitude: -179 }]),
+    "23.0,90.0 377.0,90.0",
+  );
 });
 
 test("expanding a map keeps the live map node and escape restores keyboard focus", () => {
@@ -354,20 +370,31 @@ test("expanding a map keeps the live map node and escape restores keyboard focus
   const icon = {};
   let expanded = false;
   let focused = false;
-  const el = {classList: {
-    toggle(name, enabled) {assert.equal(name, "vehicle-map--expanded"); expanded = enabled;},
-    contains() {return expanded;},
-  }};
-  button.dataset = {exitLabel: "收起"};
+  const el = {
+    classList: {
+      toggle(name, enabled) {
+        assert.equal(name, "vehicle-map--expanded");
+        expanded = enabled;
+      },
+      contains() {
+        return expanded;
+      },
+    },
+  };
+  button.dataset = { exitLabel: "收起" };
   button.getAttribute = () => "展开";
-  button.setAttribute = (key, value) => {button[key] = value;};
+  button.setAttribute = (key, value) => {
+    button[key] = value;
+  };
   button.querySelector = () => icon;
-  button.focus = () => {focused = true;};
+  button.focus = () => {
+    focused = true;
+  };
   const release = mountMapSize(el, button, win);
   button.dispatchEvent(new Event("click"));
   assert.equal(button["aria-label"], "收起");
   assert.equal(expanded, true);
-  win.dispatchEvent(Object.assign(new Event("keydown"), {key: "Escape"}));
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
   assert.equal(button["aria-label"], "展开");
   assert.equal(expanded, false);
   assert.equal(focused, true);

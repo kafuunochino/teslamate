@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { keepReadingPosition, watchDashboard } from "../js/reading-position.mjs";
+import {
+  keepReadingPosition,
+  watchDashboard,
+} from "../js/reading-position.mjs";
 
 function environment(type = "reload", offset = 900) {
   const win = new EventTarget();
@@ -10,10 +13,14 @@ function environment(type = "reload", offset = 900) {
   win.clearTimeout = () => {};
   win.history = {
     state: { id: "LV-1", scroll: offset },
-    replaceState(state) { this.state = state; },
+    replaceState(state) {
+      this.state = state;
+    },
   };
   win.scrollY = 0;
-  win.scrollTo = ({ top }) => { win.scrollY = top; };
+  win.scrollTo = ({ top }) => {
+    win.scrollY = top;
+  };
   return { win, doc };
 }
 
@@ -67,7 +74,8 @@ test("waits for a missing report fragment once without moving on later automatic
   win.location = { hash: "#trip-list" };
   let rendered = false;
   let moved = 0;
-  doc.getElementById = (id) => id === "trip-list" && rendered && { scrollIntoView: () => moved++ };
+  doc.getElementById = (id) =>
+    id === "trip-list" && rendered && { scrollIntoView: () => moved++ };
   keepReadingPosition(win, doc);
   const event = new Event("phx:navigate");
   event.detail = { patch: false, pop: false };

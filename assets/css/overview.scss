@@ -28,7 +28,13 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(92deg, #103937 0%, #103937 11%, rgb(16 57 55 / 79%) 25%, rgb(16 57 55 / 0%) 63%);
+      background: linear-gradient(
+        92deg,
+        #103937 0%,
+        #103937 11%,
+        rgb(16 57 55 / 79%) 25%,
+        rgb(16 57 55 / 0%) 63%
+      );
     }
   }
   .touring-car {
@@ -51,10 +57,12 @@
     align-items: center;
     gap: 6px;
     margin: 20px 0 0;
-    font-size: .76rem;
+    font-size: 0.76rem;
     line-height: 1.5;
     color: #c5dfd6;
-    i { font-size: .96rem; }
+    i {
+      font-size: 0.96rem;
+    }
   }
   .hero-open {
     align-self: flex-start;
@@ -66,13 +74,17 @@
     padding: 8px 13px;
     border: 1px solid rgb(255 255 255 / 58%);
     border-radius: 999px;
-    font-size: .78rem;
+    font-size: 0.78rem;
     color: #12312e;
     background: rgb(245 255 251 / 76%);
     backdrop-filter: blur(12px);
     font-weight: 650;
-    i { font-size: .98rem; }
-    &:hover { background: #fff; }
+    i {
+      font-size: 0.98rem;
+    }
+    &:hover {
+      background: #fff;
+    }
   }
 }
 .vehicle-hero__identity {
@@ -84,9 +96,9 @@
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  font-size: .74rem;
+  font-size: 0.74rem;
   color: #c0dbd2;
-  letter-spacing: .04em;
+  letter-spacing: 0.04em;
 }
 .status-pill {
   display: inline-flex;
@@ -97,9 +109,19 @@
   background: rgb(255 255 255 / 11%);
   color: #f0fcf7;
   letter-spacing: 0;
-  font-size: .76rem;
-  i { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: #bed2cf; }
-  &.is-fresh i { background: #8ff7ae; box-shadow: 0 0 0 3px rgb(143 247 174 / 16%); }
+  font-size: 0.76rem;
+  i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: #bed2cf;
+  }
+  &.is-fresh i {
+    background: #8ff7ae;
+    box-shadow: 0 0 0 3px rgb(143 247 174 / 16%);
+  }
 }
 .vehicle-hero__power {
   margin-top: 24px;
@@ -107,11 +129,30 @@
   align-items: flex-start;
   gap: clamp(24px, 3vw, 55px);
   color: #fff;
-  > * { display: flex; flex-direction: column; gap: 4px; color: inherit; }
-  a:hover strong { color: #aeefce; }
-  small { font-size: .8rem; color: #c3e0d9; }
-  strong { font-size: clamp(1.8rem, 2.75vw, 2.95rem); font-weight: 640; line-height: 1.13; letter-spacing: -.04em; color: #fff; }
-  strong span { font-size: .48em; letter-spacing: 0; }
+  > * {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: inherit;
+  }
+  a:hover strong {
+    color: #aeefce;
+  }
+  small {
+    font-size: 0.8rem;
+    color: #c3e0d9;
+  }
+  strong {
+    font-size: clamp(1.8rem, 2.75vw, 2.95rem);
+    font-weight: 640;
+    line-height: 1.13;
+    letter-spacing: -0.04em;
+    color: #fff;
+  }
+  strong span {
+    font-size: 0.48em;
+    letter-spacing: 0;
+  }
 }
 .battery-track {
   display: block;
@@ -126,13 +167,31 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: repeating-linear-gradient(to right, transparent 0, transparent calc(10% - 2px), #143f3d calc(10% - 2px), #143f3d 10%);
+    background: repeating-linear-gradient(
+      to right,
+      transparent 0,
+      transparent calc(10% - 2px),
+      #143f3d calc(10% - 2px),
+      #143f3d 10%
+    );
   }
-  span { display: block; background: #9cedc3; height: 100%; transition: width .3s; }
+  span {
+    display: block;
+    background: #9cedc3;
+    height: 100%;
+    transition: width 0.3s;
+  }
 }
-.home-metrics, .sleep-page .metrics-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.platform-content .home-metrics .metric-card__value { font-size: clamp(1.18rem, 1.72vw, 1.65rem); }
-.home-overview { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
+.home-metrics,
+.sleep-page .metrics-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.platform-content .home-metrics .metric-card__value {
+  font-size: clamp(1.18rem, 1.72vw, 1.65rem);
+}
+.home-overview {
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+}
 .travel-bars {
   display: flex;
   flex-direction: column;
@@ -146,8 +205,15 @@
   flex-wrap: wrap;
   gap: 4px;
   margin: 0 20px;
-  strong { font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; }
-  span { font-size: .78rem; color: var(--platform-muted); }
+  strong {
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  span {
+    font-size: 0.78rem;
+    color: var(--platform-muted);
+  }
 }
 .day-bars {
   position: relative;
@@ -161,7 +227,12 @@
     position: absolute;
     inset: 0 0 24px;
     content: "";
-    background: linear-gradient(to bottom, var(--platform-border) 1px, transparent 1px) top / 100% 33.33%;
+    background: linear-gradient(
+        to bottom,
+        var(--platform-border) 1px,
+        transparent 1px
+      )
+      top / 100% 33.33%;
     border-bottom: 1px solid var(--platform-border);
   }
   button {
@@ -186,15 +257,31 @@
       max-width: 33px;
       background: #72bba7;
       border-radius: 5px 5px 2px 2px;
-      transition: background-color .15s;
+      transition: background-color 0.15s;
     }
-    small { position: absolute; inset: auto 0 0; line-height: 16px; font-size: .7rem; }
-    &.is-today i { background: #0a7868; }
-    &.is-selected i, &:hover i { background: #ed9e4a; }
-    &.is-selected small { color: var(--platform-text); font-weight: 700; }
+    small {
+      position: absolute;
+      inset: auto 0 0;
+      line-height: 16px;
+      font-size: 0.7rem;
+    }
+    &.is-today i {
+      background: #0a7868;
+    }
+    &.is-selected i,
+    &:hover i {
+      background: #ed9e4a;
+    }
+    &.is-selected small {
+      color: var(--platform-text);
+      font-weight: 700;
+    }
   }
 }
-.snapshot-card { display: flex; flex-direction: column; }
+.snapshot-card {
+  display: flex;
+  flex-direction: column;
+}
 .snapshot-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -202,8 +289,16 @@
   margin: 0 20px;
   padding-bottom: 16px;
   flex: 1;
-  dt { color: var(--platform-muted); font-size: .78rem; }
-  dd { margin: 3px 0 0; font-size: 1.08rem; font-weight: 650; overflow-wrap: anywhere; }
+  dt {
+    color: var(--platform-muted);
+    font-size: 0.78rem;
+  }
+  dd {
+    margin: 3px 0 0;
+    font-size: 1.08rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
 }
 .snapshot-version {
   display: flex;
@@ -212,17 +307,33 @@
   margin: 0 20px;
   border-top: 1px solid var(--platform-border);
   padding: 15px 0;
-  font-size: .8rem;
+  font-size: 0.8rem;
   color: var(--platform-muted);
-  i { font-size: 1rem; color: var(--platform-primary); }
-  strong { margin-left: auto; max-width: 64%; text-align: right; overflow-wrap: anywhere; color: var(--platform-text); }
+  i {
+    font-size: 1rem;
+    color: var(--platform-primary);
+  }
+  strong {
+    margin-left: auto;
+    max-width: 64%;
+    text-align: right;
+    overflow-wrap: anywhere;
+    color: var(--platform-text);
+  }
 }
-.snapshot-card .signal-tags { margin: 0 20px 16px; }
+.snapshot-card .signal-tags {
+  margin: 0 20px 16px;
+}
 .tyre-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  > p { margin: 12px 12px 22px; color: var(--platform-muted); text-align: center; font-size: .73rem; }
+  > p {
+    margin: 12px 12px 22px;
+    color: var(--platform-muted);
+    text-align: center;
+    font-size: 0.73rem;
+  }
 }
 .tyre-layout {
   position: relative;
@@ -234,9 +345,17 @@
   gap: 18px min(42%, 120px);
   align-items: center;
   text-align: center;
-  small, strong { display: block; }
-  small { font-size: .75rem; color: var(--platform-muted); }
-  strong { font-size: 1.21rem; }
+  small,
+  strong {
+    display: block;
+  }
+  small {
+    font-size: 0.75rem;
+    color: var(--platform-muted);
+  }
+  strong {
+    font-size: 1.21rem;
+  }
 }
 .tyre-car {
   position: absolute;
@@ -245,19 +364,37 @@
   filter: drop-shadow(0 6px 6px rgb(20 52 51 / 12%));
 }
 [data-theme="dark"] {
-  .vehicle-hero .alpine-road { filter: brightness(.88); }
-  .day-bars button.is-today i { background: var(--sun); }
+  .vehicle-hero .alpine-road {
+    filter: brightness(0.88);
+  }
+  .day-bars button.is-today i {
+    background: var(--sun);
+  }
 }
 @media (max-width: 1200px) {
-  .vehicle-hero .touring-car { right: 2.5%; width: 50%; bottom: 6%; }
-  .home-overview { grid-template-columns: minmax(0, 1.25fr) minmax(255px, 1fr); }
+  .vehicle-hero .touring-car {
+    right: 2.5%;
+    width: 50%;
+    bottom: 6%;
+  }
+  .home-overview {
+    grid-template-columns: minmax(0, 1.25fr) minmax(255px, 1fr);
+  }
 }
 @media (max-width: 980px) {
-  .home-metrics, .sleep-page .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tyre-layout { width: min(90%, 340px); height: 190px; }
+  .home-metrics,
+  .sleep-page .metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tyre-layout {
+    width: min(90%, 340px);
+    height: 190px;
+  }
 }
 @media (max-width: 720px) {
-  .home-overview { grid-template-columns: 100%; }
+  .home-overview {
+    grid-template-columns: 100%;
+  }
   .vehicle-hero {
     min-height: 350px;
     align-items: flex-start;
@@ -266,45 +403,98 @@
       inset: 0;
       background-size: auto 66%;
       background-position: right bottom;
-      &::after { background: linear-gradient(180deg, #103937 34%, rgb(16 57 55 / 60%) 48%, transparent 71%); }
+      &::after {
+        background: linear-gradient(
+          180deg,
+          #103937 34%,
+          rgb(16 57 55 / 60%) 48%,
+          transparent 71%
+        );
+      }
     }
-    .touring-car { width: 84%; max-width: 424px; height: 53%; bottom: 2.75%; right: 6%; }
+    .touring-car {
+      width: 84%;
+      max-width: 424px;
+      height: 53%;
+      bottom: 2.75%;
+      right: 6%;
+    }
     .hero-open {
       position: absolute;
       margin: 0;
       top: 16px;
       right: 14px;
       padding: 6px 9px;
-      font-size: .7rem;
+      font-size: 0.7rem;
       background: rgb(255 255 255 / 8%);
       color: #d9eee6;
       border-color: rgb(255 255 255 / 16%);
       gap: 5px;
-      i:first-child { display: none; }
-      &:hover { background: rgb(255 255 255 / 20%); }
+      i:first-child {
+        display: none;
+      }
+      &:hover {
+        background: rgb(255 255 255 / 20%);
+      }
     }
-    h2 { font-size: 1.32rem; }
-    .last-sample { margin-top: 12px; font-size: .71rem; }
+    h2 {
+      font-size: 1.32rem;
+    }
+    .last-sample {
+      margin-top: 12px;
+      font-size: 0.71rem;
+    }
   }
-  .vehicle-hero__identity { width: 100%; padding: 18px 20px 0; }
-  .vehicle-hero__meta span + span { display: none; }
+  .vehicle-hero__identity {
+    width: 100%;
+    padding: 18px 20px 0;
+  }
+  .vehicle-hero__meta span + span {
+    display: none;
+  }
   .vehicle-hero__power {
     margin-top: 14px;
     gap: 28px;
-    small { font-size: .73rem; }
-    strong { font-size: 1.7rem; }
+    small {
+      font-size: 0.73rem;
+    }
+    strong {
+      font-size: 1.7rem;
+    }
   }
-  .vehicle-hero__meta .status-pill { font-size: .7rem; }
-  .platform-content .home-metrics .metric-card__value { font-size: 1.14rem; }
-  .day-bars { margin-inline: 10px; }
-  .day-bars button small { font-size: .62rem; }
-  .bar-readout { margin-inline: 16px; }
-  .bar-readout strong { font-size: 1.24rem; }
-  .bar-readout span { font-size: .71rem; }
-  .snapshot-grid { margin-inline: 16px; }
+  .vehicle-hero__meta .status-pill {
+    font-size: 0.7rem;
+  }
+  .platform-content .home-metrics .metric-card__value {
+    font-size: 1.14rem;
+  }
+  .day-bars {
+    margin-inline: 10px;
+  }
+  .day-bars button small {
+    font-size: 0.62rem;
+  }
+  .bar-readout {
+    margin-inline: 16px;
+  }
+  .bar-readout strong {
+    font-size: 1.24rem;
+  }
+  .bar-readout span {
+    font-size: 0.71rem;
+  }
+  .snapshot-grid {
+    margin-inline: 16px;
+  }
 }
 @media (max-width: 360px) {
-  .vehicle-hero { min-height: 325px; }
-  .vehicle-hero__identity { padding: 16px 14px 0; }
-  .platform-content .home-metrics .metric-card__value { font-size: 1rem; }
+  .vehicle-hero {
+    min-height: 325px;
+  }
+  .vehicle-hero__identity {
+    padding: 16px 14px 0;
+  }
+  .platform-content .home-metrics .metric-card__value {
+    font-size: 1rem;
+  }
 }

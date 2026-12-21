@@ -112,7 +112,11 @@ export function loadAMap(config, win = window, doc = document) {
   return promise;
 }
 
-export function createAMapAdapter(AMap, canvas, { mode, ready, failed, directional }) {
+export function createAMapAdapter(
+  AMap,
+  canvas,
+  { mode, ready, failed, directional },
+) {
   const map = new AMap.Map(canvas, {
     viewMode: "2D",
     zoom: 15,
@@ -158,7 +162,12 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed, direction
           marker = new AMap.Marker({
             position: coordinates[0],
             title: "车辆位置",
-            ...(directional ? {content: '<span class="vehicle-pointer"></span>', anchor: "center"} : {}),
+            ...(directional
+              ? {
+                  content: '<span class="vehicle-pointer"></span>',
+                  anchor: "center",
+                }
+              : {}),
           });
           map.add(marker);
           map.setZoomAndCenter(15, coordinates[0], true);
@@ -178,8 +187,13 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed, direction
       const position = toGCJ02(point);
       if (focus) focus.setPosition(position);
       else {
-        focus = new AMap.Marker({position, title: "当前采样点", zIndex: 150,
-          content: '<span class="route-focus-marker"></span>', anchor: "center"});
+        focus = new AMap.Marker({
+          position,
+          title: "当前采样点",
+          zIndex: 150,
+          content: '<span class="route-focus-marker"></span>',
+          anchor: "center",
+        });
         map.add(focus);
       }
     },
@@ -213,8 +227,12 @@ function projectRoute(points) {
   const scale = Math.min(354 / width, 142 / height);
   return (point) => {
     const [x, y] = offset(point);
-    return [200 + (x - x0 - width / 2) * scale, 90 + (y - y0 - height / 2) * scale]
-      .map((value) => value.toFixed(1)).join(",");
+    return [
+      200 + (x - x0 - width / 2) * scale,
+      90 + (y - y0 - height / 2) * scale,
+    ]
+      .map((value) => value.toFixed(1))
+      .join(",");
   };
 }
 
@@ -242,7 +260,10 @@ function localPreview(doc, points, mode) {
     line.setAttribute("stroke-linecap", "round");
     svg.append(line);
     const path = coordinates.split(" ");
-    for (const [point, color] of [[path[0], "#058771"], [path.at(-1), "#ed8348"]]) {
+    for (const [point, color] of [
+      [path[0], "#058771"],
+      [path.at(-1), "#ed8348"],
+    ]) {
       const [x, y] = point.split(",");
       const dot = doc.createElementNS(svg.namespaceURI, "circle");
       dot.setAttribute("cx", x);
@@ -273,8 +294,9 @@ function localPreview(doc, points, mode) {
     const pin = doc.createElement("i");
     pin.className = "mdi mdi-map-marker-radius-outline";
     const label = doc.createElement("span");
-    const {latitude, longitude} = points.at(-1);
-    label.textContent = latitude.toFixed(5) + "°, " + longitude.toFixed(5) + "°";
+    const { latitude, longitude } = points.at(-1);
+    label.textContent =
+      latitude.toFixed(5) + "°, " + longitude.toFixed(5) + "°";
     preview.append(pin, label);
   }
   return preview;
@@ -291,23 +313,27 @@ export function mountMapSize(el, button, win) {
     button.setAttribute("aria-pressed", String(expanded));
     button.setAttribute("aria-label", expanded ? exit : enter);
     button.dataset.tooltip = expanded ? exit : enter;
-    if (icon) icon.className = expanded ? "mdi mdi-fullscreen-exit" : "mdi mdi-fullscreen";
+    if (icon)
+      icon.className = expanded
+        ? "mdi mdi-fullscreen-exit"
+        : "mdi mdi-fullscreen";
   };
   const toggle = () => set(!el.classList.contains("vehicle-map--expanded"));
   const dismiss = (event) => {
     if (!el.classList.contains("vehicle-map--expanded")) return;
     if (event.key === "Escape") {
       set(false);
-      button.focus({preventScroll: true});
+      button.focus({ preventScroll: true });
     } else if (event.key === "Tab") {
       // Keep keyboard focus inside the visible map and its close control.
-      const items = Array.from(el.querySelectorAll("a[href], button:not(:disabled), [tabindex='0']"))
-        .filter((node) => node.getClientRects().length);
+      const items = Array.from(
+        el.querySelectorAll("a[href], button:not(:disabled), [tabindex='0']"),
+      ).filter((node) => node.getClientRects().length);
       const next = event.shiftKey ? items.at(-1) : items[0];
       const edge = event.shiftKey ? items[0] : items.at(-1);
       if (event.target === edge || !el.contains(event.target)) {
         event.preventDefault();
-        next?.focus({preventScroll: true});
+        next?.focus({ preventScroll: true });
       }
     }
   };
@@ -388,7 +414,7 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
       if (this.resizeObserver) this.resizeObserver.observe(this.el);
       else win.addEventListener("resize", this.onResize);
       if (this.el.dataset.mode === "route") {
-        this.routeFocus = ({detail}) => {
+        this.routeFocus = ({ detail }) => {
           this.focusPoint = parseMapPoints(JSON.stringify([detail]))[0];
           this.adapter?.focus?.(this.focusPoint);
           this.fallback.firstChild?.focusPoint?.(this.focusPoint);
@@ -460,8 +486,11 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
               win.clearTimeout(this.timeout);
               this.ready = false;
               this.showStatus(
-                this.el.dataset.mode === "route" ? "底图未加载 · 轨迹示意" :
-                  this.el.dataset.mode === "point" ? "底图未加载 · 已保存坐标" : "底图加载失败",
+                this.el.dataset.mode === "route"
+                  ? "底图未加载 · 轨迹示意"
+                  : this.el.dataset.mode === "point"
+                    ? "底图未加载 · 已保存坐标"
+                    : "底图加载失败",
                 true,
               );
             }
@@ -490,9 +519,13 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
       if (this.el.dataset.directional === "true") {
         const raw = this.el.dataset.heading;
         const heading = raw && Number(raw);
-        const known = Number.isFinite(heading) && heading >= 0 && heading <= 360;
+        const known =
+          Number.isFinite(heading) && heading >= 0 && heading <= 360;
         this.canvas.classList.toggle("has-heading", known);
-        this.canvas.style.setProperty("--vehicle-heading", (known ? heading : 0) + "deg");
+        this.canvas.style.setProperty(
+          "--vehicle-heading",
+          (known ? heading : 0) + "deg",
+        );
       }
       if (this.lastPoints === this.el.dataset.points) return;
       const points = parseMapPoints(this.el.dataset.points);
@@ -514,7 +547,8 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
     destroyed() {
       this.disposed = true;
       this.removeSizeControl?.();
-      if (this.routeFocus) this.el.removeEventListener?.("route-focus", this.routeFocus);
+      if (this.routeFocus)
+        this.el.removeEventListener?.("route-focus", this.routeFocus);
       this.abort?.abort();
       win.clearTimeout(this.timeout);
       win.removeEventListener("themechange", this.onTheme);

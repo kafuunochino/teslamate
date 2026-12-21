@@ -183,7 +183,9 @@ test("OpenStreetMap edits keep WGS84 and follow light/dark themes with cleanup",
     on(name, fn) {
       this.events[name] = fn;
     }
-    setView(center) { this.initialCenter = center; }
+    setView(center) {
+      this.initialCenter = center;
+    }
     fitBounds() {}
     invalidateSize() {}
     remove() {
@@ -221,7 +223,10 @@ test("OpenStreetMap edits keep WGS84 and follow light/dark themes with cleanup",
       return this.radius;
     }
     getBounds() {
-      assert.ok(map.initialCenter, "Leaflet needs a view before projecting bounds");
+      assert.ok(
+        map.initialCenter,
+        "Leaflet needs a view before projecting bounds",
+      );
       return {};
     }
   }

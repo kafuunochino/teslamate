@@ -160,7 +160,10 @@
     inset: 0;
     z-index: 490;
     background-color: var(--platform-surface-soft);
-    background-image: radial-gradient(var(--platform-border) 1px, transparent 1px);
+    background-image: radial-gradient(
+      var(--platform-border) 1px,
+      transparent 1px
+    );
     background-size: 14px 14px;
 
     ~ .vehicle-map__status {
@@ -169,13 +172,15 @@
       max-width: calc(100% - 16px);
       max-height: 50%;
       overflow: auto;
-      font-size: .78rem;
+      font-size: 0.78rem;
       flex-direction: row;
       text-align: left;
       gap: 8px;
       padding: 6px 8px 6px 14px;
       box-shadow: 0 3px 14px rgb(0 0 0 / 5%);
-      .button { flex: none; }
+      .button {
+        flex: none;
+      }
     }
   }
 
@@ -187,7 +192,7 @@
     gap: 6px;
     color: var(--platform-text);
     font-variant-numeric: tabular-nums;
-    font-size: .95rem;
+    font-size: 0.95rem;
     i {
       font-size: 2.2rem;
       color: #10a989;
@@ -202,7 +207,9 @@
   }
 }
 
-html:has(.vehicle-map--expanded) { overflow: hidden; }
+html:has(.vehicle-map--expanded) {
+  overflow: hidden;
+}
 .platform-content .vehicle-map.vehicle-map--expanded {
   position: fixed !important;
   inset: 0 !important;

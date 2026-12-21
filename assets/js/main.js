@@ -32,7 +32,9 @@ function syncSidebarVisibility() {
     : !sidebar.classList.contains("is-open");
   if (hidden && sidebar.contains(document.activeElement)) {
     if (platformMain) platformMain.inert = false;
-    (desktopSidebar.matches ? sidebarToggle : sidebarOpen)?.focus({ preventScroll: true });
+    (desktopSidebar.matches ? sidebarToggle : sidebarOpen)?.focus({
+      preventScroll: true,
+    });
   }
   sidebar.inert = hidden;
   sidebar.setAttribute("aria-hidden", String(hidden));
@@ -108,30 +110,36 @@ function syncSidebarNavigation() {
 
   // Read only the selection already authorized and rendered by the server.
   // Keep the car across report links without writing it to browser storage.
-  const selection = document.querySelector("[data-current-car]")?.dataset.currentCar;
-  const dashboard = /^\/(dashboard|driving|trips|battery|charging|analysis|calendar|sleep)$/;
-  document.querySelectorAll(".sidebar-nav a[href], .mobile-tabs a[href], .sidebar-brand a[href]").forEach((link) => {
-    const target = new URL(link.href, window.location.href);
-    const route = target.pathname.replace(/\/+$/, "") || "/";
-    if (target.origin === window.location.origin && dashboard.test(route)) {
-      if (selection && /^\d+$/.test(selection))
-        target.searchParams.set("car", selection);
-      else target.searchParams.delete("car");
-      link.href = target.pathname + target.search + target.hash;
-    }
-    if (link.closest(".sidebar-brand")) return;
-    const active =
-      target.origin === window.location.origin &&
-      (path === route || (route !== "/" && path.startsWith(route + "/")));
+  const selection =
+    document.querySelector("[data-current-car]")?.dataset.currentCar;
+  const dashboard =
+    /^\/(dashboard|driving|trips|battery|charging|analysis|calendar|sleep)$/;
+  document
+    .querySelectorAll(
+      ".sidebar-nav a[href], .mobile-tabs a[href], .sidebar-brand a[href]",
+    )
+    .forEach((link) => {
+      const target = new URL(link.href, window.location.href);
+      const route = target.pathname.replace(/\/+$/, "") || "/";
+      if (target.origin === window.location.origin && dashboard.test(route)) {
+        if (selection && /^\d+$/.test(selection))
+          target.searchParams.set("car", selection);
+        else target.searchParams.delete("car");
+        link.href = target.pathname + target.search + target.hash;
+      }
+      if (link.closest(".sidebar-brand")) return;
+      const active =
+        target.origin === window.location.origin &&
+        (path === route || (route !== "/" && path.startsWith(route + "/")));
 
-    if (active && link.closest(".sidebar-nav")) {
-      const current = document.getElementById("current-section");
-      if (current) current.textContent = link.textContent.trim();
-    }
-    link.classList.toggle("is-active", active);
-    if (active) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  });
+      if (active && link.closest(".sidebar-nav")) {
+        const current = document.getElementById("current-section");
+        if (current) current.textContent = link.textContent.trim();
+      }
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
 }
 
 syncSidebarNavigation();
@@ -187,23 +195,34 @@ if (quickNav?.showModal) {
 
   function filterPages() {
     const keyword = input.value.trim().toLowerCase();
-    const links = [...document.querySelectorAll(".sidebar-nav a, .topbar-account")];
+    const links = [
+      ...document.querySelectorAll(".sidebar-nav a, .topbar-account"),
+    ];
     const matches = links.filter((link) =>
       [link.textContent.trim(), link.getAttribute("aria-label"), link.pathname]
-        .join(" ").toLowerCase().includes(keyword),
+        .join(" ")
+        .toLowerCase()
+        .includes(keyword),
     );
-    results.replaceChildren(...matches.map((link) => {
-      const item = link.cloneNode(true);
-      if (!item.textContent.trim()) item.append(item.getAttribute("aria-label"));
-      item.removeAttribute("class");
-      item.addEventListener("click", () => quickNav.close());
-      return item;
-    }));
+    results.replaceChildren(
+      ...matches.map((link) => {
+        const item = link.cloneNode(true);
+        if (!item.textContent.trim())
+          item.append(item.getAttribute("aria-label"));
+        item.removeAttribute("class");
+        item.addEventListener("click", () => quickNav.close());
+        return item;
+      }),
+    );
     empty.hidden = matches.length > 0;
   }
 
   function showPages() {
-    if (quickNav.open || document.querySelector("dialog[open], .modal.is-active")) return;
+    if (
+      quickNav.open ||
+      document.querySelector("dialog[open], .modal.is-active")
+    )
+      return;
     setSidebar(false);
     input.value = "";
     filterPages();
@@ -212,7 +231,9 @@ if (quickNav?.showModal) {
   }
 
   open.addEventListener("click", showPages);
-  document.getElementById("quick-nav-close").addEventListener("click", () => quickNav.close());
+  document
+    .getElementById("quick-nav-close")
+    .addEventListener("click", () => quickNav.close());
   input.addEventListener("input", filterPages);
   quickNav.addEventListener("click", (event) => {
     if (event.target === quickNav) quickNav.close();
@@ -227,7 +248,10 @@ if (quickNav?.showModal) {
       event.preventDefault();
       const links = [input, ...results.querySelectorAll("a")];
       const offset = event.key === "ArrowDown" ? 1 : -1;
-      links[(links.indexOf(document.activeElement) + offset + links.length) % links.length].focus();
+      links[
+        (links.indexOf(document.activeElement) + offset + links.length) %
+          links.length
+      ].focus();
     }
   });
   document.addEventListener("keydown", (event) => {
