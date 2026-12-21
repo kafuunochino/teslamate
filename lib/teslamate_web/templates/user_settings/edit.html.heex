@@ -1,4 +1,4 @@
-<div class="platform-page">
+<div class="platform-page account-page" data-keep-scroll>
   <header class="page-heading">
     <div>
       <p class="page-kicker">个人账号</p>
@@ -7,10 +7,44 @@
     </div>
   </header>
 
-  <div class="content-grid">
-    <section class="data-card settings-card">
+  <div :if={@recovery_codes != []} class="security-recovery" role="status">
+    <h3>请立即保存恢复码</h3>
+    <p>每枚只能使用一次，刷新或离开后不再显示。验证器不可用时，可用恢复码完成登录。请保存在安全的离线位置。</p>
+    <ul>
+      <li :for={code <- @recovery_codes}><code><%= code %></code></li>
+    </ul>
+  </div>
+
+  <nav class="section-nav" aria-label="账号设置快捷入口">
+    <a href="#profile"><i class="mdi mdi-account-outline"></i>个人资料</a>
+    <a href="#password"><i class="mdi mdi-lock-outline"></i>修改密码</a>
+    <a href="#security">
+      <i class="mdi mdi-shield-key-outline"></i>两步验证
+      <small><%= if @security.enabled?, do: "已启用", else: "未启用" %></small>
+    </a>
+    <a href="#devices">
+      <i class="mdi mdi-devices"></i>登录会话 <small><%= length(@sessions) %></small>
+    </a>
+    <a href="#account-deletion"><i class="mdi mdi-account-remove-outline"></i>注销账号</a>
+  </nav>
+
+  <div class="content-grid account-credentials">
+    <section id="profile" class="data-card settings-card">
       <div class="data-card__header">
         <h2>个人资料</h2>
+      </div>
+      <div class="profile-summary">
+        <span class="profile-initial" aria-hidden="true">
+          <%= @conn.assigns.current_user.name |> String.first() |> String.upcase() %>
+        </span>
+        <div>
+          <strong><%= @conn.assigns.current_user.name %></strong>
+          <p>
+            <%= if @system_admin, do: "系统管理员", else: "普通用户" %> · <%= date_time(
+              @conn.assigns.current_user.inserted_at
+            ) %> 加入
+          </p>
+        </div>
       </div>
       <%= form_for @profile_changeset, Routes.user_settings_path(@conn, :update_profile), [as: :user, method: :put, class: "platform-form"], fn f -> %>
         <div class="field">
@@ -24,6 +58,8 @@
         <div class="field">
           <%= label(f, :name, "显示名称", class: "label") %><%= text_input(f, :name,
             required: true,
+            autocomplete: "name",
+            minlength: 2,
             maxlength: 80,
             class: "input"
           ) %><%= error_tag(f, :name) %>
@@ -32,9 +68,10 @@
       <% end %>
     </section>
 
-    <section class="data-card settings-card">
+    <section id="password" class="data-card settings-card">
       <div class="data-card__header">
         <h2>修改密码</h2>
+        <span>上次修改 <%= date_time(@conn.assigns.current_user.password_changed_at) %></span>
       </div>
       <%= form_for @password_changeset, Routes.user_settings_path(@conn, :update_password), [as: :user, method: :put, class: "platform-form"], fn f -> %>
         <div class="field">
@@ -80,7 +117,7 @@
             required
           />
         </div>
-        <p class="help">修改成功后会撤销所有已有登录会话。</p>
+        <p class="help">请设置至少 12 位的新密码。修改成功后会撤销所有已有登录会话。</p>
         <%= submit("修改密码", class: "button is-primary") %>
       <% end %>
     </section>
@@ -92,15 +129,13 @@
         <p>登录时在密码之外验证动态码，支持标准 TOTP 验证器。</p>
       </div>
     </div>
-    <p><strong>当前状态：</strong><%= if @security.enabled?, do: "已启用", else: "未启用" %></p>
-
-    <div :if={@recovery_codes != []} class="security-recovery" role="status">
-      <h3>请立即保存恢复码</h3>
-      <p>每枚只能使用一次，刷新或离开后不再显示。验证器不可用时，可用恢复码完成登录。请保存在安全的离线位置。</p>
-      <ul>
-        <li :for={code <- @recovery_codes}><code><%= code %></code></li>
-      </ul>
-    </div>
+    <span class={["manage-status", @security.enabled? && "is-good"]}>
+      <i class={
+        if @security.enabled?, do: "mdi mdi-shield-check-outline", else: "mdi mdi-shield-outline"
+      }>
+      </i>
+      <%= if @security.enabled?, do: "已启用", else: "未启用" %>
+    </span>
 
     <%= if @security.enabled? do %>
       <p>剩余恢复码：<%= @security.recovery_count %> 枚。动态码每 30 秒更新，同一枚只能使用一次。</p>
@@ -217,26 +252,22 @@
         <p>显示仍可使用的登录会话。最近活动时间不代表设备此刻在线；同一浏览器的多个标签页属于同一会话。</p>
       </div>
     </div>
+    <% {recent, additional} = Enum.split(@sessions, 4) %>
     <div class="session-list">
-      <article :for={session <- @sessions} class="session-device">
-        <div class="session-device__info">
-          <h3>
-            <i class="mdi mdi-monitor-cellphone"></i> <%= device_label(session.user_agent) %>
-            <span :if={session.current?} class="tag is-info is-light">当前设备</span>
-          </h3>
-          <p>登录时间：<%= date_time(session.inserted_at) %></p>
-          <p>最近活动：<%= date_time(session.last_seen_at) %></p>
-          <p>IP：<%= session.ip_address || "旧会话未记录" %></p>
-        </div>
-        <.form for={%{}} action={"/account/devices/" <> to_string(session.id)} method="delete">
-          <button class="button is-danger is-light" type="submit">
-            <%= if session.current?, do: "登出当前设备", else: "强制登出" %>
-          </button>
-        </.form>
-      </article>
+      <.session_device :for={session <- recent} session={session} />
+      <details :if={additional != []} class="security-details">
+        <summary>其余 <%= length(additional) %> 个登录会话</summary>
+        <.session_device :for={session <- additional} session={session} />
+      </details>
     </div>
     <.form :if={length(@sessions) > 1} for={%{}} action="/account/devices/others" method="delete">
-      <button class="button is-danger is-light" type="submit">登出其他所有设备</button>
+      <button
+        class="button is-danger is-light"
+        type="submit"
+        data-confirm="保留当前设备，登出其他所有设备？"
+      >
+        登出其他所有设备
+      </button>
     </.form>
   </section>
   <section id="account-deletion" class="data-card settings-card account-deletion">

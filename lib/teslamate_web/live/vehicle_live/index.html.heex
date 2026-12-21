@@ -4,8 +4,13 @@
     <div>
       <p class="page-kicker">权限与归属</p>
       <h1>车辆中心</h1>
-      <p>查看当前账号可访问的车辆，或使用一次性认领码绑定新车辆。</p>
+      <p>
+        可查看 <%= length(@cars) %> 辆车 · 已启用采集 <%= Enum.count(@cars, &collecting?/1) %> 辆。查看本页仅使用已有数据。
+      </p>
     </div>
+    <a class="button is-primary" href="/tesla-account">
+      <i class="mdi mdi-cloud-key-outline"></i>Tesla 连接
+    </a>
   </header>
 
   <section :if={!TeslaMate.Accounts.admin?(@current_user)} class="data-card claim-card">
@@ -34,55 +39,100 @@
     </form>
   </section>
 
+  <% cars = matching_cars(@cars, @search) %>
+  <form
+    :if={length(@cars) > 2 or @search != ""}
+    class="manage-search"
+    phx-change="search"
+    phx-submit="search"
+    role="search"
+  >
+    <i class="mdi mdi-magnify" aria-hidden="true"></i>
+    <input
+      class="input"
+      type="search"
+      name="q"
+      value={@search}
+      maxlength="80"
+      placeholder="搜索车辆名称、车型或 VIN 后六位"
+      aria-label="搜索车辆"
+      phx-debounce="180"
+    />
+    <span role="status"><%= length(cars) %> / <%= length(@cars) %> 辆车</span>
+  </form>
+  <div :if={@cars != [] and cars == []} class="empty-inline">未找到符合条件的车辆</div>
   <section class="vehicle-list-grid">
-    <article :for={car <- @cars} class="vehicle-access-card">
+    <article :for={car <- cars} id={"vehicle-#{car.id}"} class="data-card vehicle-access-card">
       <% report = @reports[car.id] %>
-      <div class="vehicle-access-card__head">
-        <span><i class="mdi mdi-car-electric"></i></span>
-        <div>
+      <% battery = snapshot_value(report, :battery_level) %>
+      <header class="vehicle-banner">
+        <div class="vehicle-identity">
           <p>VIN · <%= TeslaMate.Fleet.vin_suffix(car) %></p>
           <h2><%= TeslaMate.Fleet.vehicle_label(car) %></h2>
+          <span><i class="mdi mdi-circle-medium"></i> <%= snapshot_label(report) %></span>
         </div>
-        <span class="access-chip"><i class="mdi mdi-eye-check-outline"></i> 可查看</span>
-      </div>
-      <div class="vehicle-access-card__metrics">
-        <div><span>状态</span><strong><%= snapshot_label(report) %></strong></div>
-        <% battery = snapshot_value(report, :battery_level) %>
-        <div>
-          <span>电量</span><strong><%= if battery, do: "#{battery}%", else: "—" %></strong>
+        <div class="touring-car" aria-hidden="true"></div>
+      </header>
+      <div class="vehicle-facts">
+        <div class="vehicle-level">
+          <div>
+            <span>电量</span>
+            <strong><%= if battery, do: "#{battery}%", else: "—" %></strong>
+          </div>
+          <div>
+            <span>额定续航</span>
+            <strong><%= distance(snapshot_value(report, :rated_battery_range_km)) %></strong>
+          </div>
+          <div>
+            <span>总里程</span>
+            <strong><%= distance(snapshot_value(report, :odometer)) %></strong>
+          </div>
         </div>
-        <div>
-          <span>续航</span><strong><%= distance(snapshot_value(report, :rated_battery_range_km)) %></strong>
-        </div>
-        <div><span>最后数据</span><strong><%= date_time(telemetry_time(report)) %></strong></div>
-      </div>
-      <div class="vehicle-access-card__info">
-        <span>
-          <%= cond do %>
-            <% car.account_archived_at -> %>
-              历史已归档
-            <% !car.settings.enabled -> %>
-              采集已暂停
-            <% car.fleet_api -> %>
-              Fleet API
-            <% true -> %>
-              传统接口
-          <% end %>
-        </span>
-        <span :if={car.model}>Model <%= car.model %> <%= car.marketing_name %></span>
-        <span :if={report.update && report.update.version}><%= report.update.version %></span>
+        <progress :if={is_number(battery)} max="100" value={battery} aria-label="剩余电量">
+        </progress>
+        <dl>
+          <div>
+            <dt>数据采集</dt>
+            <dd>
+              <span class={["manage-status", collecting?(car) && "is-good"]}>
+                <%= cond do %>
+                  <% car.account_archived_at -> %>
+                    历史已归档
+                  <% !collecting?(car) -> %>
+                    采集已暂停
+                  <% car.fleet_api -> %>
+                    Fleet API
+                  <% true -> %>
+                    传统接口
+                <% end %>
+              </span>
+            </dd>
+          </div>
+          <div :if={car.model}>
+            <dt>车型</dt>
+            <dd>Model <%= car.model %> <%= car.marketing_name %></dd>
+          </div>
+          <div>
+            <dt>软件版本</dt>
+            <dd><%= (report.update && report.update.version) || "—" %></dd>
+          </div>
+          <div>
+            <dt>最后数据</dt>
+            <dd><%= date_time(telemetry_time(report)) %></dd>
+          </div>
+        </dl>
       </div>
       <div class="vehicle-access-card__actions">
         <.link
           navigate={Routes.dashboard_path(@socket, :home, car: car.id)}
-          class="button is-primary is-light"
+          class="button is-primary"
         >
           进入车辆首页
         </.link>
         <.link navigate={~p"/sleep?car=#{car.id}"} class="button is-light">休眠记录</.link>
         <.link
           :if={TeslaMate.Accounts.admin?(@current_user)}
-          href={~p"/admin/settings?car=#{car.id}"}
+          href={~p"/admin/settings?car=#{car.id}" <> "#collector"}
           class="button is-light"
         >
           采集设置
@@ -101,5 +151,10 @@
     </article>
   </section>
 
-  <.no_vehicle :if={@cars == []} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <section :if={@cars == []} class="empty-state">
+    <div class="empty-state__icon"><i class="mdi mdi-car-key"></i></div>
+    <h2>尚未绑定车辆</h2>
+    <p>授权 Tesla 账号后，绑定成功的车辆会显示在这里。已授权的车辆仍未显示时请检查车辆权限。</p>
+    <a href="/tesla-account" class="button is-primary is-light">检查 Tesla 连接</a>
+  </section>
 </div>

@@ -113,7 +113,7 @@
   background: var(--platform-surface-soft);
   i { color: var(--platform-primary); font-size: 1.1rem; }
 }
-.signal-tags, .vehicle-access-card__info {
+.signal-tags {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;

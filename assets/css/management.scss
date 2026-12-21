@@ -1,0 +1,314 @@
+// Anchor links keep every form mounted while moving between settings.
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+  border-radius: var(--platform-radius);
+  border: 1px solid var(--platform-border);
+  background: var(--platform-surface);
+  box-shadow: var(--platform-shadow);
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 13px;
+    min-height: 40px;
+    border-radius: 10px;
+    font-size: .87rem;
+    font-weight: 600;
+    color: var(--platform-text);
+    &:hover, &:focus-visible { background: var(--platform-primary-soft); color: var(--platform-primary); }
+  }
+  i { font-size: 1.12rem; color: var(--platform-primary); }
+  small {
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: var(--platform-surface-soft);
+    color: var(--platform-muted);
+    font-size: .72rem;
+  }
+}
+.platform-content .manage-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--platform-surface-soft);
+  color: var(--platform-muted);
+  font-size: .78rem;
+  font-weight: 580;
+  line-height: 1.45;
+  &.is-good { color: var(--platform-primary); background: var(--platform-primary-soft); }
+  &.needs-attention {
+    color: var(--platform-warning);
+    background: color-mix(in srgb, currentColor 10%, var(--platform-surface));
+  }
+}
+.platform-content .settings-card {
+  padding: clamp(17px, 2vw, 26px);
+  .data-card__header {
+    padding: 0 0 18px;
+    p { margin-top: 5px; color: var(--platform-muted); font-size: .86rem; line-height: 1.65; }
+    h2 i { color: var(--platform-primary); margin-right: 4px; }
+  }
+  .help { font-size: .8rem; }
+  summary:not(.button) { font-size: .9rem; color: var(--platform-primary); }
+}
+.account-page {
+  .account-credentials { gap: var(--platform-gap); }
+  .profile-summary {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 20px;
+    padding: 15px;
+    border-radius: 13px;
+    background: var(--platform-surface-soft);
+    overflow-wrap: anywhere;
+    .profile-initial {
+      display: grid;
+      flex-shrink: 0;
+      width: 48px;
+      height: 48px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--platform-primary-soft);
+      color: var(--platform-primary);
+      font-size: 1.28rem;
+      font-weight: 700;
+    }
+    p { color: var(--platform-muted); font-size: .81rem; margin-top: 3px; }
+  }
+  .settings-card > p, .security-details p, .security-enrollment p, .security-recovery p {
+    color: var(--platform-muted);
+    font-size: .87rem;
+    line-height: 1.7;
+  }
+  .settings-card:target { border-color: var(--platform-control-hover); }
+  .account-security {
+    position: relative;
+    overflow-wrap: anywhere;
+    > .manage-status { position: absolute; top: 24px; right: 24px; }
+    .data-card__header h2 { margin-right: 90px; }
+    .data-card__header + span + p { margin-top: 8px; color: var(--platform-primary); }
+    > form { margin-top: 0; gap: 8px; }
+    h3 { font-weight: 650; }
+  }
+  .security-recovery {
+    margin-top: 0;
+    background: var(--platform-surface);
+    h3 { color: var(--platform-primary); font-weight: 700; margin-bottom: 6px; }
+    code {
+      display: block;
+      padding: 10px;
+      text-align: center;
+      background: var(--platform-surface-soft);
+      color: var(--platform-text);
+    }
+  }
+  .account-deletion .data-card__header h2 i { color: var(--platform-danger); }
+}
+.account-page .session-list {
+  margin: 0 0 16px;
+  .session-device:first-child { padding-top: 2px; }
+}
+.session-device {
+  border-color: var(--platform-border);
+  .session-device__info { flex: 1 1 420px; }
+  h3 { display: flex; align-items: center; gap: 7px; font-size: .91rem; flex-wrap: wrap; }
+  h3 i { font-size: 1.2rem; color: var(--platform-primary); }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+    gap: 10px 16px;
+    margin-top: 12px;
+  }
+  dt { color: var(--platform-muted); font-size: .77rem; }
+  dd { font-size: .86rem; margin: 2px 0 0; }
+}
+
+@media (max-width: 700px) {
+  .platform-content .section-nav {
+    gap: 4px;
+    a { font-size: .8rem; padding: 6px 8px; gap: 5px; }
+  }
+  .session-device {
+    dl { grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 10px; }
+    dd { font-size: .78rem; }
+  }
+  .account-page .account-security > .manage-status { top: 16px; right: 16px; }
+}
+
+.manage-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  color: var(--platform-muted);
+  i { position: absolute; left: 12px; font-size: 1.2rem; pointer-events: none; z-index: 1; }
+  .input { flex: 1; padding-left: 39px; max-width: 30rem; min-width: 0; font-size: .94rem; }
+  span { font-size: .82rem; }
+}
+.vehicle-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+  gap: var(--platform-gap);
+}
+.vehicle-access-card {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  --space: 23px;
+  .vehicle-banner {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    min-height: 145px;
+    padding: 19px var(--space);
+    background: linear-gradient(120deg, #123b39 25%, #306b60 70%, #89baac);
+    color: white;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(168deg, transparent 57%, rgb(9 35 34 / 26%) 57.3% 71%, transparent 71.5%),
+        linear-gradient(173deg, transparent 69%, rgb(9 45 45 / 40%) 69.5%);
+      z-index: -1;
+    }
+    .touring-car {
+      inset: 8% 3% 9% 49%;
+      background-position: bottom 18% right;
+    }
+  }
+  .vehicle-identity {
+    overflow-wrap: anywhere;
+    width: 49%;
+    p { font-size: .74rem; color: #b3d3cc; letter-spacing: .07em; }
+    h2 { font-size: 1.26rem; font-weight: 680; margin: 6px 0 13px; line-height: 1.3; }
+    span { display: inline-flex; align-items: center; font-size: .8rem; color: #aff3d6; }
+    i { line-height: 1; font-size: 1.2rem; margin-left: -4px; }
+  }
+  &:nth-child(even) .vehicle-banner {
+    background: linear-gradient(120deg, #193943 35%, #4e7786 79%, #d1ccd9);
+  }
+  .vehicle-facts {
+    padding: 20px var(--space) 16px;
+    flex: 1;
+    progress {
+      display: block;
+      width: 100%;
+      height: 6px;
+      margin-top: 16px;
+      border-radius: 20px;
+      appearance: none;
+      border: none;
+      overflow: hidden;
+      background: var(--platform-surface-soft);
+      &::-webkit-progress-bar { background: var(--platform-surface-soft); }
+      &::-webkit-progress-value { background: var(--platform-primary); border-radius: 20px; }
+      &::-moz-progress-bar { background: var(--platform-primary); border-radius: 20px; }
+    }
+  }
+  .vehicle-level {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    overflow-wrap: anywhere;
+    span, strong { display: block; }
+    strong { font-size: 1.13rem; margin-top: 4px; font-weight: 670; }
+    span { font-size: .82rem; color: var(--platform-muted); }
+  }
+  dl {
+    display: grid;
+    gap: 6px;
+    margin-top: 17px;
+    div { display: flex; align-items: center; gap: 10px; justify-content: space-between; min-height: 27px; }
+    dt { flex-shrink: 0; font-size: .82rem; color: var(--platform-muted); }
+    dd { text-align: right; font-size: .85rem; font-weight: 540; overflow-wrap: anywhere; }
+  }
+  .vehicle-access-card__actions {
+    border-top: 1px solid var(--platform-border);
+    padding: 14px var(--space);
+    .button { font-size: .84rem; }
+  }
+  @container (max-width: 400px) {
+    > * { --space: 15px; }
+    .vehicle-banner { min-height: 125px; padding-block: 16px; }
+    .vehicle-identity h2 { font-size: 1.02rem; }
+    .vehicle-identity span { font-size: .76rem; }
+    .vehicle-level { gap: 5px; strong { font-size: .94rem; } }
+    .vehicle-access-card__actions { gap: 6px; .button { padding-inline: 9px; font-size: .79rem; } }
+  }
+}
+
+.fleet-page {
+  .connection-overview {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    padding: 24px;
+    > div { display: flex; align-items: center; gap: 14px; }
+    i { display: grid; place-items: center; height: 48px; width: 48px; border-radius: 15px; color: var(--platform-primary); background: var(--platform-primary-soft); font-size: 1.4rem; }
+    span { display: block; color: var(--platform-muted); font-size: .84rem; }
+    strong { display: block; font-size: 1.1rem; margin-top: 4px; }
+  }
+  .connection-step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    span {
+      border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center;
+      background: var(--platform-action); color: white; font-size: .82rem; font-weight: 650;
+    }
+    h2 { font-size: 1.1rem; font-weight: 670; }
+  }
+  .settings-card {
+    p { font-size: .89rem; line-height: 1.8; color: var(--platform-muted); margin: 0 0 10px; }
+    .button { white-space: normal; }
+    a.button { margin-top: 5px; }
+    .fleet-notice { display: block; margin: 17px 0 0; padding: 10px 14px; border-radius: 10px; color: var(--platform-text); background: var(--platform-surface-soft); font-size: .86rem; }
+    summary { font-weight: 540; cursor: pointer; padding-block: 8px; }
+    .empty-inline { background: var(--platform-surface-soft); margin-block: 18px; border-radius: 12px; padding: 28px 16px; font-size: .88rem; }
+    .empty-inline i { display: block; margin-bottom: 6px; font-size: 1.6rem; color: var(--platform-primary); }
+    .fleet-footnote { font-size: .8rem; margin: 14px 0 0; }
+  }
+  .telemetry-device {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px 14px;
+    border-top: 1px solid var(--platform-border);
+    padding-block: 20px 12px;
+    overflow-wrap: anywhere;
+    h3, h4 { font-size: .96rem; font-weight: 650; }
+    p { font-size: .82rem; margin: 3px 0; }
+    .telemetry-actions { display: grid; gap: 10px; justify-items: end; font-size: .87rem; }
+    details { grid-column: 1 / -1; }
+    details form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .label { margin: 0; }
+  }
+}
+@media (max-width: 768px) {
+  .fleet-page {
+    .connection-overview {
+      padding: 16px 12px;
+      gap: 5px;
+      > div { display: block; text-align: center; }
+      i { margin: 0 auto 11px; width: 38px; height: 38px; font-size: 1.15rem; }
+      span { font-size: .72rem; }
+      strong { font-size: .85rem; }
+    }
+    .telemetry-device {
+      grid-template-columns: minmax(0, 1fr);
+      .telemetry-actions { justify-items: start; }
+    }
+  }
+}

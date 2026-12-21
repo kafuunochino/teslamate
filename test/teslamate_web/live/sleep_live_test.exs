@@ -87,6 +87,11 @@ defmodule TeslaMateWeb.SleepLiveTest do
     {:ok, view, _} = live(conn, "/vehicles")
     assert has_element?(view, ".vehicle-access-card", "83%")
     assert has_element?(view, ".vehicle-access-card", "海岸")
+    render_change(view, "search", %{"q" => "海岸"})
+    assert has_element?(view, ".vehicle-access-card", "海岸")
+    refute has_element?(view, ".vehicle-access-card", "83%")
+    render_change(view, "search", %{"q" => ""})
+    assert has_element?(view, ".vehicle-access-card", "83%")
   end
 
   test "home patches the car, refreshes saved samples in place and skips hidden ticks", %{

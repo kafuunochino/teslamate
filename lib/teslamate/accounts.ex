@@ -305,8 +305,10 @@ defmodule TeslaMate.Accounts do
 
       Repo.all(
         from s in UserSession,
-          where: s.user_id == ^user.id and s.expires_at > ^now(),
-          order_by: [desc: s.last_seen_at],
+          join: u in assoc(s, :user),
+          where:
+            s.user_id == ^user.id and s.expires_at > ^now() and s.auth_version == u.auth_version,
+          order_by: [desc: s.last_seen_at, desc: s.id],
           select: %{
             id: s.id,
             inserted_at: s.inserted_at,
@@ -320,6 +322,7 @@ defmodule TeslaMate.Accounts do
       |> Enum.map(fn row ->
         row |> Map.put(:current?, row.token_hash == hash) |> Map.delete(:token_hash)
       end)
+      |> Enum.sort_by(& &1.current?, :desc)
     else
       []
     end

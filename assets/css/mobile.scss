@@ -442,29 +442,12 @@
 
   .claim-card,
   .admin-action-card,
-  .settings-card,
-  .vehicle-access-card {
+  .settings-card {
     padding: 16px;
   }
 
   .settings-card .data-card__header {
     padding-inline: 0;
-  }
-
-  .vehicle-access-card__head {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .vehicle-access-card__head > .access-chip {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .vehicle-access-card__metrics span,
-  .vehicle-access-card__metrics strong {
-    font-size: 0.75rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .platform-content .field.is-horizontal .field-label {

@@ -15,21 +15,26 @@ defmodule TeslaMate.TeslaFleet do
 
   def connection(_), do: nil
 
-  def connected_cars(%User{} = user) do
+  def connected_cars(%User{} = user), do: connection_overview(user).cars
+
+  def connection_overview(%User{} = user) do
     case connection(user) do
       nil ->
-        []
+        %{connected: false, cars: []}
 
       c ->
         vins = Map.keys(c.vehicles)
 
-        Repo.all(
-          from car in Car,
-            join: binding in UserCar,
-            on: binding.car_id == car.id,
-            where: binding.user_id == ^user.id and car.vin in ^vins,
-            order_by: car.id
-        )
+        cars =
+          Repo.all(
+            from car in Car,
+              join: binding in UserCar,
+              on: binding.car_id == car.id,
+              where: binding.user_id == ^user.id and car.vin in ^vins,
+              order_by: car.id
+          )
+
+        %{connected: true, cars: cars}
     end
   end
 

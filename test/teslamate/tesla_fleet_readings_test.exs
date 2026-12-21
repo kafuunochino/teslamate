@@ -69,6 +69,20 @@ defmodule TeslaMate.TeslaFleet.ReadingsTest do
     refute_received :fleet_activity
   end
 
+  test "reception groups signal timestamps without including unrequested cars", %{
+    car: car,
+    now: now
+  } do
+    then = DateTime.add(now, -60)
+    assert :ok = Readings.ingest(@vin, "PackCurrent", payload(1, then))
+    assert :ok = Readings.ingest(@vin, "PackVoltage", payload(350, now))
+    assert Readings.reception([]) == %{}
+    assert Readings.reception([car.id + 1]) == %{}
+
+    assert %{fields: 2, measured_at: ^now, received_at: %DateTime{}} =
+             Readings.reception([car.id])[car.id]
+  end
+
   test "zero, negative currents and false survive decoding", %{car: car, now: now} do
     assert :ok = Readings.ingest(@vin, "PackCurrent", payload(0, now))
     assert :ok = Readings.ingest(@vin, "BatteryHeaterOn", payload(false, now))

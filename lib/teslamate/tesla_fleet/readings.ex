@@ -215,6 +215,25 @@ defmodule TeslaMate.TeslaFleet.Readings do
     end
   end
 
+  @doc "Local reception summary for cars already authorized by the caller."
+  def reception([]), do: %{}
+
+  def reception(car_ids) do
+    Repo.all(
+      from r in "fleet_readings",
+        where: r.car_id in ^car_ids,
+        group_by: r.car_id,
+        select:
+          {r.car_id,
+           %{
+             fields: count(r.field),
+             received_at: type(max(r.received_at), :utc_datetime_usec),
+             measured_at: type(max(r.measured_at), :utc_datetime_usec)
+           }}
+    )
+    |> Map.new()
+  end
+
   def last_received(car_id) do
     Repo.one(
       from r in "fleet_readings",

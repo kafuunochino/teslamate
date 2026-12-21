@@ -1468,54 +1468,6 @@ body.auth-body {
   }
 }
 
-.vehicle-list-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 17px;
-}
-
-.vehicle-access-card {
-  padding: 21px;
-  border: 1px solid var(--platform-border);
-  border-radius: 18px;
-  background: var(--platform-surface);
-}
-
-.vehicle-access-card__head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-
-  > span:first-child {
-    display: grid;
-    width: 48px;
-    height: 48px;
-    place-items: center;
-    border-radius: 14px;
-    color: var(--platform-primary);
-    background: var(--platform-primary-soft);
-    font-size: 1.4rem;
-  }
-
-  p,
-  h2 {
-    margin: 0;
-  }
-
-  p {
-    color: var(--platform-muted);
-    font-size: 0.62rem;
-    letter-spacing: 0.06em;
-  }
-
-  h2 {
-    margin-top: 2px;
-    font-size: 1rem;
-  }
-}
-
-.access-chip,
 .role-chip,
 .status-chip {
   padding: 5px 8px;
@@ -1540,42 +1492,6 @@ body.auth-body {
 .status-chip--disabled {
   color: #a7384b;
   background: #ffecef;
-}
-
-.vehicle-access-card__metrics {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 18px 0;
-  border: 1px solid var(--platform-border);
-  border-radius: 12px;
-
-  div {
-    min-width: 0;
-    padding: 12px;
-    border-right: 1px solid var(--platform-border);
-  }
-
-  div:last-child {
-    border-right: 0;
-  }
-
-  span,
-  strong {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  span {
-    color: var(--platform-muted);
-    font-size: 0.6rem;
-  }
-
-  strong {
-    margin-top: 4px;
-    font-size: 0.73rem;
-  }
 }
 
 .vehicle-access-card__actions,
@@ -1815,9 +1731,6 @@ body.auth-body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .vehicle-list-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 980px) {
@@ -2020,17 +1933,6 @@ body.auth-body {
     }
   }
 
-  .vehicle-access-card__metrics {
-    grid-template-columns: repeat(2, 1fr);
-
-    div:nth-child(2) {
-      border-right: 0;
-    }
-
-    div:nth-child(-n + 2) {
-      border-bottom: 1px solid var(--platform-border);
-    }
-  }
 }
 
 @media (max-width: 420px) {
@@ -2585,3 +2487,4 @@ img.leaflet-tile {
 @import "./history";
 @import "./analysis";
 @import "./auth";
+@import "./management";

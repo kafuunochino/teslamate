@@ -1,7 +1,7 @@
 .account-security,
 .account-devices,
-.account-deletion {
-  margin-top: 1.5rem;
+.account-deletion,
+.account-page > .security-recovery {
   min-width: 0;
 
   .platform-form {
@@ -16,13 +16,13 @@
   }
 
   .security-setup-key,
-  .security-recovery code {
+  &.security-recovery code {
     overflow-wrap: anywhere;
     user-select: all;
     font-size: 1rem;
   }
 
-  .security-recovery,
+  &.security-recovery,
   .security-enrollment {
     border: 1px solid var(--platform-control-border);
     border-radius: 12px;
@@ -41,7 +41,7 @@
     image-rendering: pixelated;
   }
 
-  .security-recovery ul {
+  &.security-recovery ul {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 0.75rem;

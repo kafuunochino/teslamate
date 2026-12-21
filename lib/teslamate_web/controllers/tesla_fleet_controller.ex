@@ -1,12 +1,12 @@
 defmodule TeslaMateWeb.TeslaFleetController do
   use TeslaMateWeb, :controller
   alias TeslaMate.{Accounts, TeslaFleet}
-  alias TeslaMate.TeslaFleet.Config
+  alias TeslaMate.TeslaFleet.{Config, Readings}
   @cookie "_teslamate_fleet_oauth"
   @secure_cookie Mix.env() == :prod
   @page "/tesla-account"
 
-  def index(conn, _params), do: render_page(conn, nil)
+  def index(conn, _params), do: render_page(conn)
 
   def start(conn, _params) do
     token = conn.assigns.current_user_session_token
@@ -72,7 +72,8 @@ defmodule TeslaMateWeb.TeslaFleetController do
 
   def check(conn, _), do: failure(conn, :unknown_vehicle)
 
-  def configure(conn, %{"vin" => vin, "interval" => interval}) when is_binary(interval) do
+  def configure(conn, %{"vin" => vin, "interval" => interval})
+      when is_binary(interval) and byte_size(interval) <= 3 do
     result =
       case Integer.parse(interval) do
         {seconds, ""} when seconds in [5, 10, 30, 60, 300] ->
@@ -113,28 +114,47 @@ defmodule TeslaMateWeb.TeslaFleetController do
     end
   end
 
-  defp render_page(conn, result) do
+  defp render_page(conn) do
     c =
       case Config.get() do
         {:ok, c} -> c
         _ -> %{}
       end
 
-    user = conn.assigns.current_user
+    %{connected: connected, cars: cars} =
+      TeslaFleet.connection_overview(conn.assigns.current_user)
 
-    render(conn, "index.html",
+    reception = Readings.reception(Enum.map(cars, & &1.id))
+    domain = c["domain"] || URI.parse(c["origin"] || "").host
+
+    pairing_origin =
+      if c["region"] == "cn", do: "https://www.tesla.cn", else: "https://www.tesla.com"
+
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> render("index.html",
       page_title: "Tesla 连接",
-      configured: Config.configured?(),
-      connected: not is_nil(TeslaFleet.connection(user)),
-      cars: TeslaFleet.connected_cars(user),
-      domain: c["domain"] || URI.parse(c["origin"] || "").host,
-      interval: 10,
-      result: result
+      configured: c != %{},
+      connected: connected,
+      cars: cars,
+      reception: reception,
+      pairing_url:
+        if(is_binary(domain) and domain != "",
+          do: pairing_origin <> "/_ak/" <> URI.encode_www_form(domain)
+        ),
+      interval: 10
     )
   end
 
   defp render_result(conn, {:error, reason}), do: failure(conn, reason)
-  defp render_result(conn, {:ok, result}), do: render_page(conn, result)
+
+  # Redirect after a manual check/configuration so browser reloads only read
+  # local state. Keep raw responses, tokens and VINs out of the flash cookie.
+  defp render_result(conn, {:ok, result}) do
+    conn
+    |> put_flash(:info, TeslaMateWeb.TeslaFleetView.status_summary(result))
+    |> redirect(to: @page)
+  end
 
   defp failure(conn, reason),
     do: conn |> put_flash(:error, TeslaFleet.error_message(reason)) |> redirect(to: @page)

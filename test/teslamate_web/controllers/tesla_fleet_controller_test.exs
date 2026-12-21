@@ -212,6 +212,40 @@ defmodule TeslaMateWeb.TeslaFleetControllerTest do
     refute html =~ "private-refresh"
   end
 
+  test "a manual status check redirects to a read-only page without replaying vehicle requests",
+       %{
+         conn: conn,
+         current_user: user
+       } do
+    assert {:ok, _} = TeslaFleet.connect("authorization-code", user)
+    owner = self()
+
+    Application.put_env(:teslamate, :tesla_fleet_http, fn method, url, _, _ ->
+      send(owner, {:tesla_request, method, url})
+
+      case method do
+        :post ->
+          {:ok,
+           %{"response" => %{"vehicle_info" => %{@vin => %{"firmware_version" => "2026.8.300"}}}}}
+
+        :get ->
+          {:ok, %{"response" => %{"synced" => true, "config" => %{"hostname" => "private-host"}}}}
+      end
+    end)
+
+    checked = post(conn, "/tesla-account/check", %{vin: @vin})
+    assert redirected_to(checked) == "/tesla-account"
+    assert_received {:tesla_request, :post, _}
+    assert_received {:tesla_request, :get, _}
+    response = checked |> recycle() |> get("/tesla-account")
+    html = html_response(response, 200)
+    assert html =~ "已同步遥测配置"
+    assert html =~ "2026.8.300"
+    refute html =~ "private-host"
+    assert response |> recycle() |> get("/tesla-account") |> html_response(200)
+    refute_received {:tesla_request, _, _}
+  end
+
   test "an unpaired vehicle with a synced empty configuration is not reported as enabled" do
     result = %{
       "configuration" => %{"config" => nil, "key_paired" => false, "synced" => true},
