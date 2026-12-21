@@ -542,7 +542,7 @@ defmodule TeslaMate.Import do
 
   defp parse_date(year, month) do
     with {year, ""} <- Integer.parse(year),
-         {month, ""} <- Integer.parse(month) do
+         {month, ""} when month in 1..12 and year in 1..9999 <- Integer.parse(month) do
       [year, month]
     else
       _ -> nil

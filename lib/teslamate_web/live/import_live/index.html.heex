@@ -1,184 +1,255 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")}>
-  <ul>
-    <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
-    <li class="is-active"><.link navigate=""><%= gettext("TeslaFi Import") %></.link></li>
-  </ul>
-</nav>
-
-<div class="container is-flex mb-3" style="align-items: center; justify-content: space-between;">
-  <h2 class="title is-4 is-marginless">
-    <%= ngettext(
-      "Found %{count} file",
-      "Found %{count} files",
-      length(@status.files),
-      count: length(@status.files)
-    ) %>
-  </h2>
-  <%= link(raw("<span class='icon'><span class='mdi mdi-reload'></span></span>"),
-    to: "#",
-    type: "button",
-    class: "button is-text is-inverted",
-    phx_click: "reload",
-    disabled: @status.state != :idle
-  ) %>
-</div>
-
-<div class="responsive-table">
-  <table class="table is-narrow is-hoverable is-fullwidth">
-    <thead></thead>
-    <tbody>
-      <%= for %{path: path, date: date, complete: complete} <- @status.files do %>
-        <% {year, month} =
-          with [year, month] <- date,
-               month = month |> to_string() |> String.pad_leading(2, "0") do
-            {year, month}
-          else
-            _ -> {"????", "??"}
-          end %>
-        <tr>
-          <td data-label="月份"><%= "#{month}/#{year}" %></td>
-          <td data-label="文件"><%= Path.absname(path) %></td>
-          <td data-label="状态">
-            <span class="spinner">
-              <%= case {@status.state, complete} do %>
-                <% {:running, true}   -> %>
-                  <span class="icon has-text-success">
-                    <span class="mdi mdi-check-bold"></span>
-                  </span>
-                <% {:running, false}  -> %>
-                  <%= content_tag(:span, nil, class: "is-loading") %>
-                <% {:error, true}     -> %>
-                  <span class="icon has-text-success">
-                    <span class="mdi mdi-check-bold"></span>
-                  </span>
-                <% {:error, false}    -> %>
-                  <span class="icon has-text-danger">
-                    <span class="mdi mdi-alert-circle"></span>
-                  </span>
-                <% {:complete, true } -> %>
-                  <span class="icon has-text-success">
-                    <span class="mdi mdi-check-bold"></span>
-                  </span>
-                <% {:complete, false} -> %>
-                  <span class="icon has-text-info">
-                    <span class="mdi mdi-debug-step-over"></span>
-                  </span>
-                <% {:idle, _} -> %>
-              <% end %>
-            </span>
-          </td>
-        </tr>
-      <% end %>
-    </tbody>
-  </table>
-</div>
-
-<p class="help mb-4">
-  <%= gettext(
-    "After a restart, unchanged completed files are skipped. The file active during a crash starts again from its beginning and may replay rows already stored; row-exact crash resume is not provided."
-  ) %>
-</p>
-
-<%= if @status.rejected_rows > 0 do %>
-  <article class="message is-warning">
-    <div class="message-body">
-      <p class="has-text-weight-semibold">
-        <%= ngettext(
-          "Skipped %{count} malformed row. Valid rows continued.",
-          "Skipped %{count} malformed rows. Valid rows continued.",
-          @status.rejected_rows,
-          count: @status.rejected_rows
-        ) %>
-      </p>
-      <p>
-        <%= gettext(
-          "Skipped rows were not imported. Nearby drive or charge summaries may be incomplete."
-        ) %>
-      </p>
-      <p>
-        <%= gettext(
-          "Rejected-row details are stored without source values so this report survives an interrupted import."
-        ) %>
-      </p>
-      <ul class="mt-2">
-        <%= for rejection <- @status.rejection_examples do %>
-          <li>
-            <%= gettext("%{file}, row %{row}: %{reason}",
-              file: rejection.file,
-              row: rejection.row,
-              reason: rejection_reason(rejection)
-            ) %>
-          </li>
-        <% end %>
-      </ul>
-      <%= if @status.rejection_examples_truncated do %>
-        <p class="mt-2">
-          <%= gettext("Showing the first %{count} malformed rows.",
-            count: @status.rejection_example_limit
-          ) %>
-        </p>
-      <% end %>
+<div class="platform-page operations-page" id="data-import" data-keep-scroll>
+  <header class="page-heading">
+    <div>
+      <h1>数据导入</h1>
+      <p>将 TeslaFi 月度记录补入已有历史。每次只处理一辆车的 CSV 文件。</p>
     </div>
-  </article>
-<% end %>
+    <.link class="button" navigate={~p"/trips"}>
+      <i class="mdi mdi-map-marker-path"></i>查看行程
+    </.link>
+  </header>
 
-<%= if @status.state == :idle do %>
-  <.form :let={f} for={@changeset} phx-change="change" phx-submit="import">
-    <div class="field mb-6">
-      <%= label(f, :timezone, gettext("Time zone"), class: "label is-medium ") %>
-      <div class="control">
-        <%= if @status.resume_timezone do %>
-          <%= hidden_input(f, :timezone, id: "settings_resume_timezone") %>
-          <p id="saved-import-timezone" class="input is-static">
-            <%= @status.resume_timezone %>
+  <%= if is_nil(@status) do %>
+    <section class="data-card operation-guide" id="import-instructions">
+      <div class="data-card__header">
+        <div>
+          <h2><i class="mdi mdi-database-import-outline"></i> 准备导入 TeslaFi 数据</h2>
+          <p>当前未开启导入模式。服务启动时检测到符合命名规则的文件，才会显示导入表单。</p>
+        </div>
+      </div>
+      <ol class="operation-steps">
+        <li>
+          <strong>备份与导出</strong>
+          <p>先备份现有数据库。在 TeslaFi 按月导出同一车辆的记录，保留文件名，例如 <code>TeslaFi62024.csv</code>。</p>
+        </li>
+        <li>
+          <strong>准备导入目录</strong>
+          <p>把文件放入服务的 <code>IMPORT_DIR</code> 目录，默认是 <code>import</code>。使用 Docker 时请先检查目录挂载。</p>
+        </li>
+        <li>
+          <strong>重启并核对时区</strong>
+          <p>重启 TeslaMate，返回此页检查清单，选择 TeslaFi 记录使用的本地时区再开始。导入模式下常规车辆采集会暂停。</p>
+        </li>
+        <li>
+          <strong>核对结果并恢复采集</strong>
+          <p>查看跳过的行和行程时间。完成后将 CSV 移出导入目录并重启服务，确认车辆恢复采集。</p>
+        </li>
+      </ol>
+    </section>
+    <aside class="operation-note">
+      <i class="mdi mdi-information-outline"></i>
+      <p>升级已有 TeslaMate 实例可沿用原数据库。这里仅用于补充 TeslaFi 的历史记录。请勿上传数据库备份或本平台导出的行程汇总表。</p>
+    </aside>
+  <% else %>
+    <% complete = Enum.count(@status.files, & &1.complete) %>
+    <section class="data-card import-progress" aria-live="polite">
+      <div class="data-card__header">
+        <div>
+          <h2>
+            <i class="mdi mdi-database-import-outline"></i> <%= state_label_for_import(
+              @status.state
+            ) %>
+          </h2>
+          <p>
+            已完成 <%= complete %> / <%= length(@status.files) %> 个文件 · 跳过 <%= @status.rejected_rows %> 行
           </p>
-          <p class="help">
+        </div>
+        <button
+          type="button"
+          class="button"
+          phx-click="reload"
+          disabled={@status.state != :idle}
+          phx-disable-with="读取中…"
+        >
+          <i class="mdi mdi-refresh"></i>重新扫描
+        </button>
+      </div>
+      <progress max={max(length(@status.files), 1)} value={complete} aria-label="已完成文件">
+      </progress>
+      <p :if={@status.state == :complete} class="operation-note">
+        请核对行程和跳过的记录，然后把 CSV 移出导入目录并重启服务，恢复正常采集。
+      </p>
+      <p :if={@status.state == :error} class="operation-note is-error" role="alert">
+        <%= import_error(@status.message) %>
+      </p>
+    </section>
+    <section class="data-card import-files">
+      <div class="data-card__header">
+        <div>
+          <h2>
+            <%= ngettext("Found %{count} file", "Found %{count} files", length(@status.files),
+              count: length(@status.files)
+            ) %>
+          </h2>
+          <p>按月排列 · 常规车辆采集暂停</p>
+        </div>
+      </div>
+      <div class="responsive-table">
+        <table class="table is-narrow is-hoverable is-fullwidth">
+          <thead></thead>
+          <tbody>
+            <%= for %{path: path, date: date, complete: complete} <- @status.files do %>
+              <% {year, month} =
+                with [year, month] <- date,
+                     month = month |> to_string() |> String.pad_leading(2, "0") do
+                  {year, month}
+                else
+                  _ -> {"????", "??"}
+                end %>
+              <tr>
+                <td data-label="月份"><%= "#{month}/#{year}" %></td>
+                <td data-label="文件"><%= Path.absname(path) %></td>
+                <td data-label="状态" aria-label={file_state(@status.state, complete)}>
+                  <span class="spinner">
+                    <%= case {@status.state, complete} do %>
+                      <% {:running, true}   -> %>
+                        <span class="icon has-text-success">
+                          <span class="mdi mdi-check-bold"></span>
+                        </span>
+                      <% {:running, false}  -> %>
+                        <%= content_tag(:span, nil, class: "is-loading") %>
+                      <% {:error, true}     -> %>
+                        <span class="icon has-text-success">
+                          <span class="mdi mdi-check-bold"></span>
+                        </span>
+                      <% {:error, false}    -> %>
+                        <span class="icon has-text-danger">
+                          <span class="mdi mdi-alert-circle"></span>
+                        </span>
+                      <% {:complete, true } -> %>
+                        <span class="icon has-text-success">
+                          <span class="mdi mdi-check-bold"></span>
+                        </span>
+                      <% {:complete, false} -> %>
+                        <span class="icon has-text-info">
+                          <span class="mdi mdi-debug-step-over"></span>
+                        </span>
+                      <% {:idle, _} -> %>
+                    <% end %>
+                  </span>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <aside class="operation-note">
+      <i class="mdi mdi-information-outline"></i>
+      <p>
+        <%= gettext(
+          "After a restart, unchanged completed files are skipped. The file active during a crash starts again from its beginning and may replay rows already stored; row-exact crash resume is not provided."
+        ) %>
+      </p>
+    </aside>
+
+    <%= if @status.rejected_rows > 0 do %>
+      <article class="data-card operation-warnings" role="status">
+        <div class="message-body">
+          <p class="has-text-weight-semibold">
+            <%= ngettext(
+              "Skipped %{count} malformed row. Valid rows continued.",
+              "Skipped %{count} malformed rows. Valid rows continued.",
+              @status.rejected_rows,
+              count: @status.rejected_rows
+            ) %>
+          </p>
+          <p>
             <%= gettext(
-              "This interrupted import will resume with its saved time zone. The time zone cannot be changed while resuming this run."
+              "Skipped rows were not imported. Nearby drive or charge summaries may be incomplete."
             ) %>
           </p>
-        <% else %>
-          <div class="select is-fullwidth">
-            <%= select(f, :timezone, @timezones, disabled: @status.state != :idle) %>
+          <p>
+            <%= gettext(
+              "Rejected-row details are stored without source values so this report survives an interrupted import."
+            ) %>
+          </p>
+          <ul class="mt-2">
+            <%= for rejection <- @status.rejection_examples do %>
+              <li>
+                <%= gettext("%{file}, row %{row}: %{reason}",
+                  file: rejection.file,
+                  row: rejection.row,
+                  reason: rejection_reason(rejection)
+                ) %>
+              </li>
+            <% end %>
+          </ul>
+          <%= if @status.rejection_examples_truncated do %>
+            <p class="mt-2">
+              <%= gettext("Showing the first %{count} malformed rows.",
+                count: @status.rejection_example_limit
+              ) %>
+            </p>
+          <% end %>
+        </div>
+      </article>
+    <% end %>
+
+    <%= if @status.state == :idle do %>
+      <section class="data-card operation-form">
+        <h2>导入时区</h2>
+        <p>请使用导出时 TeslaFi 中的本地时区。中国大陆通常选择 Asia/Shanghai。</p>
+        <.form :let={f} for={@changeset} phx-change="change" phx-submit="import" id="import-form">
+          <div class="field">
+            <%= label(f, :timezone, gettext("Time zone"),
+              class: "label",
+              for: "settings_timezone"
+            ) %>
+            <div class="control">
+              <%= if @status.resume_timezone do %>
+                <%= hidden_input(f, :timezone, id: "settings_resume_timezone") %>
+                <p id="saved-import-timezone" class="input is-static">
+                  <%= @status.resume_timezone %>
+                </p>
+                <p class="help">
+                  <%= gettext(
+                    "This interrupted import will resume with its saved time zone. The time zone cannot be changed while resuming this run."
+                  ) %>
+                </p>
+              <% else %>
+                <div class="select is-fullwidth">
+                  <%= select(f, :timezone, @timezones,
+                    id: "settings_timezone",
+                    disabled: @status.state != :idle
+                  ) %>
+                </div>
+                <p :if={!@changeset.valid?} class="help is-danger" role="alert">请选择有效时区。</p>
+              <% end %>
+            </div>
           </div>
-        <% end %>
+
+          <div class="field">
+            <div class="control">
+              <%= submit(gettext("Import"),
+                class: "button is-success is-fullwidth",
+                disabled: !@changeset.valid? or length(@status.files) < 1,
+                phx_disable_with: gettext("Saving..."),
+                phx_loading_class: "is-loading"
+              ) %>
+            </div>
+          </div>
+        </.form>
+      </section>
+    <% end %>
+
+    <%= if @status.resume_timezone && @status.state in [:idle, :error] do %>
+      <div class="field mt-4">
+        <div class="control">
+          <button
+            type="button"
+            class="button is-danger is-light"
+            phx-click="discard-interrupted-import"
+            data-confirm={
+              gettext(
+                "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
+              )
+            }
+          >
+            <%= gettext("Discard interrupted import") %>
+          </button>
+        </div>
       </div>
-    </div>
-
-    <div class="field">
-      <div class="control">
-        <%= submit(gettext("Import"),
-          class: "button is-success is-fullwidth",
-          disabled: !@changeset.valid? or length(@status.files) < 1,
-          phx_disable_with: gettext("Saving..."),
-          phx_loading_class: "is-loading"
-        ) %>
-      </div>
-    </div>
-  </.form>
-<% end %>
-
-<%= if @status.resume_timezone && @status.state in [:idle, :error] do %>
-  <div class="field mt-4">
-    <div class="control">
-      <button
-        type="button"
-        class="button is-danger is-light"
-        phx-click="discard-interrupted-import"
-        data-confirm={
-          gettext(
-            "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
-          )
-        }
-      >
-        <%= gettext("Discard interrupted import") %>
-      </button>
-    </div>
-  </div>
-<% end %>
-
-<%= if @status.state == :error do %>
-  <code class="box has-text-danger">
-    <%= import_error(@status.message) %>
-  </code>
-<% end %>
+    <% end %>
+  <% end %>
+</div>

@@ -4,6 +4,30 @@ defmodule TeslaMateWeb.ImportLiveTest do
   alias TeslaMate.{Import, Repair}
   alias TeslaMate.Import.Checkpoint
 
+  test "inactive mode explains the import flow without starting the importer", %{conn: conn} do
+    refute Import.enabled?()
+    {:ok, view, _} = live(conn, "/admin/import")
+    assert has_element?(view, "#import-instructions", "IMPORT_DIR")
+    refute has_element?(view, "#import-form")
+    render_click(view, :reload, %{})
+    render_click(view, "discard-interrupted-import", %{})
+    render_submit(view, :import, %{settings: %{timezone: "Etc/UTC"}})
+    refute Import.enabled?()
+  end
+
+  test "rejects impossible months and invalid time zones without starting a run", %{conn: conn} do
+    refute Import.valid_file_name?("TeslaFi132021.csv")
+    refute Import.valid_file_name?("002021.csv")
+    {:ok, _} = start_supervised({Import, directory: "./test/fixtures/import/01_complete"})
+    {:ok, view, _} = live(conn, "/admin/import")
+    render_submit(view, :import, %{settings: %{timezone: "invalid"}})
+    assert has_element?(view, "#import-form [role=alert]")
+    assert Import.get_status().state == :idle
+    render_change(view, :change, %{settings: %{timezone: "Asia/Shanghai"}})
+    render_click(view, :reload)
+    assert has_element?(view, "#settings_timezone option[value='Asia/Shanghai'][selected]")
+  end
+
   test "imports files", %{conn: conn} do
     {:ok, _} = start_supervised({Import, directory: "./test/fixtures/import/01_complete"})
     {:ok, _} = start_supervised(Repair)

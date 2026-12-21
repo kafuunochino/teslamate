@@ -7,8 +7,12 @@ defmodule TeslaMateWeb.ImportLive.Index do
 
     schema("settings", do: field(:timezone, :string))
 
-    def changeset(attrs), do: cast(%__MODULE__{}, attrs, [:timezone])
-    def apply(changeset), do: apply_changes(changeset)
+    def changeset(attrs, timezones) do
+      %__MODULE__{}
+      |> cast(attrs, [:timezone])
+      |> validate_required([:timezone])
+      |> validate_inclusion(:timezone, timezones)
+    end
   end
 
   alias TeslaMate.Import
@@ -18,49 +22,48 @@ defmodule TeslaMateWeb.ImportLive.Index do
 
   @impl true
   def mount(_params, %{"settings" => _}, socket) do
-    tz =
-      if connected?(socket) do
-        :ok = Import.subscribe()
-        get_connect_params(socket)["tz"]
-      end
+    socket = assign(socket, status: nil, page_title: gettext("TeslaFi Import"))
 
     if Import.enabled?() do
+      browser_zone =
+        if connected?(socket) do
+          :ok = Import.subscribe()
+          get_connect_params(socket)["tz"]
+        end
+
       timezones = Timex.timezones()
-      status = Import.get_status()
+      timezone = if browser_zone in timezones, do: browser_zone, else: get_timezone()
 
-      timezone =
-        status.resume_timezone || get_timezone() || Enum.find(timezones, &match?(^tz, &1))
-
-      socket =
-        socket
-        |> assign(status: status)
-        |> assign(changeset: Settings.changeset(%{timezone: timezone}))
-        |> assign(timezones: timezones, page_title: gettext("Import"))
-
-      {:ok, socket}
+      {:ok,
+       socket
+       |> assign(timezones: timezones, default_timezone: timezone || "Etc/UTC")
+       |> set_status(Import.get_status())}
     else
-      {:ok, redirect(socket, to: Routes.dashboard_path(socket, :home))}
+      {:ok, socket}
     end
   end
 
   @impl true
-  def handle_event("change", %{"settings" => attrs}, socket) do
-    {:noreply, assign(socket, changeset: Settings.changeset(attrs))}
+  def handle_event(_, _, %{assigns: %{status: nil}} = socket), do: {:noreply, socket}
+
+  def handle_event("change", %{"settings" => attrs}, socket) when is_map(attrs) do
+    {:noreply, assign(socket, :changeset, settings_for(socket, attrs))}
   end
 
   def handle_event(
         "import",
         %{"settings" => attrs},
-        %{assigns: %{status: %Import.Status{} = status}} = socket
-      ) do
-    %Settings{timezone: tz} =
-      attrs
-      |> Settings.changeset()
-      |> Settings.apply()
+        %{assigns: %{status: %{state: :idle} = status}} = socket
+      )
+      when is_map(attrs) do
+    changeset = settings_for(socket, attrs)
 
-    case Import.run(tz) do
-      :ok ->
-        {:noreply, assign(socket, status: %{status | state: :running})}
+    with {:ok, %Settings{timezone: timezone}} <- Ecto.Changeset.apply_action(changeset, :insert),
+         :ok <- Import.run(timezone) do
+      {:noreply, assign(socket, status: %{status | state: :running}, changeset: changeset)}
+    else
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, changeset: changeset)}
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, import_start_error(reason))}
@@ -70,29 +73,61 @@ defmodule TeslaMateWeb.ImportLive.Index do
   def handle_event("discard-interrupted-import", _params, socket) do
     case Import.discard_interrupted_run() do
       :ok ->
-        socket =
-          socket
-          |> assign(status: Import.get_status())
-          |> put_flash(:info, gettext("Interrupted import discarded."))
-
-        {:noreply, socket}
+        {:noreply,
+         socket
+         |> set_status(Import.get_status())
+         |> put_flash(:info, gettext("Interrupted import discarded."))}
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, gettext("The import can no longer be discarded."))}
     end
   end
 
-  def handle_event("reload", _params, socket) do
+  def handle_event("reload", _params, %{assigns: %{status: %{state: :idle}}} = socket) do
     :ok = Import.reload_directory()
     {:noreply, socket}
   end
 
+  def handle_event(_, _, socket),
+    do: {:noreply, put_flash(socket, :error, import_start_error(:not_allowed))}
+
   @impl true
   def handle_info(%Import.Status{} = status, socket) do
-    {:noreply, assign(socket, status: status)}
+    {:noreply, set_status(socket, status)}
   end
 
-  ## Private
+  # Keep the selected time zone when re-reading an idle directory, but never
+  # let client input replace the time zone of an interrupted run.
+  defp set_status(socket, status) do
+    case socket.assigns.status do
+      %{resume_timezone: tz} when tz == status.resume_timezone ->
+        assign(socket, status: status)
+
+      _ ->
+        timezone = status.resume_timezone || socket.assigns.default_timezone
+
+        assign(socket,
+          status: status,
+          changeset: Settings.changeset(%{timezone: timezone}, socket.assigns.timezones)
+        )
+    end
+  end
+
+  defp settings_for(socket, attrs) do
+    timezone = socket.assigns.status.resume_timezone || attrs["timezone"]
+    Settings.changeset(%{timezone: timezone}, socket.assigns.timezones)
+  end
+
+  defp file_state(_, true), do: "已完成"
+  defp file_state(:running, _), do: "处理中"
+  defp file_state(:error, _), do: "未完成"
+  defp file_state(:complete, _), do: "已跳过"
+  defp file_state(:idle, _), do: "等待导入"
+
+  defp state_label_for_import(:idle), do: "等待开始"
+  defp state_label_for_import(:running), do: "正在导入"
+  defp state_label_for_import(:complete), do: "导入结束"
+  defp state_label_for_import(:error), do: "导入中断"
 
   defp rejection_reason(%RejectedRow{reason: :invalid_fields, fields: fields}) do
     gettext("invalid values for %{fields}", fields: Enum.join(fields, ", "))
@@ -134,7 +169,9 @@ defmodule TeslaMateWeb.ImportLive.Index do
     gettext("The import files contain data for more than one vehicle.")
   end
 
-  defp import_error(message), do: inspect(message, pretty: true)
+  defp import_error(:enoent), do: "找不到导入目录或文件，请检查挂载路径。"
+  defp import_error(:eacces), do: "无法读取导入文件，请检查目录和文件的读取权限。"
+  defp import_error(_), do: "导入未完成。请检查 CSV 的表头、分隔符和文件完整性，并查看服务日志。"
 
   defp import_start_error(:no_files), do: gettext("No import files were found.")
 
