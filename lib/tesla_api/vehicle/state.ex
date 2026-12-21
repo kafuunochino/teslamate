@@ -336,6 +336,9 @@ defmodule TeslaApi.Vehicle.State do
     end
 
     def result(vehicle_state) when is_map(vehicle_state) do
+      software = vehicle_state["software_update"]
+      software = if is_map(software), do: software, else: %{}
+
       %__MODULE__{
         api_version: vehicle_state["api_version"],
         autopark_state_v3: vehicle_state["autopark_state_v3"],
@@ -362,12 +365,12 @@ defmodule TeslaApi.Vehicle.State do
         rt: vehicle_state["rt"],
         service_mode: vehicle_state["service_mode"],
         software_update: %SoftwareUpdate{
-          download_perc: vehicle_state["software_update"]["download_perc"],
-          expected_duration_sec: vehicle_state["software_update"]["expected_duration_sec"],
-          install_perc: vehicle_state["software_update"]["install_perc"],
-          scheduled_time_ms: vehicle_state["software_update"]["scheduled_time_ms"],
-          status: vehicle_state["software_update"]["status"],
-          version: vehicle_state["software_update"]["version"]
+          download_perc: software["download_perc"],
+          expected_duration_sec: software["expected_duration_sec"],
+          install_perc: software["install_perc"],
+          scheduled_time_ms: software["scheduled_time_ms"],
+          status: software["status"],
+          version: software["version"]
         },
         summon_standby_mode_enabled: vehicle_state["summon_standby_mode_enabled"],
         sun_roof_percent_open: vehicle_state["sun_roof_percent_open"],

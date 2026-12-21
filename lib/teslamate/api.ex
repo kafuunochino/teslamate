@@ -6,6 +6,7 @@ defmodule TeslaMate.Api do
   alias TeslaMate.Auth.Tokens
   alias TeslaMate.{Vehicles, Convert}
   alias TeslaApi.Auth
+  alias TeslaApi.Vehicle.State.{Charge, Climate, Drive, VehicleConfig, VehicleState}
 
   import Core.Dependency, only: [call: 3, call: 2]
 
@@ -71,7 +72,33 @@ defmodule TeslaMate.Api do
         |> handle_result(name)
       end
     end
+    |> detail_response()
   end
+
+  # Only validate live detail responses. Imports have their own older schema,
+  # and the light endpoint intentionally has no drive_state. An incomplete
+  # snapshot cannot be stored or used as another online confirmation.
+  defp detail_response({:ok, %TeslaApi.Vehicle{state: "online"} = car} = result) do
+    with %Drive{latitude: lat, longitude: lng, timestamp: ts} <- car.drive_state,
+         true <- is_number(lat) and lat >= -90 and lat <= 90,
+         true <- is_number(lng) and lng >= -180 and lng <= 180,
+         %Charge{timestamp: charge_ts} <- car.charge_state,
+         %VehicleState{timestamp: state_ts} <- car.vehicle_state,
+         %VehicleConfig{} <- car.vehicle_config,
+         %Climate{} <- car.climate_state,
+         true <- Enum.all?([ts, charge_ts, state_ts], &valid_timestamp?/1) do
+      result
+    else
+      _ -> {:error, :incomplete_vehicle_data}
+    end
+  end
+
+  defp detail_response(result), do: result
+
+  defp valid_timestamp?(ts) when is_integer(ts) and ts > 0,
+    do: match?({:ok, _}, DateTime.from_unix(ts, :millisecond))
+
+  defp valid_timestamp?(_), do: false
 
   def stream(name \\ @name, vid, receiver) do
     with {:ok, %Auth{} = auth} <- fetch_auth(name) do

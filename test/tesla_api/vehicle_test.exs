@@ -40,6 +40,36 @@ defmodule TeslaApi.VehicleTest do
     end
   end
 
+  test "a wrong response shape fails cleanly without a retrying collector crash" do
+    for body <- [nil, "not available", 123] do
+      with_mocks [adapter_mock(self(), %{"response" => body})] do
+        assert {:error, %TeslaApi.Error{reason: :invalid_response}} =
+                 Vehicle.list(%Auth{token: "a"})
+
+        assert {:error, %TeslaApi.Error{reason: :invalid_response}} =
+                 Vehicle.get(%Auth{token: "a"}, 1)
+      end
+    end
+  end
+
+  test "partial products do not hide valid cars or turn invalid state sections into samples" do
+    raw = %{
+      "vehicle_id" => 21,
+      "vin" => "private-vehicle",
+      "tokens" => ["sensitive"],
+      "drive_state" => "unavailable",
+      "vehicle_state" => %{"software_update" => false},
+      "charge_state" => [],
+      "option_codes" => 5
+    }
+
+    assert [%Vehicle{vehicle_id: 21, drive_state: nil, charge_state: nil} = car] =
+             Vehicle.list_result([nil, "unknown", %{"energy_site_id" => 7}, raw])
+
+    refute inspect(car) =~ "private-vehicle"
+    refute inspect(car) =~ "sensitive"
+  end
+
   test "a missing or invalid rate limit delay cannot crash or start a tight loop" do
     for {header, seconds} <- [{nil, 300}, {"-1", 300}, {"bad", 300}, {"0", 300}, {"1350", 1350}] do
       headers = if header, do: [{"retry-after", header}], else: []

@@ -2,6 +2,7 @@ defmodule TeslaApi.Vehicle do
   alias __MODULE__.State.{Charge, Climate, Drive, VehicleConfig, VehicleState}
   alias TeslaApi.{Auth, Error}
 
+  @derive {Inspect, only: [:state, :in_service, :api_version]}
   defstruct id: nil,
             vehicle_id: nil,
             vin: nil,
@@ -32,7 +33,7 @@ defmodule TeslaApi.Vehicle do
     TeslaApi.get(endpoint_url <> "/api/1/products",
       opts: [access_token: auth.token]
     )
-    |> handle_response(transform: &list_result/1)
+    |> handle_response(:list)
   end
 
   def get(%Auth{} = auth, id) do
@@ -45,7 +46,7 @@ defmodule TeslaApi.Vehicle do
     TeslaApi.get(endpoint_url <> "/api/1/vehicles/#{id}",
       opts: [access_token: auth.token]
     )
-    |> handle_response(transform: &result/1)
+    |> handle_response(:vehicle)
   end
 
   def get_with_state(%Auth{} = auth, id) do
@@ -63,43 +64,50 @@ defmodule TeslaApi.Vehicle do
       ],
       opts: [access_token: auth.token]
     )
-    |> handle_response(transform: &result/1)
+    |> handle_response(:vehicle)
   end
 
   def list_result(result) do
     result
-    |> Enum.filter(fn x -> Map.has_key?(x, "vehicle_id") end)
+    |> Enum.filter(&match?(%{"vehicle_id" => _}, &1))
     |> Enum.map(&result/1)
   end
 
-  def result(v) do
+  def result(v) when is_map(v) do
+    state = if is_map(v["vehicle_state"]), do: VehicleState.result(v["vehicle_state"])
+    codes = v["option_codes"]
+
     %__MODULE__{
       id: v["id"],
       vehicle_id: v["vehicle_id"],
       vin: v["vin"],
       tokens: v["tokens"],
       state: v["state"] || "unknown",
-      option_codes: String.split(v["option_codes"] || "", ","),
+      option_codes: if(is_binary(codes), do: String.split(codes, ","), else: []),
       in_service: v["in_service"],
-      display_name: get_in(v, ["vehicle_state", "vehicle_name"]) || v["display_name"],
+      display_name: (state && state.vehicle_name) || v["display_name"],
       color: v["color"],
       calendar_enabled: v["calendar_enabled"],
       backseat_token: v["backseat_token"],
       backseat_token_updated_at: v["backseat_token_updated_at"],
       api_version: v["api_version"],
-      charge_state: if(v["charge_state"], do: Charge.result(v["charge_state"])),
-      climate_state: if(v["climate_state"], do: Climate.result(v["climate_state"])),
-      drive_state: if(v["drive_state"], do: Drive.result(v["drive_state"])),
-      vehicle_config: if(v["vehicle_config"], do: VehicleConfig.result(v["vehicle_config"])),
-      vehicle_state: if(v["vehicle_state"], do: VehicleState.result(v["vehicle_state"]))
+      charge_state: if(is_map(v["charge_state"]), do: Charge.result(v["charge_state"])),
+      climate_state: if(is_map(v["climate_state"]), do: Climate.result(v["climate_state"])),
+      drive_state: if(is_map(v["drive_state"]), do: Drive.result(v["drive_state"])),
+      vehicle_config:
+        if(is_map(v["vehicle_config"]), do: VehicleConfig.result(v["vehicle_config"])),
+      vehicle_state: state
     }
   end
 
-  defp handle_response({:ok, %Tesla.Env{} = env}, opts) do
+  defp handle_response({:ok, %Tesla.Env{} = env}, shape) do
     case env do
       %Tesla.Env{status: status, body: %{"response" => res}} when status in 200..299 ->
-        transform = Keyword.get(opts, :transform, & &1)
-        {:ok, transform.(res)}
+        case {shape, res} do
+          {:list, rows} when is_list(rows) -> {:ok, list_result(rows)}
+          {:vehicle, row} when is_map(row) -> {:ok, result(row)}
+          _ -> {:error, %Error{reason: :invalid_response}}
+        end
 
       %Tesla.Env{status: 401} = env ->
         {:error, %Error{reason: :unauthorized, env: env}}

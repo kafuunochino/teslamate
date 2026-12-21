@@ -6,7 +6,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
   alias __MODULE__.{Summary, WakeLog}
   alias TeslaMate.{Vehicles, Api, Log, Locations, Settings, Convert, Repo, Terrain}
   alias TeslaMate.Settings.CarSettings
-  alias TeslaMate.Locations.GeoFence
   alias TeslaMate.Log.Car
 
   alias TeslaApi.Vehicle.State.{Climate, VehicleState, Drive, Charge, VehicleConfig}
@@ -492,6 +491,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
         Logger.warning("Error / unknown vehicle state", car_id: data.car.id)
 
         {:keep_state, data, [broadcast_fetch(false), schedule_fetch(data)]}
+
+      {:error, :incomplete_vehicle_data} ->
+        Logger.warning("Discarded incomplete fetch result", car_id: data.car.id)
+        retry_stale(state, backoff(data, asleep_interval()))
 
       {:error, :import_complete} when data.import? ->
         {:keep_state, data, broadcast_fetch(false)}
@@ -1101,10 +1104,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
             cproc
           end)
 
-        ["Charging", "SOC: #{lvl}%", with(%GeoFence{name: name} <- cproc.geofence, do: name)]
-        |> Enum.reject(&is_nil/1)
-        |> Enum.join(" / ")
-        |> Logger.info(car_id: data.car.id)
+        Logger.info("Charging / SOC: #{lvl}%", car_id: data.car.id)
 
         :ok = disconnect_stream(data)
 

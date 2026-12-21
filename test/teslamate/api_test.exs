@@ -30,6 +30,25 @@ defmodule TeslaMate.ApiTest do
     end
   end
 
+  defp detail(id) do
+    ts = System.system_time(:millisecond)
+
+    %TeslaApi.Vehicle{
+      id: id,
+      state: "online",
+      drive_state: %TeslaApi.Vehicle.State.Drive{
+        power: 5,
+        timestamp: ts,
+        latitude: 0,
+        longitude: 0
+      },
+      charge_state: %TeslaApi.Vehicle.State.Charge{timestamp: ts},
+      vehicle_state: %TeslaApi.Vehicle.State.VehicleState{timestamp: ts},
+      vehicle_config: %TeslaApi.Vehicle.State.VehicleConfig{},
+      climate_state: %TeslaApi.Vehicle.State.Climate{}
+    }
+  end
+
   defp vehicle_mock(pid) do
     {TeslaApi.Vehicle, [],
      [
@@ -49,13 +68,7 @@ defmodule TeslaMate.ApiTest do
        end,
        get_with_state: fn auth, id ->
          send(pid, {TeslaApi.Vehicle, {:get_with_state, auth, id}})
-
-         {:ok,
-          %TeslaApi.Vehicle{
-            id: id,
-            state: "online",
-            drive_state: %TeslaApi.Vehicle.State.Drive{power: 5}
-          }}
+         {:ok, detail(id)}
        end
      ]}
   end
@@ -255,6 +268,37 @@ defmodule TeslaMate.ApiTest do
         assert_receive {TeslaApi.Vehicle, {:get_with_state, %TeslaApi.Auth{}, 0}}
 
         refute_receive _
+      end
+    end
+
+    test "missing live data cannot be stored as a new sample or count as status evidence", %{
+      test: name
+    } do
+      full = detail(0)
+
+      responses = [
+        %{full | drive_state: nil},
+        put_in(full.drive_state.timestamp, nil),
+        put_in(full.drive_state.latitude, 91.0),
+        put_in(full.drive_state.longitude, nil),
+        put_in(full.charge_state.timestamp, -1),
+        put_in(full.vehicle_state.timestamp, "unknown"),
+        %{full | climate_state: nil},
+        %{full | vehicle_config: nil},
+        %TeslaApi.Vehicle{state: "asleep"}
+      ]
+
+      vehicle =
+        {TeslaApi.Vehicle, [], get_with_state: fn _, id -> {:ok, Enum.at(responses, id)} end}
+
+      with_mocks [auth_mock(self()), vehicle] do
+        :ok = start_api(name, tokens: @valid_tokens)
+
+        for id <- 0..7 do
+          assert {:error, :incomplete_vehicle_data} == Api.get_vehicle_with_state(name, id)
+        end
+
+        assert {:ok, %{state: "asleep"}} = Api.get_vehicle_with_state(name, 8)
       end
     end
 

@@ -119,6 +119,24 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
     end
   end
 
+  @tag :capture_log
+  test "a failed detail read cannot immediately confirm activity again in zero-window mode" do
+    probe = data(pre_online_check: :confirmed_real, confirmed_by: :immediate)
+    result = {:error, :incomplete_vehicle_data}
+
+    assert {:next_state, {:suspended, :online}, paused, _} = response(probe, result, :online)
+    assert {:keep_state, pending, _} = response(probe, result)
+
+    for current <- [paused, pending] do
+      assert current.pre_online_check == :idle
+
+      assert {:keep_state, _, {:state_timeout, wait, :fetch}} =
+               Vehicle.handle_event(:internal, :fetch, {:asleep, 30}, current)
+
+      assert wait > 0
+    end
+  end
+
   test "a silent stream keeps the window but cannot confirm on its own" do
     state = {:asleep, 30}
     start = System.monotonic_time(:millisecond) - 185_000

@@ -7,10 +7,11 @@ defmodule TeslaApi.Stream do
   alias __MODULE__.Data
 
   defmodule State do
+    @derive {Inspect, only: [:timeouts, :disconnects]}
     defstruct auth: nil,
               vehicle_id: nil,
               timer: nil,
-              receiver: &IO.inspect/1,
+              receiver: nil,
               last_data: nil,
               timeouts: 0,
               disconnects: 0
@@ -26,7 +27,7 @@ defmodule TeslaApi.Stream do
 
   def start_link(args) do
     state = %State{
-      receiver: Keyword.get(args, :receiver, &Logger.debug(inspect(&1))),
+      receiver: Keyword.get(args, :receiver, fn _ -> :ok end),
       vehicle_id: Keyword.fetch!(args, :vehicle_id),
       auth: Keyword.fetch!(args, :auth)
     }
@@ -95,8 +96,8 @@ defmodule TeslaApi.Stream do
     {:close, %State{state | timeouts: t + 1}}
   end
 
-  def handle_info({:ssl, _, _} = msg, state) do
-    Logger.warning("Received unexpected message: #{inspect(msg)}")
+  def handle_info({:ssl, _, _}, state) do
+    Logger.warning("Unexpected TLS message on stream")
     {:ok, state}
   end
 
@@ -113,20 +114,29 @@ defmodule TeslaApi.Stream do
     state = %State{state | timer: timer}
 
     case Jason.decode(msg) do
-      {:ok, %{"msg_type" => "control:hello", "connection_timeout" => t}} ->
-        Logger.debug("control:hello – #{t}")
+      {:ok, %{"msg_type" => "control:hello"}} ->
+        Logger.debug("Stream handshake received")
         {:ok, state}
 
       {:ok, %{"msg_type" => "data:update", "tag" => ^tag, "value" => data}}
       when is_binary(data) ->
-        data =
-          Enum.zip([:time | @columns], String.split(data, ","))
-          |> Enum.into(%{})
-          |> Data.into!()
+        raw =
+          Enum.zip([:time | @columns], String.split(data, ",", parts: length(@columns) + 2))
+          |> Map.new()
 
-        state.receiver.(data)
+        case Data.decode(raw) do
+          {:ok, sample} ->
+            if state.last_data && DateTime.compare(sample.time, state.last_data.time) == :lt do
+              {:ok, state}
+            else
+              state.receiver.(sample)
+              {:ok, %State{state | last_data: sample, timeouts: 0, disconnects: 0}}
+            end
 
-        {:ok, %State{state | last_data: data, timeouts: 0, disconnects: 0}}
+          :error ->
+            Logger.warning("Ignoring malformed streaming sample")
+            {:ok, state}
+        end
 
       {:ok, %{"msg_type" => "data:error", "tag" => ^tag, "error_type" => "vehicle_disconnected"}} ->
         case state.disconnects do
@@ -162,15 +172,15 @@ defmodule TeslaApi.Stream do
             state.receiver.(:vehicle_offline)
 
           _ ->
-            Logger.error("Vehicle Error: #{v}")
+            Logger.error("Streaming API: vehicle error")
         end
 
         {:ok, state}
 
       {:ok, %{"msg_type" => "data:error", "tag" => ^tag, "error_type" => "client_error"} = msg} ->
         case msg do
-          %{"value" => "owner_api error:" <> _ = error} ->
-            Logger.warning("Streaming API Client Error: #{error}")
+          %{"value" => "owner_api error:" <> _} ->
+            Logger.warning("Streaming API: owner service error")
             {:close, state}
 
           %{"value" => "Can't validate token" <> _} ->
@@ -179,19 +189,20 @@ defmodule TeslaApi.Stream do
             {:ok, state}
 
           _ ->
-            raise "Client Error: #{inspect(msg)}"
+            Logger.warning("Streaming API: unrecognized client error")
+            {:close, state}
         end
 
-      {:ok, %{"msg_type" => "data:error", "tag" => ^tag, "error_type" => type, "value" => v}} ->
-        Logger.error("Error #{inspect(type)}: #{v}")
+      {:ok, %{"msg_type" => "data:error", "tag" => ^tag}} ->
+        Logger.error("Streaming API: data error")
         {:ok, state}
 
-      {:ok, msg} ->
-        Logger.warning("Unknown Message: #{inspect(msg, pretty: true)}")
+      {:ok, _} ->
+        Logger.warning("Unknown streaming message")
         {:ok, state}
 
-      {:error, reason} ->
-        Logger.error("Invalid data frame: #{inspect(reason)}")
+      {:error, _} ->
+        Logger.error("Invalid streaming frame")
         {:ok, state}
     end
   end
@@ -209,31 +220,14 @@ defmodule TeslaApi.Stream do
 
         {:reconnect, state}
 
-      {:remote, :closed} ->
+      {:remote, _} ->
         Logger.warning("WebSocket disconnected. Reconnecting …")
-
-        n
-        |> exp_backoff_ms(max_seconds: 10)
-        |> Process.sleep()
-
+        Process.sleep(exp_backoff_ms(n, max_seconds: 10))
         {:reconnect, %{state | last_data: nil}}
 
-      %WebSockex.ConnError{} = e ->
-        Logger.warning("Disconnected! #{Exception.message(e)} | #{n}")
-
-        n
-        |> exp_backoff_ms(min_seconds: 1)
-        |> Process.sleep()
-
-        {:reconnect, state}
-
-      %WebSockex.RequestError{} = e ->
-        Logger.warning("Disconnected! #{Exception.message(e)} | #{n}")
-
-        n
-        |> exp_backoff_ms(min_seconds: 1)
-        |> Process.sleep()
-
+      _ ->
+        Logger.warning("Stream connection failed, attempt #{n}")
+        Process.sleep(exp_backoff_ms(n, min_seconds: 1))
         {:reconnect, state}
     end
   end
@@ -242,13 +236,7 @@ defmodule TeslaApi.Stream do
   def terminate(:normal, _state), do: :ok
 
   def terminate(reason, _state) do
-    # https://github.com/Azolo/websockex/issues/51
-    with {exception, stacktrace} <- reason, true <- is_exception(exception) do
-      Logger.error(fn -> Exception.format(:error, exception, stacktrace) end)
-    else
-      _ -> Logger.error("Terminating: #{inspect(reason)}")
-    end
-
+    Logger.error("Streaming connection terminated: #{inspect(TeslaApi.Error.category(reason))}")
     :ok
   end
 
@@ -261,7 +249,9 @@ defmodule TeslaApi.Stream do
     min = Keyword.get(opts, :min_seconds, 0)
     max = Keyword.get(opts, :max_seconds, 30)
 
-    :math.pow(base, n) |> min(max) |> max(min) |> round() |> :timer.seconds()
+    # The maximum delay is reached long before this exponent. Bounding
+    # the exponent also keeps overnight timeouts from overflowing pow/2.
+    :math.pow(base, min(n, 32)) |> min(max) |> max(min) |> round() |> :timer.seconds()
   end
 
   defp cancel_timer(nil), do: :ok

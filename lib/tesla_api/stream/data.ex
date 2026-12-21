@@ -1,11 +1,45 @@
 defmodule TeslaApi.Stream.Data do
+  @derive {Inspect, only: [:time, :power, :shift_state]}
   defstruct ~w(time speed odometer soc elevation est_heading est_lat est_lng power shift_state range
                est_range heading)a
 
+  # An explicit empty power field is a valid idle signal. A truncated frame
+  # or unreadable number is not an idle signal and must not change the probe.
+  def decode(%{time: time, power: power, shift_state: shift} = raw)
+      when byte_size(time) in 1..16 and shift in ["", "P", "D", "N", "R"] do
+    with {ms, ""} when ms > 0 <- Integer.parse(time),
+         true <- ms <= System.system_time(:millisecond) + 5000,
+         {:ok, dt} <- DateTime.from_unix(ms, :millisecond),
+         sample = into(Map.put(raw, :time, dt)),
+         true <- power == "" or is_number(sample.power),
+         true <- valid_position?(sample) do
+      {:ok, sample}
+    else
+      _ -> :error
+    end
+  end
+
+  def decode(_), do: :error
+
+  # Retain the original converter for callers with a complete, trusted map.
   def into!(raw) do
+    raw
+    |> Map.update(:time, nil, fn value ->
+      value |> String.to_integer() |> DateTime.from_unix!(:millisecond)
+    end)
+    |> into()
+  end
+
+  defp valid_position?(%{shift_state: s, est_lat: lat, est_lng: lng}) when s in ~w(D N R),
+    do:
+      is_number(lat) and is_number(lng) and lat >= -90 and lat <= 90 and lng >= -180 and
+        lng <= 180
+
+  defp valid_position?(_), do: true
+
+  defp into(raw) do
     data =
       raw
-      |> Map.update(:time, nil, &to_dt/1)
       |> Map.update(:elevation, nil, &to_i/1)
       |> Map.update(:est_heading, nil, &to_i/1)
       |> Map.update(:est_lat, nil, &to_f/1)
@@ -36,11 +70,5 @@ defmodule TeslaApi.Stream.Data do
       {f, ""} -> f
       _ -> nil
     end
-  end
-
-  defp to_dt(str) when is_binary(str) do
-    str
-    |> String.to_integer()
-    |> DateTime.from_unix!(:millisecond)
   end
 end
