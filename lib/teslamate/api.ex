@@ -44,7 +44,25 @@ defmodule TeslaMate.Api do
         |> handle_result(name)
       end
     end
+    |> status_response()
   end
+
+  # A proxy may append cached detail fields to the status endpoint. These
+  # are not proof of activity, and must not bypass the collector's probe.
+  defp status_response({:ok, %TeslaApi.Vehicle{} = vehicle}) do
+    {:ok,
+     %{
+       vehicle
+       | drive_state: nil,
+         charge_state: nil,
+         climate_state: nil,
+         vehicle_state: nil,
+         vehicle_config: nil,
+         gui_settings: nil
+     }}
+  end
+
+  defp status_response(result), do: result
 
   def get_vehicle_with_state(name \\ @name, id) do
     if name == @name and TeslaMate.TeslaFleet.fleet_collector?(id) do

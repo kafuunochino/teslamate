@@ -6,7 +6,8 @@ defmodule TeslaMate.Vehicles do
   alias __MODULE__.Vehicle
   alias TeslaMate.Settings.CarSettings
   alias TeslaMate.Log.Car
-  alias TeslaMate.Log
+  alias TeslaMate.{Log, Repo}
+  import Ecto.Query, only: [from: 2]
 
   @name __MODULE__
 
@@ -90,6 +91,41 @@ defmodule TeslaMate.Vehicles do
     end
   end
 
+  # A changed Owner API ID affects one car. Reconcile the stable VIN and
+  # leave every other collector, open drive and sleep timer untouched.
+  def rediscover(%Car{fleet_api: false, vin: vin} = car) when is_binary(vin) do
+    with {:ok, vehicles} <- TeslaMate.Api.list_vehicles(),
+         %TeslaApi.Vehicle{id: eid, vehicle_id: vid}
+         when is_integer(eid) and eid > 0 and
+                is_integer(vid) and vid > 0 and (eid != car.eid or vid != car.vid) <-
+           Enum.find(vehicles, &(&1.vin == vin)) do
+      Repo.transaction(fn ->
+        current =
+          Repo.one(
+            from c in Car,
+              where:
+                c.id == ^car.id and c.vin == ^vin and
+                  not c.fleet_api and is_nil(c.account_archived_at),
+              lock: "FOR UPDATE"
+          )
+
+        if is_nil(current), do: Repo.rollback(:unavailable)
+        current = Repo.preload(current, :settings)
+        unless current.settings.enabled, do: Repo.rollback(:disabled)
+
+        case Log.update_car(current, %{eid: eid, vid: vid}) do
+          {:ok, updated} -> updated
+          {:error, _} -> Repo.rollback(:conflict)
+        end
+      end)
+    else
+      {:error, :too_many_request, _} = limited -> limited
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  def rediscover(_), do: {:error, :unavailable}
+
   def kill do
     Logger.warning("Restarting #{__MODULE__} supervisor")
     __MODULE__ |> Process.whereis() |> Process.exit(:kill)
@@ -136,7 +172,16 @@ defmodule TeslaMate.Vehicles do
     children =
       opts
       |> Keyword.get_lazy(:vehicles, &list_vehicles!/0)
-      |> Enum.map(&{Keyword.get(opts, :vehicle, Vehicle), car: create_or_update!(&1)})
+      |> Enum.flat_map(fn vehicle ->
+        case create_or_update(vehicle) do
+          {:ok, car} ->
+            [{Keyword.get(opts, :vehicle, Vehicle), car: car}]
+
+          {:error, _} ->
+            Logger.warning("Skipping vehicle with missing or conflicting identifiers")
+            []
+        end
+      end)
       |> Enum.uniq_by(fn {_mod, car: %Car{id: id}} -> id end)
       |> Enum.filter(fn {_mod, car: %Car{settings: settings, account_archived_at: at}} ->
         settings.enabled and is_nil(at)
@@ -201,42 +246,61 @@ defmodule TeslaMate.Vehicles do
       end)
 
     if vehicles != [] do
-      Logger.warning("Using fallback vehicles:\n\n#{inspect(vehicles, pretty: true)}")
+      Logger.warning("Using #{length(vehicles)} saved vehicle(s) for discovery")
     end
 
     vehicles
   end
 
   def create_or_update!(%TeslaApi.Vehicle{} = vehicle) do
-    unless is_nil(name = vehicle.display_name), do: Logger.info("Starting logger for '#{name}'")
+    {:ok, car} = create_or_update(vehicle)
+    car
+  end
 
-    {:ok, %Car{} = car} =
-      with nil <- Log.get_car_by(vin: vehicle.vin),
-           nil <- Log.get_car_by(vid: vehicle.vehicle_id),
-           nil <- Log.get_car_by(eid: vehicle.id) do
-        settings =
-          case Vehicle.identify(vehicle) do
-            {:ok, %{model: m, trim_badging: trim_badging, marketing_name: marketing_name}}
-            when m in ["S", "X"] and (trim_badging == nil or is_binary(marketing_name)) ->
-              %CarSettings{suspend_min: 12}
+  defp create_or_update(%TeslaApi.Vehicle{vin: vin} = vehicle)
+       when is_binary(vin) and vin != "" do
+    car =
+      Log.get_car_by(vin: vin) || Log.get_car_by(vid: vehicle.vehicle_id) ||
+        Log.get_car_by(eid: vehicle.id) || new_car(vehicle)
 
-            {:ok, %{model: m}} when m in ["3", "Y"] ->
-              %CarSettings{suspend_min: 12}
+    # Older releases used a placeholder VIN for existing history. Those
+    # cars can still be matched by VID/EID. Never replace another real VIN.
+    if car.vin in [nil, vin] or car.vin == "__legacy_null_vin__:#{car.id}" do
+      name =
+        case vehicle.display_name do
+          value when is_binary(value) and value != "" -> value
+          _ -> car.name
+        end
 
-            _ ->
-              %CarSettings{}
-          end
-
-        %Car{settings: settings}
-      end
+      car
       |> Car.changeset(%{
-        name: vehicle.display_name,
-        eid: vehicle.id,
-        vid: vehicle.vehicle_id,
-        vin: vehicle.vin
+        name: name,
+        eid: vehicle.id || car.eid,
+        vid: vehicle.vehicle_id || car.vid,
+        vin: vin
       })
       |> Log.create_or_update_car()
+    else
+      {:error, :vehicle_mismatch}
+    end
+  end
 
-    car
+  defp create_or_update(_), do: {:error, :missing_vin}
+
+  defp new_car(vehicle) do
+    settings =
+      case Vehicle.identify(vehicle) do
+        {:ok, %{model: m, trim_badging: trim_badging, marketing_name: marketing_name}}
+        when m in ["S", "X"] and (trim_badging == nil or is_binary(marketing_name)) ->
+          %CarSettings{suspend_min: 12}
+
+        {:ok, %{model: m}} when m in ["3", "Y"] ->
+          %CarSettings{suspend_min: 12}
+
+        _ ->
+          %CarSettings{}
+      end
+
+    %Car{settings: settings}
   end
 end

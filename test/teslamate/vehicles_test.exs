@@ -123,6 +123,39 @@ defmodule TeslaMate.VehiclesTest do
     end
   end
 
+  describe "isolated vehicle discovery" do
+    alias TeslaMate.{Api, Log}
+    import Mock
+
+    test "a matching VIN updates only changed IDs and keeps the saved name and settings" do
+      {:ok, first} = Log.create_car(%{eid: 2911, vid: 2912, vin: "car-a", name: "紫苏"})
+      {:ok, other} = Log.create_car(%{eid: 2921, vid: 2922, vin: "car-b"})
+      candidate = %TeslaApi.Vehicle{vin: first.vin, id: 2931, vehicle_id: 2932}
+
+      with_mock Api, list_vehicles: fn -> {:ok, [candidate]} end do
+        assert {:ok, updated} = Vehicles.rediscover(first)
+        assert updated.id == first.id and updated.name == "紫苏"
+        assert updated.eid == 2931 and updated.vid == 2932
+        assert updated.settings.id == first.settings_id
+        assert {:error, :unavailable} = Vehicles.rediscover(other)
+        assert Log.get_car!(other.id).eid == other.eid
+        assert {:error, :unavailable} = Vehicles.rediscover(updated)
+      end
+    end
+
+    test "legacy placeholder is matched by VID, without erasing saved names or replacing a real VIN" do
+      {:ok, old} = Log.create_car(%{eid: 191, vid: 192, vin: "temporary", name: "山岚"})
+      {:ok, _} = Log.update_car(old, %{vin: "__legacy_null_vin__:#{old.id}"})
+      vehicle = %TeslaApi.Vehicle{vin: "real-history", id: 198, vehicle_id: 192}
+      assert %{id: id, name: "山岚", vin: "real-history"} = Vehicles.create_or_update!(vehicle)
+      assert id == old.id
+
+      conflict = %{vehicle | vin: "different-vin"}
+      assert {:ok, {_, []}} = Vehicles.init(vehicles: [conflict, %{vehicle | vin: nil}])
+      assert Log.get_car!(id).vin == "real-history"
+    end
+  end
+
   describe "car settings" do
     alias TeslaMate.Settings.CarSettings
     alias TeslaApi.Vehicle.State.VehicleConfig

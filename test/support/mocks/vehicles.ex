@@ -10,6 +10,7 @@ defmodule VehiclesMock do
     GenServer.start_link(__MODULE__, opts, name: Keyword.fetch!(opts, :name))
   end
 
+  def rediscover(name, car), do: GenServer.call(name, {:rediscover, car.id})
   def kill(name), do: GenServer.call(name, :kill)
   def restart(name), do: GenServer.call(name, :restart)
 
@@ -28,6 +29,11 @@ defmodule VehiclesMock do
   def handle_call({:subscribe_to_summary, _car_id} = action, _from, %State{pid: pid} = state) do
     send(pid, {VehiclesMock, action})
     {:reply, :ok, state}
+  end
+
+  def handle_call({:rediscover, id}, _from, %State{pid: pid} = state) do
+    send(pid, {VehiclesMock, {:rediscover, id}})
+    {:reply, {:error, :unavailable}, state}
   end
 
   def handle_call(:kill, _from, %State{pid: pid} = state) do

@@ -39,4 +39,16 @@ defmodule TeslaApi.VehicleTest do
       assert [endpoints: "charge_state;" <> _] = env.query
     end
   end
+
+  test "a missing or invalid rate limit delay cannot crash or start a tight loop" do
+    for {header, seconds} <- [{nil, 300}, {"-1", 300}, {"bad", 300}, {"0", 300}, {"1350", 1350}] do
+      headers = if header, do: [{"retry-after", header}], else: []
+
+      with_mock Tesla.Adapter.Finch,
+        call: fn env, _ -> {:ok, %{env | status: 429, headers: headers}} end do
+        assert {:error, %TeslaApi.Error{reason: :too_many_request, message: ^seconds}} =
+                 Vehicle.get(%Auth{token: "test"}, 42)
+      end
+    end
+  end
 end

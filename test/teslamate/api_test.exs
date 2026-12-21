@@ -39,11 +39,23 @@ defmodule TeslaMate.ApiTest do
        end,
        get: fn auth, id ->
          send(pid, {TeslaApi.Vehicle, {:get, auth, id}})
-         {:ok, %TeslaApi.Vehicle{id: id}}
+
+         {:ok,
+          %TeslaApi.Vehicle{
+            id: id,
+            state: "online",
+            drive_state: %TeslaApi.Vehicle.State.Drive{power: 5}
+          }}
        end,
        get_with_state: fn auth, id ->
          send(pid, {TeslaApi.Vehicle, {:get_with_state, auth, id}})
-         {:ok, %TeslaApi.Vehicle{id: id}}
+
+         {:ok,
+          %TeslaApi.Vehicle{
+            id: id,
+            state: "online",
+            drive_state: %TeslaApi.Vehicle.State.Drive{power: 5}
+          }}
        end
      ]}
   end
@@ -222,7 +234,9 @@ defmodule TeslaMate.ApiTest do
         assert_receive {TeslaApi.Auth, {:refresh, _}}
         assert_receive {AuthMock, {:save, %TeslaApi.Auth{}}}
 
-        assert {:ok, %TeslaApi.Vehicle{id: 0}} = Api.get_vehicle(name, 0)
+        assert {:ok, %TeslaApi.Vehicle{id: 0, state: "online", drive_state: nil}} =
+                 Api.get_vehicle(name, 0)
+
         assert_receive {TeslaApi.Vehicle, {:get, %TeslaApi.Auth{}, 0}}
 
         refute_receive _
@@ -235,7 +249,9 @@ defmodule TeslaMate.ApiTest do
         assert_receive {TeslaApi.Auth, {:refresh, _}}
         assert_receive {AuthMock, {:save, %TeslaApi.Auth{}}}
 
-        assert {:ok, %TeslaApi.Vehicle{id: 0}} = Api.get_vehicle_with_state(name, 0)
+        assert {:ok, %TeslaApi.Vehicle{id: 0, drive_state: %{power: 5}}} =
+                 Api.get_vehicle_with_state(name, 0)
+
         assert_receive {TeslaApi.Vehicle, {:get_with_state, %TeslaApi.Auth{}, 0}}
 
         refute_receive _

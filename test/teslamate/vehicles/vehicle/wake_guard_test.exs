@@ -43,6 +43,81 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
     end
   end
 
+  test "startup probe reports pending and persists the first confirmed offline state", %{
+    test: name
+  } do
+    events = [
+      {:get_vehicle, {:ok, @light}},
+      {:get_vehicle, {:ok, %TeslaApi.Vehicle{state: "offline"}}}
+    ]
+
+    :ok = start_vehicle(name, events, settings: %{use_streaming_api: false})
+    assert_receive {:pubsub, {:broadcast, _, _, %{checking_activity: true}}}
+    assert_receive {:start_state, _, :offline, []}
+    assert_receive {:pubsub, {:broadcast, _, _, %{state: :offline, checking_activity: false}}}
+    refute_received {:insert_position, _, _}
+  end
+
+  test "an unavailable parked snapshot re-enters status-only confirmation" do
+    current = online_event(System.os_time(:millisecond))
+
+    assert {:next_state, {:suspended, :online}, probe, actions} =
+             response(data(last_response: current), {:ok, @light}, :online)
+
+    assert is_integer(probe.online_since)
+    assert probe.pre_online_check != :confirmed_real
+    assert {:state_timeout, 30, :fetch} in actions
+  end
+
+  test "a silent stream keeps the window but cannot confirm on its own" do
+    state = {:asleep, 30}
+    start = System.monotonic_time(:millisecond) - 185_000
+    current = data(stream_pid: self(), pre_online_check: :probing, online_since: start)
+
+    assert {:keep_state, ^current} =
+             Vehicle.handle_event(:info, {:stream, :inactive}, state, current)
+
+    assert {:keep_state, confirmed, _} = response(current, {:ok, @light}, state)
+    assert confirmed.pre_online_check == :confirmed_real
+  end
+
+  @tag :capture_log
+  test "a delayed stream cannot wake a suspended car" do
+    state = {:suspended, :online}
+
+    probe =
+      data(
+        stream_pid: self(),
+        last_response: online_event(System.os_time(:millisecond) - 180_000)
+      )
+
+    for offset <- [-130, 120] do
+      assert :keep_state_and_data = Vehicle.handle_event(:info, stream(-15, offset), state, probe)
+    end
+  end
+
+  test "suspend cannot bypass an auth failure, in-flight fetch or retry window" do
+    from = {self(), make_ref()}
+
+    assert {:keep_state_and_data, {:reply, ^from, {:error, :collector_unavailable}}} =
+             Vehicle.handle_event(
+               {:call, from},
+               :suspend_logging,
+               :start,
+               data(awaiting_auth?: true)
+             )
+
+    task = %Task{ref: make_ref(), owner: self(), pid: self(), mfa: {Vehicle, :handle_event, 4}}
+
+    assert {:keep_state_and_data, {:reply, ^from, {:error, :busy}}} =
+             Vehicle.handle_event({:call, from}, :suspend_logging, :online, data(task: task))
+
+    rate = data(retry_at: System.monotonic_time(:millisecond) + 60_000)
+
+    assert {:keep_state_and_data, {:reply, ^from, {:error, :too_many_request}}} =
+             Vehicle.handle_event({:call, from}, :suspend_logging, :online, rate)
+  end
+
   test "a failed detail request cannot loop on a light online response", %{test: name} do
     events = [
       {:get_vehicle, {:ok, @light}},

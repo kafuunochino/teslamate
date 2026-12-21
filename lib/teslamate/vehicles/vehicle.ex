@@ -12,7 +12,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
   alias TeslaApi.Vehicle.State.{Climate, VehicleState, Drive, Charge, VehicleConfig}
   alias TeslaApi.{Stream, Vehicle}
 
-  import Core.Dependency, only: [call: 3, call: 2]
+  import Core.Dependency, only: [call: 3]
 
   defmodule Data do
     defstruct car: nil,
@@ -367,30 +367,25 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:keep_state_and_data, {:reply, from, {:error, :charging_in_progress}}}
   end
 
-  def handle_event({:call, from}, :suspend_logging, _online, %Data{car: car} = data) do
-    with {:ok, vehicle} <- fetch_strict(car.eid, data.deps),
-         :ok <- can_fall_asleep(vehicle, data) do
-      Logger.info("Suspending logging [Triggered manually]", car_id: car.id)
+  # Never issue a second vehicle_data read to pause a collector while
+  # starting, waiting on a request or observing a server Retry-After.
+  def handle_event({:call, _}, :suspend_logging, :start, %Data{task: %Task{}}) do
+    {:keep_state_and_data, :postpone}
+  end
 
-      {:ok, _pos} = call(data.deps.log, :insert_position, [car, create_position(vehicle, data)])
+  def handle_event({:call, from}, :suspend_logging, :start, _data) do
+    {:keep_state_and_data, {:reply, from, {:error, :collector_unavailable}}}
+  end
 
-      suspend_min =
-        case {data.car.settings, streaming?(data)} do
-          {%CarSettings{use_streaming_api: true}, true} -> 30
-          {%CarSettings{suspend_min: s}, _} -> s
-        end
+  def handle_event({:call, from}, :suspend_logging, :online, %Data{task: %Task{}}) do
+    {:keep_state_and_data, {:reply, from, {:error, :busy}}}
+  end
 
-      {:next_state, {:suspended, :online},
-       %Data{data | last_state_change: DateTime.utc_now(), last_response: vehicle, task: nil},
-       [
-         {:reply, from, :ok},
-         broadcast_fetch(false),
-         broadcast_summary(),
-         schedule_fetch(suspend_min, :minutes, data)
-       ]}
+  def handle_event({:call, from}, :suspend_logging, :online, %Data{car: car} = data) do
+    if retry_pending?(data) do
+      {:keep_state_and_data, {:reply, from, {:error, :too_many_request}}}
     else
-      {:error, reason} ->
-        {:keep_state_and_data, {:reply, from, {:error, reason}}}
+      pause_online(from, car, data)
     end
   end
 
@@ -545,19 +540,42 @@ defmodule TeslaMate.Vehicles.Vehicle do
         :ok = :fuse.melt(fuse_name(:api_error, data.car.id))
         :ok = :fuse.melt(fuse_name)
 
-        with :blown <- :fuse.ask(fuse_name, :sync) do
-          true = call(data.deps.vehicles, :kill)
+        actions = [broadcast_fetch(false), broadcast_summary()]
+
+        if :fuse.ask(fuse_name, :sync) == :blown do
+          task =
+            Task.async(fn ->
+              {:rediscovered, call(data.deps.vehicles, :rediscover, [data.car])}
+            end)
+
+          {:keep_state, %{data | task: task}, actions}
+        else
+          {:keep_state, data, [schedule_fetch(30, data) | actions]}
         end
 
-        {:keep_state, data,
-         [broadcast_fetch(false), broadcast_summary(), schedule_fetch(30, data)]}
+      {:rediscovered, {:ok, %Car{id: id} = car}} when id == data.car.id ->
+        :ok = :fuse.reset(fuse_name(:vehicle_not_found, id))
+        :ok = :fuse.reset(fuse_name(:api_error, id))
+        :ok = disconnect_stream(data)
+        Logger.info("Vehicle identifiers updated", car_id: id)
+
+        {:keep_state, %{data | car: car, stream_pid: nil, status_only?: true},
+         [broadcast_summary(), schedule_fetch(0, data)]}
+
+      {:rediscovered, error} ->
+        seconds =
+          case error do
+            {:error, :too_many_request, seconds} -> max(seconds, 600)
+            _ -> 600
+          end
+
+        {:keep_state, backoff(data, seconds),
+         [broadcast_summary(), schedule_fetch(seconds, data)]}
 
       {:error, :too_many_request, retry_after} ->
         Logger.error("Too many request / Retry after #{retry_after} seconds", car_id: data.car.id)
 
-        retry_at = System.monotonic_time(:millisecond) + fetch_timeout(retry_after, :seconds)
-
-        {:keep_state, %{data | retry_at: retry_at},
+        {:keep_state, backoff(data, retry_after),
          [broadcast_fetch(false), broadcast_summary(), schedule_fetch(retry_after, data)]}
 
       {:error, reason} ->
@@ -586,9 +604,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
   def handle_event(:info, {:stream, %Stream.Data{} = sample}, {state, _}, %Data{} = data)
       when state in [:asleep, :offline] do
     cond do
-      not streaming?(data) or not match?(%DateTime{}, sample.time) or
-        DateTime.diff(DateTime.utc_now(), sample.time) not in -5..30 or
-          stale?(sample, data.last_response) ->
+      not streaming?(data) or not fresh_sample?(sample) or stale?(sample, data.last_response) ->
         :keep_state_and_data
 
       is_nil(sample.power) ->
@@ -605,9 +621,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(:info, {:stream, :inactive}, {state, _}, %Data{} = data)
       when state in [:asleep, :offline] do
-    # Silence is not evidence of a wake-up. In particular it must not
-    # promote a previously observed nil-power subsystem check.
-    {:keep_state, %{data | pre_online_check: :confirmed_fake}}
+    # A quiet stream carries no new evidence. Keep an explicit nil-power
+    # veto, or continue counting consecutive light online observations.
+    {:keep_state, data}
   end
 
   #### Online
@@ -704,7 +720,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
         {:suspended, prev_state},
         %Data{} = data
       ) do
-    stale_stream_data? = stale?(stream_data, data.last_response)
+    stale_stream_data? =
+      not streaming?(data) or not fresh_sample?(stream_data) or
+        stale?(stream_data, data.last_response)
 
     case stream_data do
       %Stream.Data{} when stale_stream_data? ->
@@ -771,9 +789,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       1000 -> :continue
     end
 
-    {:ok, pid} = connect_stream(data)
-
-    {:keep_state, %{data | stream_pid: pid}}
+    {:keep_state, %{data | stream_pid: try_stream(data)}}
   end
 
   def handle_event(:info, {:stream, msg}, _state, data)
@@ -831,8 +847,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
         {%CarSettings{use_streaming_api: true}, state, %Data{stream_pid: nil}}
         when state in [:online, :driving, :suspended] ->
-          {:ok, pid} = connect_stream(data)
-          pid
+          try_stream(data)
 
         {%CarSettings{}, _state, %Data{}} ->
           nil
@@ -861,10 +876,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(event, :fetch, state, %Data{task: nil} = data)
       when event in [:state_timeout, :internal] do
-    now = System.monotonic_time(:millisecond)
-
-    if is_integer(data.retry_at) and data.retry_at > now do
-      {:keep_state, reset_probe(data), {:state_timeout, data.retry_at - now, :fetch}}
+    if retry_pending?(data) do
+      wait = max(data.retry_at - System.monotonic_time(:millisecond), 0)
+      {:keep_state, reset_probe(data), {:state_timeout, wait, :fetch}}
     else
       task = Task.async(fn -> fetch(data, expected_state: state) end)
       # Consume confirmation once. A 408 followed by a light "online"
@@ -963,6 +977,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
     Logger.info("Start / :online", car_id: data.car.id)
 
     {:ok, attrs} = identify(vehicle)
+    attrs = Map.reject(attrs, fn {_key, value} -> value in [nil, ""] end)
 
     opts =
       case data do
@@ -988,8 +1003,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
     stream_pid =
       case data do
         %Data{stream_pid: nil, car: %Car{settings: %CarSettings{use_streaming_api: true}}} ->
-          {:ok, pid} = connect_stream(data)
-          pid
+          try_stream(data)
 
         %Data{stream_pid: pid} when is_pid(pid) ->
           pid
@@ -1412,6 +1426,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   #### :asleep / :offline
 
+  def handle_event(:internal, {:update, {:offline, _}} = event, {:offline, :pending}, data),
+    do: confirm_status(data, event)
+
   def handle_event(:internal, {:update, {state, _}}, {state, interval}, data)
       when state in [:asleep, :offline] do
     limit = asleep_interval()
@@ -1505,6 +1522,45 @@ defmodule TeslaMate.Vehicles.Vehicle do
     end
   end
 
+  defp retry_pending?(%Data{retry_at: at}),
+    do: is_integer(at) and at > System.monotonic_time(:millisecond)
+
+  defp backoff(data, seconds) do
+    retry_at = System.monotonic_time(:millisecond) + fetch_timeout(seconds, :seconds)
+    %{reset_probe(data) | retry_at: retry_at}
+  end
+
+  defp pause_online(from, car, %Data{} = data) do
+    with {:ok, vehicle} <- fetch_strict(car.eid, data.deps),
+         :ok <- can_fall_asleep(vehicle, data) do
+      Logger.info("Suspending logging [Triggered manually]", car_id: car.id)
+
+      {:ok, _pos} = call(data.deps.log, :insert_position, [car, create_position(vehicle, data)])
+
+      suspend_min =
+        case {data.car.settings, streaming?(data)} do
+          {%CarSettings{use_streaming_api: true}, true} -> 30
+          {%CarSettings{suspend_min: s}, _} -> s
+        end
+
+      {:next_state, {:suspended, :online},
+       %Data{data | last_state_change: DateTime.utc_now(), last_response: vehicle, task: nil},
+       [
+         {:reply, from, :ok},
+         broadcast_fetch(false),
+         broadcast_summary(),
+         schedule_fetch(suspend_min, :minutes, data)
+       ]}
+    else
+      {:error, {:too_many_request, seconds} = reason} ->
+        {:keep_state, backoff(data, seconds),
+         [{:reply, from, {:error, reason}}, schedule_fetch(seconds, data)]}
+
+      {:error, reason} ->
+        {:keep_state_and_data, {:reply, from, {:error, reason}}}
+    end
+  end
+
   defp reset_probe(%Data{} = data), do: %{data | online_since: nil, pre_online_check: :idle}
 
   defp observe_online(:start, vehicle, data) do
@@ -1513,12 +1569,22 @@ defmodule TeslaMate.Vehicles.Vehicle do
         do: restore_last_known_values(vehicle, data),
         else: {data.last_response, data.geofence}
 
-    state = {:offline, asleep_interval()}
+    # This is only a provisional state. Persist the first confirmed offline
+    # response just like an initial asleep response.
+    state = {:offline, :pending}
 
     {:keep_state, updated, actions} =
       observe_online(state, vehicle, %{data | last_response: last, geofence: fence})
 
     {:next_state, state, updated, actions}
+  end
+
+  defp observe_online(:online, vehicle, data) do
+    # A parked car may be going to sleep during a detail read. Even if
+    # the list API still says "online", return to status-only checks.
+    state = {:suspended, :online}
+    {:keep_state, updated, actions} = observe_online(state, vehicle, data)
+    {:next_state, state, %{updated | last_state_change: DateTime.utc_now()}, actions}
   end
 
   defp observe_online({state, _}, _vehicle, data) when state in [:asleep, :offline, :suspended] do
@@ -1530,10 +1596,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
           data
 
         data.car.settings.use_streaming_api and not streaming?(data) ->
-          case connect_stream(data) do
-            {:ok, pid} -> %{data | stream_pid: pid, pre_online_check: :probing}
-            _ -> reset_probe(%{data | stream_pid: nil})
-          end
+          check = if data.pre_online_check == :idle, do: :probing, else: data.pre_online_check
+          %{data | stream_pid: try_stream(data), pre_online_check: check}
 
         true ->
           data
@@ -1554,8 +1618,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
       {:keep_state, %{data | pre_online_check: :confirmed_real},
        [broadcast_fetch(false), schedule_fetch(0, data)]}
     else
-      {:keep_state, %{data | online_since: data.online_since || now},
-       [broadcast_fetch(false), schedule_fetch(asleep_interval(), data)]}
+      actions = [broadcast_fetch(false), schedule_fetch(asleep_interval(), data)]
+      actions = if is_nil(data.online_since), do: [broadcast_summary() | actions], else: actions
+      {:keep_state, %{data | online_since: data.online_since || now}, actions}
     end
   end
 
@@ -1589,8 +1654,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
         call(deps.api, :get_vehicle, [car.eid])
 
       true ->
-        # Imports and providers that already return full vehicle state do
-        # not need a wake probe. Normal list/status responses omit it.
+        # Preserve the paired status/detail contract for offline imports
+        # and snapshot providers. Live Api.get_vehicle/1 is status-only.
         with {:ok, %Vehicle{state: "online"} = vehicle} <- call(deps.api, :get_vehicle, [car.eid]) do
           if data.import? or
                match?(
@@ -2015,7 +2080,23 @@ defmodule TeslaMate.Vehicles.Vehicle do
     last_response_time != nil and DateTime.compare(last_response_time, stream_data.time) == :gt
   end
 
+  defp fresh_sample?(%Stream.Data{time: %DateTime{} = time}),
+    do: DateTime.diff(DateTime.utc_now(), time) in -5..30
+
+  defp fresh_sample?(_), do: false
+
   defp streaming?(%Data{stream_pid: pid}), do: is_pid(pid) and Process.alive?(pid)
+
+  # Fleet has no legacy streaming credentials. Also handle old saved
+  # preferences and transient stream errors without restarting this logger.
+  defp try_stream(%Data{car: %Car{fleet_api: true}}), do: nil
+
+  defp try_stream(%Data{} = data) do
+    case connect_stream(data) do
+      {:ok, pid} -> pid
+      _ -> nil
+    end
+  end
 
   defp connect_stream(%Data{car: car} = data) do
     Logger.info("Stream connecting ...", car_id: car.id)
@@ -2045,8 +2126,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
   defp maybe_reconnect_stream(%Data{car: %Car{settings: settings}} = data) do
     case {settings, streaming?(data)} do
       {%CarSettings{use_streaming_api: true}, false} ->
-        {:ok, pid} = connect_stream(data)
-        %Data{data | stream_pid: pid}
+        %Data{data | stream_pid: try_stream(data)}
 
       {%CarSettings{}, _} ->
         data

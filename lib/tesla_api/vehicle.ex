@@ -113,17 +113,9 @@ defmodule TeslaApi.Vehicle do
       %Tesla.Env{status: 408, body: %{"error" => "vehicle unavailable:" <> _}} = env ->
         {:error, %Error{reason: :vehicle_unavailable, env: env}}
 
-      %Tesla.Env{status: 429, headers: headers} ->
-        retry_after =
-          case Enum.find(headers, fn {key, _value} -> key == "retry-after" end) do
-            nil ->
-              "300"
-
-            {"retry-after", value} ->
-              value
-          end
-
-        {:error, %Error{reason: :too_many_request, message: String.to_integer(retry_after)}}
+      %Tesla.Env{status: 429} = response ->
+        value = Tesla.get_header(response, "retry-after")
+        {:error, %Error{reason: :too_many_request, message: retry_seconds(value)}}
 
       %Tesla.Env{status: 403, body: %{"error" => "account disabled: EXCEEDED_LIMIT"}} ->
         # Tesla sends no retry-after header for this error, so back off for 15
@@ -148,4 +140,15 @@ defmodule TeslaApi.Vehicle do
   defp handle_response({:error, reason}, _opts) do
     {:error, %Error{reason: :unknown, message: reason}}
   end
+
+  # Retry-After may be missing or an HTTP date rather than seconds.
+  # Never schedule a tight retry loop on a malformed or zero delay.
+  defp retry_seconds(value) when is_binary(value) and byte_size(value) <= 10 do
+    case Integer.parse(value) do
+      {n, ""} when n > 0 -> min(n, 4_294_967)
+      _ -> 300
+    end
+  end
+
+  defp retry_seconds(_), do: 300
 end

@@ -165,6 +165,7 @@ defmodule TeslaMateWeb.CarLive.Summary do
   defp error_to_str(:user_present), do: gettext("Driver present")
   defp error_to_str(:downloading_update), do: gettext("Downloading update")
   defp error_to_str(:update_in_progress), do: gettext("Update in progress")
+  defp error_to_str(:busy), do: "正在采集车辆数据，请稍后再试"
   defp error_to_str(:collector_unavailable), do: "采集器已暂停或不可用"
   defp error_to_str(:too_many_request), do: "已达请求频率上限，请稍后重试"
   defp error_to_str(:timeout), do: gettext("Timeout")

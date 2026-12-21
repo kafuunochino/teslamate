@@ -210,7 +210,7 @@ defmodule TeslaMate.Vehicles.VehicleTest do
 
   describe "error handling" do
     @tag :capture_log
-    test "restarts if the eid changed", %{test: name} do
+    test "repeated 404s rediscover just the affected vehicle", %{test: name} do
       now_ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
 
       events = [
@@ -230,8 +230,10 @@ defmodule TeslaMate.Vehicles.VehicleTest do
       # Too many errors
       assert_receive {:pubsub, {:broadcast, _, _, %Summary{state: :online, healthy: false}}}
 
-      # Killed
-      assert_receive {VehiclesMock, :kill}
+      id = car.id
+      assert_receive {VehiclesMock, {:rediscover, ^id}}
+      refute_received {VehiclesMock, :kill}
+      assert Process.alive?(Process.whereis(name))
     end
 
     @tag :capture_log
