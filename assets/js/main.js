@@ -109,7 +109,7 @@ function syncSidebarNavigation() {
   // Read only the selection already authorized and rendered by the server.
   // Keep the car across report links without writing it to browser storage.
   const selection = document.querySelector("[data-current-car]")?.dataset.currentCar;
-  const dashboard = /^\/(dashboard|driving|trips|battery|charging|analysis|sleep)$/;
+  const dashboard = /^\/(dashboard|driving|trips|battery|charging|analysis|calendar|sleep)$/;
   document.querySelectorAll(".sidebar-nav a[href], .mobile-tabs a[href], .sidebar-brand a[href]").forEach((link) => {
     const target = new URL(link.href, window.location.href);
     const route = target.pathname.replace(/\/+$/, "") || "/";

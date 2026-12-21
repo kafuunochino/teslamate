@@ -772,7 +772,8 @@ defmodule TeslaMate.Fleet do
 
   ## Query helpers
 
-  defp resolve_vehicle(user, requested_car_id) do
+  @doc "Resolve a dashboard selection from the currently authorized cars."
+  def resolve_vehicle(%User{} = user, requested_car_id) do
     cars = Accounts.list_accessible_cars(user)
 
     requested_id = Repo.parse_id(requested_car_id, :smallint)

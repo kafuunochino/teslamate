@@ -2181,6 +2181,7 @@ img.leaflet-tile {
 @include meta.load-css("./sleep");
 @include meta.load-css("./history");
 @include meta.load-css("./analysis");
+@include meta.load-css("./calendar");
 @include meta.load-css("./auth");
 @include meta.load-css("./management");
 @include meta.load-css("./operations");
