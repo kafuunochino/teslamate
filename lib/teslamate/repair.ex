@@ -4,149 +4,138 @@ defmodule TeslaMate.Repair do
   require Logger
   import Ecto.Query
 
-  alias TeslaMate.Log.{Drive, Position, ChargingProcess}
+  alias TeslaMate.Log.{Drive, ChargingProcess}
   alias TeslaMate.Locations.Address
   alias TeslaMate.{Repo, Locations}
 
   defmodule State do
-    defstruct [:limit]
+    defstruct [:limit, :interval, :lookup_delay]
   end
-
-  # API
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  def trigger_run do
-    GenServer.cast(__MODULE__, :repair)
-  end
+  def trigger_run, do: GenServer.cast(__MODULE__, :repair)
 
   @impl true
   def init(opts) do
-    {:ok, _ref} =
-      opts
-      |> Keyword.get_lazy(:interval, fn -> :timer.hours(1) end)
-      |> :timer.send_interval(self(), :repair)
+    state = %State{
+      limit: Keyword.get(opts, :limit, 5000),
+      interval: Keyword.get(opts, :interval, :timer.hours(1)),
+      lookup_delay: Keyword.get(opts, :lookup_delay, 1500)
+    }
 
-    :ok = trigger_run()
-
-    {:ok, %State{limit: Keyword.get(opts, :limit, 5000)}}
-  end
-
-  ## Repair
-
-  @impl true
-  def handle_cast(:repair, %State{limit: limit} = state) do
-    from(d in Drive,
-      join: sp in assoc(d, :start_position),
-      join: ep in assoc(d, :end_position),
-      select: [
-        :id,
-        :car_id,
-        :start_date,
-        {:start_position, [:id, :latitude, :longitude]},
-        {:end_position, [:id, :latitude, :longitude]}
-      ],
-      where:
-        (is_nil(d.start_address_id) or is_nil(d.end_address_id)) and
-          (not is_nil(d.start_position_id) and not is_nil(d.end_position_id)),
-      order_by: [desc: :id],
-      preload: [start_position: sp, end_position: ep],
-      limit: ^limit
-    )
-    |> Repo.all()
-    |> repair()
-
-    from(c in ChargingProcess,
-      join: p in assoc(c, :position),
-      select: [:id, :car_id, :start_date, {:position, [:id, :latitude, :longitude]}],
-      where: is_nil(c.address_id) and not is_nil(c.position_id),
-      order_by: [desc: :id],
-      preload: [position: p],
-      limit: ^limit
-    )
-    |> Repo.all()
-    |> repair()
-
-    {:noreply, state}
+    {:ok, state, {:continue, :repair}}
   end
 
   @impl true
-  def handle_info(:repair, state) do
-    :ok = trigger_run()
-    {:noreply, state}
+  def handle_continue(:repair, %State{limit: limit} = state) do
+    # A batch can take hours. Start the next interval after it finishes, and
+    # coalesce import notifications that arrived while a lookup was in flight.
+    drives =
+      from(d in Drive,
+        join: sp in assoc(d, :start_position),
+        join: ep in assoc(d, :end_position),
+        where: sp.car_id == d.car_id and ep.car_id == d.car_id,
+        where: is_nil(d.start_address_id) or is_nil(d.end_address_id),
+        order_by: [desc: d.id],
+        select:
+          {struct(d, [:id, :car_id, :start_address_id, :end_address_id]),
+           map(sp, [:id, :latitude, :longitude]), map(ep, [:id, :latitude, :longitude])},
+        limit: ^limit
+      )
+      |> Repo.all()
+      |> Stream.flat_map(fn {drive, start, finish} ->
+        [
+          {drive, :start_address_id, :start_position_id, start},
+          {drive, :end_address_id, :end_position_id, finish}
+        ]
+      end)
+
+    charges =
+      from(c in ChargingProcess,
+        join: p in assoc(c, :position),
+        where: p.car_id == c.car_id and is_nil(c.address_id),
+        order_by: [desc: c.id],
+        select: {struct(c, [:id, :car_id, :address_id]), map(p, [:id, :latitude, :longitude])},
+        limit: ^limit
+      )
+      |> Repo.all()
+      |> Stream.map(fn {charge, position} ->
+        {charge, :address_id, :position_id, position}
+      end)
+
+    Stream.concat(drives, charges)
+    |> Stream.filter(fn {row, address_key, _, _} -> is_nil(Map.fetch!(row, address_key)) end)
+    |> Enum.reduce_while(%{}, fn {row, address_key, position_key, position}, cache ->
+      key = {position.latitude, position.longitude}
+
+      case Map.get_lazy(cache, key, fn -> lookup(position, state.lookup_delay) end) do
+        :blown ->
+          {:halt, cache}
+
+        :error ->
+          {:cont, Map.put(cache, key, :error)}
+
+        {:ok, address_id} = result ->
+          fill_address(row, {address_key, address_id}, {position_key, position.id})
+          {:cont, Map.put(cache, key, result)}
+      end
+    end)
+
+    {:noreply, state, state.interval}
   end
 
-  def handle_info(msg, state) do
-    Logger.warning("Unexpected message: #{inspect(msg, pretty: true)}")
-    {:noreply, state}
+  @impl true
+  def handle_cast(:repair, state), do: {:noreply, state, 0}
+
+  @impl true
+  def handle_info(:timeout, state), do: {:noreply, state, {:continue, :repair}}
+
+  def handle_info(_msg, state) do
+    Logger.warning("Unexpected message in address repair")
+    {:noreply, state, state.interval}
   end
 
-  # Private
-
-  defp repair([]), do: :ok
-
-  defp repair([entity | rest]) do
-    case entity do
-      %Drive{} = drive ->
-        Logger.info("Repairing drive ##{drive.id} ...")
-
-        drive
-        |> Drive.changeset(%{
-          start_address_id: get_address_id(drive.start_position),
-          end_address_id: get_address_id(drive.end_position)
-        })
-        |> Repo.update()
-
-      %ChargingProcess{} = charge ->
-        Logger.info("Repairing charging process ##{charge.id} ...")
-
-        charge
-        |> ChargingProcess.changeset(%{address_id: get_address_id(charge.position)})
-        |> Repo.update()
-    end
-    |> case do
-      {:error, reason} -> Logger.warning("Failure: #{inspect(reason, pretty: true)}")
-      {:ok, _entity} -> Logger.info("OK")
-    end
-
-    repair(rest)
+  # A newer address or a corrected trip endpoint must survive an in-flight lookup.
+  defp fill_address(%schema{} = row, {address_key, _} = entry, {position_key, position_id}) do
+    from(record in schema,
+      where: record.id == ^row.id and record.car_id == ^row.car_id,
+      where: field(record, ^position_key) == ^position_id,
+      where: is_nil(field(record, ^address_key))
+    )
+    |> Repo.update_all(set: [entry])
   end
 
-  defp get_address_id(nil), do: nil
-
-  defp get_address_id(%Position{} = position) do
+  defp lookup(position, delay) do
     case :fuse.ask(:addr_fuse, :sync) do
       :ok ->
-        Process.sleep(1500)
+        Process.sleep(delay)
 
         case Locations.find_address(position) do
-          {:error, {:geocoding_failed, reason}} ->
-            Logger.warning("Geocoding failed: #{reason}")
-            nil
+          {:error, {:geocoding_failed, _reason}} ->
+            :error
 
-          {:error, reason} ->
+          {:error, _reason} ->
             :fuse.melt(:addr_fuse)
-            Logger.warning("Address not found: #{inspect(reason)}")
-            nil
+            Logger.warning("Address lookup failed, leaving existing history unchanged")
+            :error
 
-          {:ok, %Address{display_name: _name, id: id}} ->
-            id
+          {:ok, %Address{id: id}} ->
+            {:ok, id}
         end
 
       :blown ->
-        nil
+        :blown
 
       {:error, :not_found} ->
-        Logger.debug("Installing circuit-breaker :addr_fuse ...")
-
         :fuse.install(
           :addr_fuse,
           {{:standard, 5, :timer.minutes(3)}, {:reset, :timer.minutes(15)}}
         )
 
-        get_address_id(position)
+        lookup(position, delay)
     end
   end
 end
