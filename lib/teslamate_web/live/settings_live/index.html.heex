@@ -1,800 +1,893 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")} data-keep-scroll>
-  <ul>
-    <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
-    <li class="is-active">
-      <.link navigate={~p"/admin/settings"}><%= gettext("Settings") %></.link>
-    </li>
-  </ul>
-</nav>
-
-<header class="page-heading">
-  <div>
-    <p class="page-kicker">系统管理</p>
-    <h1>系统设置</h1>
-    <p>管理全站地图与采集配置。个人车辆授权请使用「Tesla 连接」。</p>
-  </div>
-  <a class="button is-light" href="/admin/tesla-account">兼容采集器连接</a>
-</header>
-
-<section
-  id="registration"
-  class="data-card invitation-settings"
-  aria-labelledby="registration-heading"
->
-  <div class="data-card__header">
+<div class="platform-page system-page" id="system-settings" data-keep-scroll>
+  <header class="page-heading">
     <div>
-      <h2 id="registration-heading">注册与邀请</h2>
-      <p>控制特友会的内测准入。新账号始终为普通用户，邀请码不会授予车辆或管理权限。</p>
+      <p class="page-kicker">系统管理</p>
+      <h1>系统设置</h1>
+      <p>每辆车可以单独设置采集策略。注册、地图和验证服务的设置对全站生效。</p>
     </div>
-  </div>
-  <form phx-submit="registration_policy" class="platform-form invitation-policy">
-    <input type="hidden" name="registration[enabled]" value="false" />
-    <label class="checkbox">
-      <input
-        id="allow-registration"
-        type="checkbox"
-        name="registration[enabled]"
-        value="true"
-        checked={@registration_policy.allow_registration}
-      /> 允许新用户注册
-    </label>
-    <input type="hidden" name="registration[require_invitation]" value="false" />
-    <label class="checkbox">
-      <input
-        id="require-invitation"
-        type="checkbox"
-        name="registration[require_invitation]"
-        value="true"
-        checked={@registration_policy.require_invitation}
-      /> 仅允许邀请注册
-    </label>
-    <p class="help">勾选邀请注册后，注册必须提供有效邀请码。关闭新用户注册时，即使有邀请码也无法注册，已有账号仍可登录。修改后请保存。</p>
-    <button type="submit" class="button is-primary">保存注册设置</button>
-  </form>
-  <div class="invitation-manager">
-    <h3>邀请码管理</h3>
-    <p class="help">每个码仅能使用一次，成功注册才会消耗。生成不会自动开放注册；关闭邀请注册期间不会消耗邀请码。</p>
-    <form phx-submit="generate_invitations" class="invitation-generate">
-      <label for="invitation-quantity">生成数量</label>
-      <input
-        id="invitation-quantity"
-        class="input"
-        name="invitation[quantity]"
-        type="number"
-        min="1"
-        max="100"
-        value="5"
-        required
-      />
-      <button class="button is-primary" type="submit" phx-disable-with="正在生成…">
-        生成邀请码
-      </button>
-    </form>
-    <div
-      :if={@new_invitation_codes != []}
-      id="new-invitations"
-      class="invitation-result"
-      role="status"
-    >
-      <h4>已生成 <%= length(@new_invitation_codes) %> 个邀请码</h4>
-      <p>完整邀请码仅本次显示，请复制保存后再离开。系统仅保存校验摘要，无法找回原码。</p>
-      <label for="invitation-codes" class="is-sr-only">本次生成的邀请码</label>
-      <textarea id="invitation-codes" class="textarea" rows="5" readonly spellcheck="false"><%= Enum.join(@new_invitation_codes, "
-") %></textarea>
-      <button type="button" class="button is-light" data-copy-invitations>复制全部</button>
-      <button type="button" class="button is-light" phx-click="clear_invitation_codes">
-        已保存，收起
-      </button>
+    <a class="button" href="/admin/tesla-account"><i class="mdi mdi-connection"></i> 兼容采集器连接</a>
+  </header>
+
+  <nav class="section-nav is-sticky" aria-label="系统设置快捷入口">
+    <a href="#collector"><i class="mdi mdi-car-cog"></i>采集与休眠</a>
+    <a href="#general-settings"><i class="mdi mdi-tune-variant"></i>通用设置</a>
+    <a href="#registration"><i class="mdi mdi-account-plus-outline"></i>注册与邀请</a>
+    <a href="#map-settings"><i class="mdi mdi-map-outline"></i>地图</a>
+    <a href="#captcha-settings"><i class="mdi mdi-shield-check-outline"></i>人机验证</a>
+    <a href="#about"><i class="mdi mdi-information-outline"></i>版本与更新</a>
+  </nav>
+
+  <section id="collector" class="data-card settings-card">
+    <div class="data-card__header">
+      <div>
+        <h2><i class="mdi mdi-car-cog"></i> 采集与休眠</h2>
+        <p :if={@car}>
+          当前车辆 · <%= TeslaMate.Fleet.vehicle_label(@car_settings[@car].original.car) %> · VIN <%= TeslaMate.Fleet.vin_suffix(
+            @car_settings[@car].original.car
+          ) %>
+        </p>
+      </div>
+      <span :if={@car} class="manage-status is-good" role="status">
+        <%= if @saved == {:car, @car}, do: "已保存这辆车的设置", else: "修改后自动保存" %>
+      </span>
     </div>
-    <div class="invitation-totals" aria-live="polite">
-      <button type="button" class="button is-small is-light" phx-click="refresh_invitations">
-        刷新使用状态
-      </button>
-      <span>累计 <strong><%= @invitations.total %></strong></span><span>未使用 <strong><%= @invitations.available %></strong></span><span>已使用 <strong><%= @invitations.used %></strong></span><span>已作废 <strong><%= @invitations.revoked %></strong></span>
-    </div>
-    <p :if={@invitations.total > 0 and @invitations.used == @invitations.total} class="help">
-      全部邀请码均已使用。
-    </p>
-    <p :if={@invitations.entries == []} class="help">还没有邀请码。设置生成数量，开始邀请第一位内测用户。</p>
-    <div :if={@invitations.entries != []} class="table-container">
-      <table class="table is-fullwidth">
-        <thead>
-          <tr>
-            <th>邀请码标识</th>
-            <th>状态</th>
-            <th>生成时间</th>
-            <th>使用时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={invitation <- @invitations.entries} id={"invitation-#{invitation.id}"}>
-            <td><code><%= invitation.label %></code></td>
-            <td>
-              <%= cond do %>
-                <% invitation.used_at -> %>
-                  已使用
-                <% invitation.revoked_at -> %>
-                  已作废
-                <% true -> %>
-                  未使用
-              <% end %>
-            </td>
-            <td>
-              <time datetime={DateTime.to_iso8601(invitation.inserted_at)}>
-                <%= Calendar.strftime(
-                  DateTime.shift_zone!(invitation.inserted_at, "Asia/Shanghai"),
-                  "%Y-%m-%d %H:%M"
+    <p :if={!@car} class="help">尚无车辆。可在 <a href="/tesla-account">Tesla 连接</a> 中授权，或通过兼容采集器接入。</p>
+    <%= if Enum.count(@car_settings) > 0 do %>
+      <%= if Enum.count(@car_settings) > 1 do %>
+        <nav class="tabs collector-tabs" aria-label="选择要设置的车辆">
+          <ul>
+            <%= for {car_id, %{original: %{car: car}}} <- Enum.sort_by(@car_settings, &elem(&1, 0)) do %>
+              <li class={if car_id == @car, do: "is-active"}>
+                <%= link(TeslaMate.Fleet.vehicle_label(car),
+                  to: "#",
+                  phx_click: "car",
+                  phx_value_id: car_id,
+                  aria_current: if(car_id == @car, do: "true")
                 ) %>
-              </time>
-            </td>
-            <td>
-              <%= if invitation.used_at,
-                do:
-                  Calendar.strftime(
-                    DateTime.shift_zone!(invitation.used_at, "Asia/Shanghai"),
-                    "%Y-%m-%d %H:%M"
-                  ),
-                else: "—" %>
-            </td>
-            <td>
-              <button
-                :if={is_nil(invitation.used_at) and is_nil(invitation.revoked_at)}
-                type="button"
-                class="button is-small is-light"
-                phx-click="revoke_invitation"
-                phx-value-id={invitation.id}
-                data-confirm="作废后此邀请码将无法注册，确定继续？"
-              >
-                作废
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div :if={@invitations.pages > 1} class="invitation-pagination">
-      <button
-        type="button"
-        class="button is-light"
-        phx-click="invitation_page"
-        phx-value-page={@invitations.page - 1}
-        disabled={@invitations.page == 1}
-      >
-        上一页
-      </button>
-      <span>第 <%= @invitations.page %> / <%= @invitations.pages %> 页</span>
-      <button
-        type="button"
-        class="button is-light"
-        phx-click="invitation_page"
-        phx-value-page={@invitations.page + 1}
-        disabled={@invitations.page == @invitations.pages}
-      >
-        下一页
-      </button>
-    </div>
-  </div>
-</section>
+              </li>
+            <% end %>
+          </ul>
+        </nav>
+      <% end %>
 
-<%= if Enum.count(@car_settings) > 0 do %>
-  <%= if Enum.count(@car_settings) > 1 do %>
-    <div class="tabs is-centered is-boxed">
-      <ul>
-        <%= for {car_id, %{original: %{car: car}}} <- @car_settings do %>
-          <li class={if car_id == @car, do: "is-active"}>
-            <%= link(car.name || "???", to: "#", phx_click: "car", phx_value_id: car_id) %>
-          </li>
-        <% end %>
-      </ul>
-    </div>
-  <% end %>
-
-  <.form
-    :let={f}
-    for={get_in(@car_settings, [@car, :changeset])}
-    phx-change="change"
-    as={:"car_settings_#{@car}"}
-  >
-    <div class="columns is-mobile is-centered settings-layout">
-      <div class="column">
-        <h2 class="title is-4"><%= gettext("Data Collection") %></h2>
-        <div class="field is-horizontal center-vertically">
-          <div class="field-label is-normal is-paddingless">
-            <%= label(f, :enabled, gettext("Enabled"), class: "label") %>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <%= checkbox(f, :enabled, class: "switch is-rounded is-success") %>
-                <%= label(f, :enabled, nil) %>
+      <.form
+        :let={f}
+        for={get_in(@car_settings, [@car, :changeset])}
+        phx-change="change"
+        phx-submit="change"
+        phx-auto-recover="ignore"
+        id={"car_settings_#{@car}"}
+        class="collector-grid"
+        as={:"car_settings_#{@car}"}
+      >
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h3 class="title is-4">
+              <i class="mdi mdi-access-point"></i> <%= gettext("Data Collection") %>
+            </h3>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal is-paddingless">
+                <%= label(f, :enabled, gettext("Enabled"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= checkbox(f, :enabled, class: "switch is-rounded is-success") %>
+                    <%= label(f, :enabled, nil) %>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal">
+                <%= label(f, :polling_interval, "采集频率", class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(
+                        f,
+                        :polling_interval,
+                        Enum.map(CarSettings.polling_intervals(), fn
+                          0 -> {"自动（按车辆状态调整）", 0}
+                          seconds -> {"每 #{seconds} 秒", seconds}
+                        end),
+                        aria_describedby: "collection-interval-help"
+                      ) %>
+                    </div>
+                  </div>
+                  <p class="help" id="collection-interval-help">
+                    在线采集间隔从下一轮起生效。间隔越短，请求越多。静置、离线或接口限流时会延长等待，实时推送照常接收。
+                    页面刷新只读本地数据。
+                  </p>
+                  <p class="help is-danger"><%= error_tag(f, :polling_interval) %></p>
+                </div>
               </div>
             </div>
           </div>
         </div>
-        <div class="field is-horizontal center-vertically">
-          <div class="field-label is-normal">
-            <%= label(f, :polling_interval, "采集频率", class: "label") %>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <div class="select is-fullwidth">
-                  <%= select(
+
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h3 class="title is-4">
+              <i class="mdi mdi-power-sleep"></i> <%= gettext("Sleep Mode") %>
+            </h3>
+            <div class="sleep-settings-notice">
+              <i class="mdi mdi-weather-night" aria-hidden="true"></i>
+              <div>
+                <% confirmation = TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %>
+                <strong>
+                  <%= if confirmation == 0, do: "在线确认等待已关闭", else: "静置保护 · 在线确认 #{confirmation} 秒" %>
+                </strong>
+                <p :if={confirmation > 0}>
+                  遇到短暂在线，先查轻量状态。收到有效实时功率或近期行驶、充电信号可提前确认。缺少信号时，行程开头可能延迟记录。
+                </p>
+                <p :if={confirmation == 0}>车辆报告在线时可立即请求详情，短暂上线时也可能延长清醒时间。</p>
+                <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>
+              </div>
+            </div>
+
+            <%= unless Ecto.Changeset.get_field(f.source, :use_streaming_api) do %>
+              <div class="field is-horizontal center-vertically">
+                <div class="field-label is-normal">
+                  <%= label(f, :suspend_min, gettext("Time to Try Sleeping"), class: "label") %>
+                </div>
+                <div class="field-body">
+                  <div class="field">
+                    <div class="control">
+                      <div class="select is-fullwidth">
+                        <%= select(
+                          f,
+                          :suspend_min,
+                          sleep_options(
+                            f,
+                            :suspend_min,
+                            Enum.to_list(12..30//3) ++ Enum.to_list(35..90//5)
+                          )
+                        ) %>
+                      </div>
+                    </div>
+                    <p class="help is-danger"><%= error_tag(f, :suspend_min) %></p>
+                  </div>
+                </div>
+              </div>
+              <div class="field is-horizontal center-vertically">
+                <div class="field-label is-normal">
+                  <%= label(
                     f,
-                    :polling_interval,
-                    Enum.map(CarSettings.polling_intervals(), fn
-                      0 -> {"自动（按车辆状态调整）", 0}
-                      seconds -> {"每 #{seconds} 秒", seconds}
-                    end),
-                    aria_describedby: "collection-interval-help"
+                    :suspend_after_idle_min,
+                    gettext("Idle Time Before Trying to Sleep"),
+                    class: "label"
                   ) %>
                 </div>
+                <div class="field-body">
+                  <div class="field">
+                    <div class="control">
+                      <div class="select is-fullwidth">
+                        <%= select(
+                          f,
+                          :suspend_after_idle_min,
+                          sleep_options(f, :suspend_after_idle_min, [3 | Enum.to_list(5..60//5)])
+                        ) %>
+                      </div>
+                    </div>
+                    <p class="help is-danger"><%= error_tag(f, :suspend_after_idle_min) %></p>
+                  </div>
+                </div>
               </div>
-              <p class="help" id="collection-interval-help">
-                用于当前车辆在线时的定时采集，下一轮采集起生效。间隔越短，请求越多；页面刷新频率单独设置。
-                休眠、离线和接口限流时会自动延长等待，实时推送的数据仍即时接收。
-              </p>
-              <p class="help is-danger"><%= error_tag(f, :polling_interval) %></p>
+            <% end %>
+
+            <div class="field is-horizontal mb-0">
+              <div class="field-label is-normal is-paddingless">
+                <%= label(f, :req_not_unlocked, gettext("Requirements"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field settings-wide-control">
+                  <div class="control">
+                    <div class="columns is-multiline is-mobile is-gapless">
+                      <div class="column is-full">
+                        <label class="checkbox">
+                          <%= checkbox(f, :req_not_unlocked) %>&nbsp; <%= gettext(
+                            "Vehicle must be locked"
+                          ) %>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
+
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h3 class="title is-4">
+              <i class="mdi mdi-receipt-text-outline"></i> <%= gettext("Charge cost") %>
+            </h3>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal is-paddingless">
+                <%= label(f, :free_supercharging, gettext("Free Supercharging"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= checkbox(f, :free_supercharging, class: "switch is-rounded is-success") %>
+                    <%= label(f, :free_supercharging, nil) %>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h3 class="title is-4">
+              <i class="mdi mdi-broadcast"></i> <%= gettext("Streaming API") %>
+            </h3>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal is-paddingless">
+                <%= label(f, :use_streaming_api, gettext("Enabled"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= checkbox(f, :use_streaming_api,
+                      class: "switch is-rounded is-success",
+                      disabled: @car_settings[@car].original.car.fleet_api
+                    ) %>
+                    <%= label(f, :use_streaming_api, nil) %>
+                    <p :if={@car_settings[@car].original.car.fleet_api} class="help">
+                      此车通过 Fleet API 采集，不使用传统数据流。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h3 class="title is-4">
+              <i class="mdi mdi-car-battery"></i> <%= gettext("Battery") %>
+            </h3>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal is-paddingless">
+                <%= label(f, :lfp_battery, gettext("LFP Battery"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= checkbox(f, :lfp_battery, class: "switch is-rounded is-success") %>
+                    <%= label(f, :lfp_battery, nil) %>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </.form>
+    <% end %>
+  </section>
+
+  <section id="general-settings" class="data-card settings-card">
+    <div class="data-card__header">
+      <div>
+        <h2><i class="mdi mdi-tune-variant"></i> <%= gettext("General Settings") %></h2>
+        <p>外观保存在当前浏览器。更改地址语言会重新查询已有的地点，可能需要几分钟。</p>
       </div>
-    </div>
-
-    <div class="columns is-mobile is-centered settings-layout">
-      <div class="column">
-        <h2 class="title is-4"><%= gettext("Sleep Mode") %></h2>
-        <div class="sleep-settings-notice">
-          <i class="mdi mdi-weather-night" aria-hidden="true"></i>
-          <div>
-            <strong>
-              静置保护 · 在线确认 <%= TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %> 秒
-            </strong>
-            <p>遇到短暂在线，先查轻量状态。收到有效实时功率或近期行驶、充电信号可提前确认。缺少信号时，行程开头可能延迟记录。</p>
-            <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>
-          </div>
-        </div>
-
-        <%= unless Ecto.Changeset.get_field(f.source, :use_streaming_api) do %>
-          <div class="field is-horizontal center-vertically">
-            <div class="field-label is-normal">
-              <%= label(f, :suspend_min, gettext("Time to Try Sleeping"), class: "label") %>
-            </div>
-            <div class="field-body">
-              <div class="field">
-                <div class="control">
-                  <div class="select is-fullwidth">
-                    <%= select(
-                      f,
-                      :suspend_min,
-                      (Enum.filter(12..30, &(rem(&1, 3) == 0)) ++
-                         Enum.filter(35..90, &(rem(&1, 5) == 0)))
-                      |> Enum.map(&{"#{&1} #{gettext("min")}", &1})
-                    ) %>
-                  </div>
-                </div>
-                <p class="help is-danger"><%= error_tag(f, :suspend_min) %></p>
-              </div>
-            </div>
-          </div>
-          <div class="field is-horizontal center-vertically">
-            <div class="field-label is-normal">
-              <%= label(f, :suspend_after_idle_min, gettext("Idle Time Before Trying to Sleep"),
-                class: "label"
-              ) %>
-            </div>
-            <div class="field-body">
-              <div class="field">
-                <div class="control">
-                  <div class="select is-fullwidth">
-                    <%= select(
-                      f,
-                      :suspend_after_idle_min,
-                      3..60
-                      |> Enum.filter(&(&1 == 3 or rem(&1, 5) == 0))
-                      |> Enum.map(&{"#{&1} #{gettext("min")}", &1})
-                    ) %>
-                  </div>
-                </div>
-                <p class="help is-danger"><%= error_tag(f, :suspend_after_idle_min) %></p>
-              </div>
-            </div>
-          </div>
+      <span role="status" class="manage-status">
+        <%= cond do %>
+          <% @refreshing_addresses? -> %>
+            正在更新地址…
+          <% @saved == :global -> %>
+            已保存通用设置
+          <% true -> %>
+            修改后自动保存
         <% end %>
-
-        <div class="field is-horizontal mb-0">
-          <div class="field-label is-normal is-paddingless">
-            <label class="label"><%= gettext("Requirements") %></label>
-          </div>
-          <div class="field-body">
-            <div class="field settings-wide-control">
-              <div class="control">
-                <div class="columns is-multiline is-mobile is-gapless">
-                  <div class="column is-full">
-                    <label class="checkbox">
-                      <%= checkbox(f, :req_not_unlocked) %>&nbsp; <%= gettext(
-                        "Vehicle must be locked"
-                      ) %>
-                    </label>
+      </span>
+    </div>
+    <.form
+      :let={f}
+      for={@global_settings.changeset}
+      id="global_settings"
+      phx-change="change"
+      phx-submit="change"
+      phx-auto-recover="ignore"
+    >
+      <fieldset class="preferences-grid" disabled={!!@refreshing_addresses?}>
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h2 class="title is-4"><%= gettext("Range") %></h2>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal">
+                <%= label f, :preferred_range, class: "label has-tooltip-multiline", data_tooltip: gettext("The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle.")  do %>
+                  <%= gettext("Preferred Range") %><span class="icon is-small">&nbsp;<span class="mdi mdi-information"></span></span>
+                <% end %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(f, :preferred_range, [
+                        {gettext("ideal"), :ideal},
+                        {gettext("rated"), :rated}
+                      ]) %>
+                    </div>
                   </div>
+                  <p class="help is-danger"><%= error_tag(f, :preferred_range) %></p>
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="columns is-mobile is-centered settings-layout">
-      <div class="column">
-        <h2 class="title is-4"><%= gettext("Charge cost") %></h2>
-        <div class="field is-horizontal center-vertically">
-          <div class="field-label is-normal is-paddingless">
-            <%= label(f, :free_supercharging, gettext("Free Supercharging"), class: "label") %>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <%= checkbox(f, :free_supercharging, class: "switch is-rounded is-success") %>
-                <%= label(f, :free_supercharging, nil) %>
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h2 class="title is-4"><%= gettext("Language") %></h2>
+
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <%= label(f, :ui, gettext("Web App"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(f, :ui, supported_ui_languages(), selected: @locale) %>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <%= label(f, :language, gettext("Addresses"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class={[
+                      "select",
+                      "is-fullwidth",
+                      if(@refreshing_addresses?, do: "is-loading")
+                    ]}>
+                      <%= select(f, :language, supported_address_languages(),
+                        disabled: !@addresses_migrated? or @refreshing_addresses?
+                      ) %>
+                    </div>
+                  </div>
+                  <p class="help is-danger"><%= @refresh_error || error_tag(f, :language) %></p>
+                  <p :if={!@addresses_migrated?} class="help">历史记录中仍有未解析的地址，暂时无法切换地址语言。</p>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="columns is-mobile is-centered settings-layout">
-      <div class="column">
-        <h2 class="title is-4"><%= gettext("Streaming API") %></h2>
-        <div class="field is-horizontal center-vertically">
-          <div class="field-label is-normal is-paddingless">
-            <%= label(f, :use_streaming_api, gettext("Enabled"), class: "label") %>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <%= checkbox(f, :use_streaming_api,
-                  class: "switch is-rounded is-success",
-                  disabled: @car_settings[@car].original.car.fleet_api
-                ) %>
-                <%= label(f, :use_streaming_api, nil) %>
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h2 class="title is-4"><%= gettext("Theme") %></h2>
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <label class="label" for="browser-theme-mode"><%= gettext("Appearance") %></label>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div
+                      class="select is-fullwidth"
+                      id="theme-selector"
+                      phx-hook="ThemeSelector"
+                      phx-update="ignore"
+                    >
+                      <select id="browser-theme-mode" data-theme-mode-select>
+                        <option value="system"><%= gettext("Follow System") %></option>
+                        <option value="light"><%= gettext("Light") %></option>
+                        <option value="dark"><%= gettext("Dark") %></option>
+                      </select>
+                    </div>
+                  </div>
+                  <p class="help">仅保存到当前浏览器。首次访问跟随设备系统，顶部按钮可随时切换。</p>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="columns is-mobile is-centered settings-layout">
-      <div class="column">
-        <h2 class="title is-4"><%= gettext("Battery") %></h2>
-        <div class="field is-horizontal center-vertically">
-          <div class="field-label is-normal is-paddingless">
-            <%= label(f, :lfp_battery, gettext("LFP Battery"), class: "label") %>
-          </div>
-          <div class="field-body">
-            <div class="field">
-              <div class="control">
-                <%= checkbox(f, :lfp_battery, class: "switch is-rounded is-success") %>
-                <%= label(f, :lfp_battery, nil) %>
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h2 class="title is-4"><%= gettext("Units") %></h2>
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <%= label(f, :unit_of_length, gettext("Length"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(f, :unit_of_length, [:km, :mi]) %>
+                    </div>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :unit_of_length) %></p>
+                </div>
+              </div>
+            </div>
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <%= label(f, :unit_of_temperature, gettext("Temperature"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(f, :unit_of_temperature, "°C": :C, "°F": :F) %>
+                    </div>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :unit_of_temperature) %></p>
+                </div>
+              </div>
+            </div>
+            <div class="field is-horizontal">
+              <div class="field-label is-normal">
+                <%= label(f, :unit_of_pressure, gettext("Tire Pressure"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <div class="select is-fullwidth">
+                      <%= select(f, :unit_of_pressure, [:bar, :psi]) %>
+                    </div>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :unit_of_pressure) %></p>
+                </div>
               </div>
             </div>
           </div>
         </div>
+
+        <div class="columns is-mobile is-centered settings-layout">
+          <div class="column">
+            <h2 class="title is-4"><%= gettext("URLs") %></h2>
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal">
+                <%= label(f, :base_url, gettext("Web App"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= text_input(f, :base_url,
+                      type: :url,
+                      class: "input",
+                      phx_debounce: "blur",
+                      placeholder: "https://teslamate.example.com"
+                    ) %>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :base_url) %></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="field is-horizontal center-vertically">
+              <div class="field-label is-normal">
+                <%= label(f, :grafana_url, gettext("Dashboards"), class: "label") %>
+              </div>
+              <div class="field-body">
+                <div class="field">
+                  <div class="control">
+                    <%= text_input(f, :grafana_url,
+                      type: :url,
+                      class: "input",
+                      phx_debounce: "blur",
+                      placeholder: "https://grafana.example.com"
+                    ) %>
+                  </div>
+                  <p class="help is-danger"><%= error_tag(f, :grafana_url) %></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+    </.form>
+  </section>
+
+  <section
+    id="registration"
+    class="data-card settings-card invitation-settings"
+    aria-labelledby="registration-heading"
+  >
+    <div class="data-card__header">
+      <div>
+        <h2 id="registration-heading">注册与邀请</h2>
+        <p>控制特友会的内测准入。新账号始终为普通用户，邀请码不会授予车辆或管理权限。</p>
       </div>
     </div>
-  </.form>
-<% end %>
-
-<div class={["divider", if(Enum.count(@car_settings) <= 1, do: " is-invisible")]}>
-  <%= gettext("General Settings") %>
-</div>
-
-<.form :let={f} for={@global_settings.changeset} phx-change="change">
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column">
-      <h2 class="title is-4"><%= gettext("Range") %></h2>
-      <div class="field is-horizontal center-vertically">
-        <div class="field-label is-normal">
-          <%= label f, :preferred_range, class: "label has-tooltip-multiline", data_tooltip: gettext("The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle.")  do %>
-            <%= gettext("Preferred Range") %><span class="icon is-small">&nbsp;<span class="mdi mdi-information"></span></span>
-          <% end %>
+    <div class="registration-controls">
+      <form phx-submit="registration_policy" class="platform-form invitation-policy">
+        <input type="hidden" name="registration[enabled]" value="false" />
+        <label class="checkbox">
+          <input
+            id="allow-registration"
+            type="checkbox"
+            name="registration[enabled]"
+            value="true"
+            checked={@registration_policy.allow_registration}
+          /> 允许新用户注册
+        </label>
+        <input type="hidden" name="registration[require_invitation]" value="false" />
+        <label class="checkbox">
+          <input
+            id="require-invitation"
+            type="checkbox"
+            name="registration[require_invitation]"
+            value="true"
+            checked={@registration_policy.require_invitation}
+          /> 仅允许邀请注册
+        </label>
+        <p class="help">勾选邀请注册后，注册必须提供有效邀请码。关闭新用户注册时，即使有邀请码也无法注册，已有账号仍可登录。修改后请保存。</p>
+        <button type="submit" class="button is-primary">保存注册设置</button>
+      </form>
+      <div class="invitation-manager">
+        <h3>邀请码管理</h3>
+        <p class="help">每个码仅能使用一次，成功注册才会消耗。生成不会自动开放注册；关闭邀请注册期间不会消耗邀请码。</p>
+        <form phx-submit="generate_invitations" class="invitation-generate">
+          <label for="invitation-quantity">生成数量</label>
+          <input
+            id="invitation-quantity"
+            class="input"
+            name="invitation[quantity]"
+            type="number"
+            min="1"
+            max="100"
+            value="5"
+            required
+          />
+          <button class="button is-primary" type="submit" phx-disable-with="正在生成…">
+            生成邀请码
+          </button>
+        </form>
+        <div
+          :if={@new_invitation_codes != []}
+          id="new-invitations"
+          class="invitation-result"
+          role="status"
+        >
+          <h4>已生成 <%= length(@new_invitation_codes) %> 个邀请码</h4>
+          <p>完整邀请码仅本次显示，请复制保存后再离开。系统仅保存校验摘要，无法找回原码。</p>
+          <label for="invitation-codes" class="is-sr-only">本次生成的邀请码</label>
+          <textarea id="invitation-codes" class="textarea" rows="5" readonly spellcheck="false"><%= Enum.join(@new_invitation_codes, "
+") %></textarea>
+          <button type="button" class="button is-light" data-copy-invitations>复制全部</button>
+          <button type="button" class="button is-light" phx-click="clear_invitation_codes">
+            已保存，收起
+          </button>
         </div>
-        <div class="field-body">
+        <div class="invitation-totals" aria-live="polite">
+          <button type="button" class="button is-small is-light" phx-click="refresh_invitations">
+            刷新使用状态
+          </button>
+          <span>累计 <strong><%= @invitations.total %></strong></span><span>未使用 <strong><%= @invitations.available %></strong></span><span>已使用 <strong><%= @invitations.used %></strong></span><span>已作废 <strong><%= @invitations.revoked %></strong></span>
+        </div>
+        <p :if={@invitations.total > 0 and @invitations.used == @invitations.total} class="help">
+          全部邀请码均已使用。
+        </p>
+        <p :if={@invitations.entries == []} class="help">还没有邀请码。设置生成数量，开始邀请第一位内测用户。</p>
+        <div :if={@invitations.entries != []} class="table-container">
+          <table class="table is-fullwidth">
+            <thead>
+              <tr>
+                <th>邀请码标识</th>
+                <th>状态</th>
+                <th>生成时间</th>
+                <th>使用时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={invitation <- @invitations.entries} id={"invitation-#{invitation.id}"}>
+                <td><code><%= invitation.label %></code></td>
+                <td>
+                  <%= cond do %>
+                    <% invitation.used_at -> %>
+                      已使用
+                    <% invitation.revoked_at -> %>
+                      已作废
+                    <% true -> %>
+                      未使用
+                  <% end %>
+                </td>
+                <td>
+                  <time datetime={DateTime.to_iso8601(invitation.inserted_at)}>
+                    <%= Calendar.strftime(
+                      DateTime.shift_zone!(invitation.inserted_at, "Asia/Shanghai"),
+                      "%Y-%m-%d %H:%M"
+                    ) %>
+                  </time>
+                </td>
+                <td>
+                  <%= if invitation.used_at,
+                    do:
+                      Calendar.strftime(
+                        DateTime.shift_zone!(invitation.used_at, "Asia/Shanghai"),
+                        "%Y-%m-%d %H:%M"
+                      ),
+                    else: "—" %>
+                </td>
+                <td>
+                  <button
+                    :if={is_nil(invitation.used_at) and is_nil(invitation.revoked_at)}
+                    type="button"
+                    class="button is-small is-light"
+                    phx-click="revoke_invitation"
+                    phx-value-id={invitation.id}
+                    data-confirm="作废后此邀请码将无法注册，确定继续？"
+                  >
+                    作废
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div :if={@invitations.pages > 1} class="invitation-pagination">
+          <button
+            type="button"
+            class="button is-light"
+            phx-click="invitation_page"
+            phx-value-page={@invitations.page - 1}
+            disabled={@invitations.page == 1}
+          >
+            上一页
+          </button>
+          <span>第 <%= @invitations.page %> / <%= @invitations.pages %> 页</span>
+          <button
+            type="button"
+            class="button is-light"
+            phx-click="invitation_page"
+            phx-value-page={@invitations.page + 1}
+            disabled={@invitations.page == @invitations.pages}
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="providers-grid">
+    <section class="columns is-mobile is-centered settings-layout" id="map-settings">
+      <div class="column">
+        <h2 class="title is-4">地图</h2>
+        <p class="help mb-4" id="map-settings-current">
+          当前使用：<%= if @map_preferences.provider == :amap, do: "高德地图", else: "OpenStreetMap" %>。
+          用于首页实时位置、行车仪表盘和行程轨迹，地图颜色跟随页面深浅色模式。
+        </p>
+        <.form
+          :let={f}
+          for={@map_form}
+          as={:map_settings}
+          id="map-settings-form"
+          phx-change="map_draft"
+          phx-submit="save_map_settings"
+          autocomplete="off"
+        >
           <div class="field">
+            <%= label(f, :provider, "地图提供商", class: "label") %>
             <div class="control">
               <div class="select is-fullwidth">
-                <%= select(f, :preferred_range, [
-                  {gettext("ideal"), :ideal},
-                  {gettext("rated"), :rated}
+                <%= select(f, :provider, [
+                  {"高德地图（国内推荐）", "amap"},
+                  {"OpenStreetMap（无需 Key）", "openstreetmap"}
                 ]) %>
               </div>
             </div>
-            <p class="help is-danger"><%= error_tag(f, :preferred_range) %></p>
+            <p :for={error <- Map.get(@map_errors, :provider, [])} class="help is-danger">
+              <%= error %>
+            </p>
           </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column">
-      <h2 class="title is-4"><%= gettext("Language") %></h2>
-
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <%= label(f, :ui, gettext("Web App"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div class="select is-fullwidth">
-                <%= select(f, :ui, supported_ui_languages(), selected: @locale) %>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <%= label(f, :language, gettext("Addresses"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div class={["select", "is-fullwidth", if(@refreshing_addresses?, do: "is-loading")]}>
-                <%= select(f, :language, supported_address_languages(),
-                  disabled: !@addresses_migrated? or @refreshing_addresses?
+          <div :if={@map_form["provider"] == "amap"} id="amap-credentials">
+            <div class="field">
+              <%= label(f, :amap_key, "高德 Web 端（JS API）Key", class: "label") %>
+              <div class="control">
+                <%= password_input(f, :amap_key,
+                  value: @map_form["amap_key"] || "",
+                  class: "input",
+                  autocomplete: "new-password",
+                  maxlength: 128,
+                  phx_debounce: "300",
+                  placeholder:
+                    if(@map_preferences.has_amap_key, do: "已保存，留空保留", else: "请输入高德 Web 端 Key")
                 ) %>
               </div>
+              <p :for={error <- Map.get(@map_errors, :amap_key, [])} class="help is-danger">
+                <%= error %>
+              </p>
             </div>
-            <p class="help is-danger"><%= @refresh_error || error_tag(f, :language) %></p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column">
-      <h2 class="title is-4"><%= gettext("Theme") %></h2>
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <label class="label" for="browser-theme-mode"><%= gettext("Appearance") %></label>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div
-                class="select is-fullwidth"
-                id="theme-selector"
-                phx-hook="ThemeSelector"
-                phx-update="ignore"
+            <div class="field">
+              <%= label(f, :amap_security_code, "高德安全密钥（securityJsCode）", class: "label") %>
+              <div class="control">
+                <%= password_input(f, :amap_security_code,
+                  value: @map_form["amap_security_code"] || "",
+                  class: "input",
+                  autocomplete: "new-password",
+                  maxlength: 128,
+                  phx_debounce: "300",
+                  placeholder:
+                    if(@map_preferences.has_amap_security_code, do: "已保存，留空保留", else: "请输入配套安全密钥")
+                ) %>
+              </div>
+              <p
+                :for={error <- Map.get(@map_errors, :amap_security_code, [])}
+                class="help is-danger"
               >
-                <select id="browser-theme-mode" data-theme-mode-select>
-                  <option value="system"><%= gettext("Follow System") %></option>
-                  <option value="light"><%= gettext("Light") %></option>
-                  <option value="dark"><%= gettext("Dark") %></option>
-                </select>
-              </div>
+                <%= error %>
+              </p>
             </div>
-            <p class="help">仅保存到当前浏览器。首次访问跟随设备系统，顶部按钮可随时切换。</p>
+            <p class="help mb-4">
+              在
+              <a
+                href="https://console.amap.com/dev/key/app"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                高德开放平台
+              </a>
+              创建 Web 端（JS API）Key，并把本站域名加入白名单。安全密钥加密保存，已保存的密钥不会回显。
+              如需更换 Key，请同时填写与之配套的安全密钥。
+            </p>
           </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column">
-      <h2 class="title is-4"><%= gettext("Units") %></h2>
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <%= label(f, :unit_of_length, gettext("Length"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div class="select is-fullwidth">
-                <%= select(f, :unit_of_length, [:km, :mi]) %>
-              </div>
-            </div>
-            <p class="help is-danger"><%= error_tag(f, :unit_of_length) %></p>
-          </div>
-        </div>
-      </div>
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <%= label(f, :unit_of_temperature, gettext("Temperature"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div class="select is-fullwidth">
-                <%= select(f, :unit_of_temperature, "°C": :C, "°F": :F) %>
-              </div>
-            </div>
-            <p class="help is-danger"><%= error_tag(f, :unit_of_temperature) %></p>
-          </div>
-        </div>
-      </div>
-      <div class="field is-horizontal">
-        <div class="field-label is-normal">
-          <%= label(f, :unit_of_pressure, gettext("Tire Pressure"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <div class="select is-fullwidth">
-                <%= select(f, :unit_of_pressure, [:bar, :psi]) %>
-              </div>
-            </div>
-            <p class="help is-danger"><%= error_tag(f, :unit_of_pressure) %></p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column">
-      <h2 class="title is-4"><%= gettext("URLs") %></h2>
-      <div class="field is-horizontal center-vertically">
-        <div class="field-label is-normal">
-          <%= label(f, :base_url, gettext("Web App"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <%= text_input(f, :base_url,
-                type: :url,
-                class: "input",
-                phx_debounce: "blur",
-                placeholder: "teslamate.example.com"
-              ) %>
-            </div>
-            <p class="help is-danger"><%= error_tag(f, :base_url) %></p>
-          </div>
-        </div>
-      </div>
-
-      <div class="field is-horizontal center-vertically">
-        <div class="field-label is-normal">
-          <%= label(f, :grafana_url, gettext("Dashboards"), class: "label") %>
-        </div>
-        <div class="field-body">
-          <div class="field">
-            <div class="control">
-              <%= text_input(f, :grafana_url,
-                type: :url,
-                class: "input",
-                phx_debounce: "blur",
-                placeholder: "grafana.example.com"
-              ) %>
-            </div>
-            <p class="help is-danger"><%= error_tag(f, :grafana_url) %></p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</.form>
-
-<.live_component
-  module={TeslaMateWeb.SettingsLive.CaptchaComponent}
-  id="captcha-provider-settings"
-/>
-
-<section class="columns is-mobile is-centered settings-layout" id="map-settings">
-  <div class="column">
-    <h2 class="title is-4">地图</h2>
-    <p class="help mb-4" id="map-settings-current">
-      当前使用：<%= if @map_preferences.provider == :amap, do: "高德地图", else: "OpenStreetMap" %>。
-      用于首页实时位置、行车仪表盘和行程轨迹，地图颜色跟随页面深浅色模式。
-    </p>
-    <.form
-      :let={f}
-      for={@map_form}
-      as={:map_settings}
-      id="map-settings-form"
-      phx-change="map_draft"
-      phx-submit="save_map_settings"
-      autocomplete="off"
-    >
-      <div class="field">
-        <%= label(f, :provider, "地图提供商", class: "label") %>
-        <div class="control">
-          <div class="select is-fullwidth">
-            <%= select(f, :provider, [
-              {"高德地图（国内推荐）", "amap"},
-              {"OpenStreetMap（无需 Key）", "openstreetmap"}
-            ]) %>
-          </div>
-        </div>
-        <p :for={error <- Map.get(@map_errors, :provider, [])} class="help is-danger">
-          <%= error %>
-        </p>
-      </div>
-      <div :if={@map_form["provider"] == "amap"} id="amap-credentials">
-        <div class="field">
-          <%= label(f, :amap_key, "高德 Web 端（JS API）Key", class: "label") %>
-          <div class="control">
-            <%= password_input(f, :amap_key,
-              value: @map_form["amap_key"] || "",
-              class: "input",
-              autocomplete: "new-password",
-              maxlength: 128,
-              phx_debounce: "300",
-              placeholder:
-                if(@map_preferences.has_amap_key, do: "已保存，留空保留", else: "请输入高德 Web 端 Key")
-            ) %>
-          </div>
-          <p :for={error <- Map.get(@map_errors, :amap_key, [])} class="help is-danger">
-            <%= error %>
+          <p :if={@map_form["provider"] == "openstreetmap"} class="help mb-4">
+            无需 Key，国内网络可能无法加载地图。
           </p>
-        </div>
-        <div class="field">
-          <%= label(f, :amap_security_code, "高德安全密钥（securityJsCode）", class: "label") %>
-          <div class="control">
-            <%= password_input(f, :amap_security_code,
-              value: @map_form["amap_security_code"] || "",
-              class: "input",
-              autocomplete: "new-password",
-              maxlength: 128,
-              phx_debounce: "300",
-              placeholder:
-                if(@map_preferences.has_amap_security_code, do: "已保存，留空保留", else: "请输入配套安全密钥")
-            ) %>
+          <div class="map-settings-actions">
+            <button type="submit" class="button is-primary" phx-disable-with="正在保存…">
+              保存并应用
+            </button>
+            <span class="help">选择提供商或输入 Key 后，点击保存才会应用。</span>
           </div>
-          <p :for={error <- Map.get(@map_errors, :amap_security_code, [])} class="help is-danger">
-            <%= error %>
-          </p>
-        </div>
-        <p class="help mb-4">
-          在
-          <a href="https://console.amap.com/dev/key/app" target="_blank" rel="noopener noreferrer">
-            高德开放平台
-          </a>
-          创建 Web 端（JS API）Key，并把本站域名加入白名单。安全密钥加密保存，已保存的密钥不会回显。
-          如需更换 Key，请同时填写与之配套的安全密钥。
-        </p>
+        </.form>
       </div>
-      <p :if={@map_form["provider"] == "openstreetmap"} class="help mb-4">
-        无需 Key，国内网络可能无法加载地图。
-      </p>
-      <div class="map-settings-actions">
-        <button type="submit" class="button is-primary" phx-disable-with="正在保存…">
-          保存并应用
-        </button>
-        <span class="help">选择提供商或输入 Key 后，点击保存才会应用。</span>
-      </div>
-    </.form>
+    </section>
+    <.live_component
+      module={TeslaMateWeb.SettingsLive.CaptchaComponent}
+      id="captcha-provider-settings"
+    />
   </div>
-</section>
 
-<div class="columns is-mobile is-centered settings-layout">
-  <div class="column is-narrow table-container">
-    <table class="about table is-narrow">
-      <tbody>
-        <tr>
-          <th align="right"><%= gettext("Version") %></th>
-          <td>
-            <%= Application.spec(:teslamate, :vsn) %><strong><%= if @update do
+  <section class="data-card settings-card" id="about">
+    <div class="data-card__header">
+      <h2><i class="mdi mdi-information-outline"></i> 版本与更新</h2>
+    </div>
+    <div class="table-container">
+      <table class="about table is-narrow">
+        <tbody>
+          <tr>
+            <th align="right"><%= gettext("Version") %></th>
+            <td>
+              <%= Application.spec(:teslamate, :vsn) %><strong><%= if @update do
                   vsn = link @update, to: TeslaMate.Updater.releases_url(),
                                       target: "_blank", rel: "noopener noreferrer"
 
                   [" (", gettext("Update available"), ": ", vsn, ")"]
                 end %></strong>
-          </td>
-        </tr>
-        <tr>
-          <th align="right"><%= gettext("GitHub") %></th>
-          <td>
-            <%= link("kafuunochino/teslamate",
-              to: "https://github.com/kafuunochino/teslamate",
-              target: "_blank",
-              rel: "noopener noreferrer"
-            ) %>
-          </td>
-        </tr>
-        <tr>
-          <th align="right"><%= gettext("Project updates") %></th>
-          <td>
-            <button
-              id="check-project-update"
-              type="button"
-              class={["button", "is-small", if(@repository_check == :checking, do: "is-loading")]}
-              phx-click="check_repository_update"
-              disabled={@repository_check == :checking}
-            >
-              <%= gettext("Check for updates") %>
-            </button>
+            </td>
+          </tr>
+          <tr>
+            <th align="right"><%= gettext("GitHub") %></th>
+            <td>
+              <%= link("kafuunochino/teslamate",
+                to: "https://github.com/kafuunochino/teslamate",
+                target: "_blank",
+                rel: "noopener noreferrer"
+              ) %>
+            </td>
+          </tr>
+          <tr>
+            <th align="right"><%= gettext("Project updates") %></th>
+            <td>
+              <button
+                id="check-project-update"
+                type="button"
+                class={[
+                  "button",
+                  "is-small",
+                  if(@repository_check == :checking, do: "is-loading")
+                ]}
+                phx-click="check_repository_update"
+                disabled={@repository_check == :checking}
+              >
+                <%= gettext("Check for updates") %>
+              </button>
 
-            <p class="help">仅检查本项目，不会自动安装更新。</p>
+              <p class="help">仅检查本项目，不会自动安装更新。</p>
 
-            <%= case @repository_check do %>
-              <% :idle -> %>
-              <% :checking -> %>
-                <p class="help"><%= gettext("Checking for updates…") %></p>
-              <% {:ok,
+              <%= case @repository_check do %>
+                <% :idle -> %>
+                <% :checking -> %>
+                  <p class="help"><%= gettext("Checking for updates…") %></p>
+                <% {:ok,
                    %TeslaMate.Updater.RepositoryCheck{
                      status: :current,
                      remote_revision: revision
                    }} -> %>
-                <p class="help is-success">
-                  <%= gettext("Already up to date (%{revision})",
-                    revision: String.slice(revision, 0, 8)
-                  ) %>
-                </p>
-              <% {:ok,
+                  <p class="help is-success">
+                    <%= gettext("Already up to date (%{revision})",
+                      revision: String.slice(revision, 0, 8)
+                    ) %>
+                  </p>
+                <% {:ok,
                    %TeslaMate.Updater.RepositoryCheck{
                      status: :update_available,
                      remote_revision: revision,
                      compare_url: compare_url
                    }} -> %>
-                <p class="help is-warning">
-                  <%= gettext("Project differences found (%{revision})",
-                    revision: String.slice(revision, 0, 8)
-                  ) %>
-                  <%= link(gettext("View changes"),
-                    to: compare_url,
-                    target: "_blank",
-                    rel: "noopener noreferrer"
-                  ) %>
-                </p>
-              <% {:ok, %TeslaMate.Updater.RepositoryCheck{status: :ahead}} -> %>
-                <p class="help is-success">当前版本已包含主分支，并包含额外修复。</p>
-              <% {:ok,
+                  <p class="help is-warning">
+                    <%= gettext("Project differences found (%{revision})",
+                      revision: String.slice(revision, 0, 8)
+                    ) %>
+                    <%= link(gettext("View changes"),
+                      to: compare_url,
+                      target: "_blank",
+                      rel: "noopener noreferrer"
+                    ) %>
+                  </p>
+                <% {:ok, %TeslaMate.Updater.RepositoryCheck{status: :ahead}} -> %>
+                  <p class="help is-success">当前版本已包含主分支，并包含额外修复。</p>
+                <% {:ok,
                    %TeslaMate.Updater.RepositoryCheck{
                      status: :diverged,
                      compare_url: compare_url
                    }} -> %>
-                <p class="help is-warning">
-                  当前版本与主分支各有改动，需先合并并验证兼容性。 <%= link(gettext("View changes"),
-                    to: compare_url,
-                    target: "_blank",
-                    rel: "noopener noreferrer"
-                  ) %>
-                </p>
-              <% {:error, :unknown_current_revision} -> %>
-                <p class="help is-danger">
-                  <%= gettext("Current source revision is unknown; rebuild from a Git checkout") %>
-                </p>
-              <% {:error, _reason} -> %>
-                <p class="help is-danger">
-                  <%= gettext("Update check failed; please try again later") %>
-                </p>
-            <% end %>
-          </td>
-        </tr>
-        <tr>
-          <th align="right"><%= gettext("Documentation") %></th>
-          <td>
-            <%= link("docs.teslamate.org",
-              to: "https://docs.teslamate.org",
-              target: "_blank",
-              rel: "noopener noreferrer"
-            ) %>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<%= if TeslaMate.Api.signed_in?() and not TeslaMate.Import.enabled?() do %>
-  <div class="columns is-mobile is-centered settings-layout">
-    <div class="column is-narrow table-container">
-      <button
-        class="button is-text is-rounded"
-        aria-label={gettext("Sign out")}
-        phx-click="sign_out"
-      >
-        <%= gettext("Sign out") %>
-      </button>
+                  <p class="help is-warning">
+                    当前版本与主分支各有改动，需先合并并验证兼容性。 <%= link(gettext("View changes"),
+                      to: compare_url,
+                      target: "_blank",
+                      rel: "noopener noreferrer"
+                    ) %>
+                  </p>
+                <% {:error, :unknown_current_revision} -> %>
+                  <p class="help is-danger">
+                    <%= gettext("Current source revision is unknown; rebuild from a Git checkout") %>
+                  </p>
+                <% {:error, _reason} -> %>
+                  <p class="help is-danger">
+                    <%= gettext("Update check failed; please try again later") %>
+                  </p>
+              <% end %>
+            </td>
+          </tr>
+          <tr>
+            <th align="right"><%= gettext("Documentation") %></th>
+            <td>
+              <%= link("docs.teslamate.org",
+                to: "https://docs.teslamate.org",
+                target: "_blank",
+                rel: "noopener noreferrer"
+              ) %>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
-  </div>
-<% end %>
+
+    <%= if TeslaMate.Api.signed_in?() and not TeslaMate.Import.enabled?() do %>
+      <div class="columns is-mobile is-centered settings-layout">
+        <div class="column is-narrow table-container">
+          <button
+            class="button is-text is-rounded"
+            aria-label={gettext("Sign out")}
+            phx-click="sign_out"
+            data-confirm="确认退出兼容采集器使用的 Tesla 账号？"
+          >
+            <%= gettext("Sign out") %>
+          </button>
+        </div>
+      </div>
+    <% end %>
+  </section>
+</div>

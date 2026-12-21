@@ -30,12 +30,20 @@ defmodule TeslaMate.Settings.CarSettings do
 
   def polling_intervals, do: [0, 5, 10, 15, 30, 60, 120, 300]
 
+  # Suspend time is converted to milliseconds for the state machine timer.
+  @max_timer_minutes div(4_294_967_295, 60_000)
+
   @doc false
   def changeset(units, attrs) do
     units
     |> cast(attrs, @all_fields)
     |> validate_required(@all_fields)
     |> validate_inclusion(:polling_interval, polling_intervals())
+    |> validate_number(:suspend_min, greater_than: 0, less_than_or_equal_to: @max_timer_minutes)
+    |> validate_number(:suspend_after_idle_min,
+      greater_than: 0,
+      less_than_or_equal_to: @max_timer_minutes
+    )
     |> check_constraint(:polling_interval, name: :car_settings_polling_interval_valid)
   end
 end

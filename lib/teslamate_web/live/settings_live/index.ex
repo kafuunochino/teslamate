@@ -4,7 +4,7 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   require Logger
 
   alias TeslaMate.Settings.{GlobalSettings, CarSettings}
-  alias TeslaMate.{Accounts, Settings, Updater, Api, Maps}
+  alias TeslaMate.{Accounts, Settings, Updater, Api, Maps, Repo}
   alias TeslaMate.Accounts.Invitations
 
   on_mount {TeslaMateWeb.InitAssigns, :locale}
@@ -23,7 +23,8 @@ defmodule TeslaMateWeb.SettingsLive.Index do
       global_settings: settings |> prepare(),
       update: Updater.get_update(),
       repository_check: :idle,
-      refreshing_addresses?: nil,
+      refreshing_addresses?: false,
+      saved: nil,
       refresh_error: nil,
       map_preferences: map_preferences,
       map_form: %{
@@ -42,21 +43,25 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   def handle_params(params, _uri, socket) do
     %{car_settings: settings, car: car} = socket.assigns
 
-    car =
-      with id when is_binary(id) <- Map.get(params, "car"),
-           {id, ""} <- Integer.parse(id),
-           true <- Map.has_key?(settings, id) do
-        id
-      else
-        _ -> car || settings |> Map.keys() |> List.first()
-      end
+    requested = Repo.parse_id(params["car"], :smallint)
 
-    {:noreply, assign(socket, car: car)}
+    selected =
+      if Map.has_key?(settings, requested),
+        do: requested,
+        else: car || List.first(Enum.sort(Map.keys(settings)))
+
+    {:noreply, assign(socket, car: selected)}
   end
 
   @impl true
   def handle_event("car", %{"id" => id}, socket) do
-    {:noreply, add_params(socket, car: id)}
+    case Repo.parse_id(id, :smallint) do
+      selected when is_map_key(socket.assigns.car_settings, selected) ->
+        {:noreply, add_params(socket, car: selected)}
+
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("registration_policy", %{"registration" => params}, socket) do
@@ -75,11 +80,7 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   end
 
   def handle_event("generate_invitations", %{"invitation" => %{"quantity" => value}}, socket) do
-    quantity =
-      case Integer.parse(value) do
-        {n, ""} -> n
-        _ -> 0
-      end
+    quantity = Repo.parse_id(value, :integer)
 
     case Invitations.generate(socket.assigns.current_user, quantity) do
       {:ok, codes} ->
@@ -107,21 +108,13 @@ defmodule TeslaMateWeb.SettingsLive.Index do
     do: {:noreply, assign(socket, :new_invitation_codes, [])}
 
   def handle_event("invitation_page", %{"page" => value}, socket) do
-    page =
-      case Integer.parse(value) do
-        {n, ""} -> n
-        _ -> 1
-      end
+    page = max(Repo.parse_id(value, :integer), 1)
 
     {:noreply, assign(socket, :invitations, Invitations.list(socket.assigns.current_user, page))}
   end
 
   def handle_event("revoke_invitation", %{"id" => value}, socket) do
-    result =
-      case Integer.parse(value) do
-        {id, ""} -> Invitations.revoke(socket.assigns.current_user, id)
-        _ -> {:error, :unavailable}
-      end
+    result = Invitations.revoke(socket.assigns.current_user, Repo.parse_id(value))
 
     case result do
       {:ok, :ok} ->
@@ -170,62 +163,63 @@ defmodule TeslaMateWeb.SettingsLive.Index do
     end
   end
 
-  def handle_event("change", %{"global_settings" => %{"ui" => ui}}, %{assigns: %{locale: lo}} = s)
-      when ui != lo do
-    {:noreply, redirect(s, to: Routes.live_path(s, __MODULE__, locale: ui))}
+  def handle_event(
+        "change",
+        %{"global_settings" => _},
+        %{assigns: %{refreshing_addresses?: true}} = socket
+      ),
+      do: {:noreply, socket}
+
+  def handle_event(
+        "change",
+        %{"global_settings" => %{"ui" => ui}},
+        %{assigns: %{locale: locale}} = socket
+      )
+      when is_binary(ui) and ui != locale do
+    if Enum.any?(supported_ui_languages(), fn {_, language} -> to_string(language) == ui end) do
+      params =
+        if socket.assigns.car, do: [locale: ui, car: socket.assigns.car], else: [locale: ui]
+
+      {:noreply, redirect(socket, to: settings_path(socket, params))}
+    else
+      {:noreply, put_flash(socket, :error, "请选择可用的界面语言")}
+    end
   end
 
-  def handle_event("change", %{"global_settings" => params}, %{assigns: assigns} = socket) do
-    settings = fn ->
-      case Settings.update_global_settings(assigns.global_settings.original, params) do
-        {:error, %Ecto.Changeset{} = changeset} ->
-          %{global_settings: Map.put(assigns.global_settings, :changeset, changeset)}
+  def handle_event("change", %{"global_settings" => params}, socket) when is_map(params) do
+    original = socket.assigns.global_settings.original
+    socket = assign(socket, refresh_error: nil, saved: nil)
 
-        {:error, reason} ->
-          Logger.warning("Updating settings failed: #{inspect(reason, pretty: true)}")
-
-          %{
-            refresh_error:
-              gettext(
-                "There was a problem retrieving data from OpenStreetMap. Please try again later."
-              )
-          }
-
-        {:ok, settings} ->
-          %{global_settings: prepare(settings)}
-      end
+    # LiveView submits every enabled field. Only a changed address language
+    # requires the background geocoder and a temporary form lock.
+    if is_binary(params["language"]) and params["language"] != original.language do
+      {:noreply,
+       socket
+       |> assign(refreshing_addresses?: true)
+       |> start_async(:address_language, fn ->
+         Settings.update_global_settings(original, params)
+       end)}
+    else
+      {:noreply, apply_settings(socket, Settings.update_global_settings(original, params))}
     end
-
-    socket =
-      if params["language"] != nil and params["language"] != assigns.global_settings.original do
-        me = self()
-        spawn_link(fn -> send(me, {:assigns, settings.()}) end)
-        assign(socket, refreshing_addresses?: true)
-      else
-        assign(socket, settings.())
-      end
-
-    {:noreply, socket}
   end
 
   def handle_event("change", params, %{assigns: %{car_settings: settings, car: id}} = socket) do
-    params = params["car_settings_#{id}"]
-
-    settings =
-      get_in(settings, [id, :original])
-      |> Settings.update_car_settings(params)
-      |> case do
+    # A delayed change from the previous car must not touch the new car.
+    with %{original: original} <- settings[id],
+         values when is_map(values) <- params["car_settings_#{id}"] do
+      case Settings.update_car_settings(original, values) do
         {:error, changeset} ->
-          Logger.warning(inspect(changeset))
-          put_in(settings, [id, :changeset], changeset)
+          {:noreply,
+           assign(socket, car_settings: put_in(settings, [id, :changeset], changeset), saved: nil)}
 
-        {:ok, car_settings} ->
-          settings
-          |> put_in([id, :original], car_settings)
-          |> put_in([id, :changeset], Settings.change_car_settings(car_settings))
+        {:ok, updated} ->
+          row = %{original: updated, changeset: Settings.change_car_settings(updated)}
+          {:noreply, assign(socket, car_settings: Map.put(settings, id, row), saved: {:car, id})}
       end
-
-    {:noreply, assign(socket, :car_settings, settings)}
+    else
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("sign_out", _params, socket) do
@@ -240,15 +234,15 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   end
 
   @impl true
-  def handle_info({:assigns, assigns}, socket) do
-    socket =
-      socket
-      |> assign(refreshing_addresses?: false)
-      |> assign(assigns)
+  def handle_async(:address_language, {:ok, result}, socket),
+    do: {:noreply, apply_settings(assign(socket, refreshing_addresses?: false), result)}
 
-    {:noreply, socket}
-  end
+  def handle_async(:address_language, {:exit, _reason}, socket),
+    do:
+      {:noreply,
+       apply_settings(assign(socket, refreshing_addresses?: false), {:error, :unavailable})}
 
+  @impl true
   def handle_info({:repository_update_check, result}, socket) do
     {:noreply, assign(socket, repository_check: result)}
   end
@@ -256,6 +250,19 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   def handle_info(msg, socket) do
     Logger.debug("Unexpected message: #{inspect(msg, pretty: true)}")
     {:noreply, socket}
+  end
+
+  defp apply_settings(socket, {:ok, updated}),
+    do: assign(socket, global_settings: prepare(updated), refresh_error: nil, saved: :global)
+
+  defp apply_settings(socket, {:error, %Ecto.Changeset{} = changeset}),
+    do: assign(socket, :global_settings, %{socket.assigns.global_settings | changeset: changeset})
+
+  defp apply_settings(socket, {:error, _reason}) do
+    assign(socket,
+      refresh_error:
+        gettext("There was a problem retrieving data from OpenStreetMap. Please try again later.")
+    )
   end
 
   # Private
@@ -354,50 +361,51 @@ defmodule TeslaMateWeb.SettingsLive.Index do
     end
   end
 
+  # Preserve custom intervals saved by older installations if unrelated
+  # fields in this auto-saving form change.
+  defp sleep_options(form, field, allowed) do
+    value = Ecto.Changeset.get_field(form.source, field)
+
+    allowed
+    |> then(fn options ->
+      if is_integer(value) and value > 0, do: [value | options], else: options
+    end)
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.map(&{"#{&1} #{gettext("min")}", &1})
+  end
+
   defp addresses_migrated? do
     alias TeslaMate.Log.{Drive, ChargingProcess}
-    alias TeslaMate.Repo
-
     import Ecto.Query
 
-    count_drives =
-      from(d in Drive,
-        select: count(),
+    missing_drives =
+      from d in Drive,
         where:
           (is_nil(d.start_address_id) or is_nil(d.end_address_id)) and
-            (not is_nil(d.start_position_id) and not is_nil(d.end_position_id))
-      )
+            not is_nil(d.start_position_id) and not is_nil(d.end_position_id)
 
-    count_charges =
-      from(c in ChargingProcess,
-        select: count(),
-        where: is_nil(c.address_id) and not is_nil(c.position_id)
-      )
+    missing_charges =
+      from c in ChargingProcess, where: is_nil(c.address_id) and not is_nil(c.position_id)
 
-    [d, c] =
-      count_drives
-      |> union_all(^count_charges)
-      |> Repo.all()
-
-    d + c == 0
+    not Repo.exists?(missing_drives) and not Repo.exists?(missing_charges)
   end
 
-  defp add_params(socket, params) do
-    path =
-      if socket.assigns.live_action == :admin,
-        do: ~p"/admin/settings?#{params}",
-        else: ~p"/settings?#{params}"
+  defp settings_path(%{assigns: %{live_action: :admin}}, params),
+    do: ~p"/admin/settings?#{params}"
 
-    push_patch(socket, to: path, replace: true)
-  end
+  defp settings_path(_, params), do: ~p"/settings?#{params}"
+
+  defp add_params(socket, params),
+    do: push_patch(socket, to: settings_path(socket, params), replace: true)
 
   defp prepare(%GlobalSettings{} = settings) do
     %{original: settings, changeset: Settings.change_global_settings(settings)}
   end
 
   defp prepare(settings) do
-    Enum.reduce(settings, %{}, fn %CarSettings{car: car} = s, acc ->
-      Map.put(acc, car.id, %{original: s, changeset: Settings.change_car_settings(s)})
-    end)
+    for %CarSettings{car: %{id: id}} = s <- settings, into: %{} do
+      {id, %{original: s, changeset: Settings.change_car_settings(s)}}
+    end
   end
 end

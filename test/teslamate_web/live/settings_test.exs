@@ -309,6 +309,42 @@ defmodule TeslaMateWeb.SettingsLiveTest do
       assert Settings.get_car_settings!(car).polling_interval == 0
     end
 
+    test "administrator switches in place and ignores delayed changes for another car", %{
+      conn: conn
+    } do
+      one = car_fixture(name: "one")
+      two = car_fixture(name: "two", eid: 43, vid: 43, vin: "ABC")
+
+      {:ok, view, _} = live(conn, "/admin/settings?car=#{two.id}")
+      assert has_element?(view, "#car_settings_#{two.id}")
+      render_click(view, :car, %{"id" => "1111111111111111111111111"})
+      assert has_element?(view, "#car_settings_#{two.id}")
+      view |> element(".tabs li a", one.name) |> render_click()
+      assert_patch(view, "/admin/settings?car=#{one.id}")
+      render_change(view, :change, %{"car_settings_#{two.id}" => %{polling_interval: 60}})
+      assert Settings.get_car_settings!(one).polling_interval == 0
+      assert Settings.get_car_settings!(two).polling_interval == 0
+      assert has_element?(view, "#car_settings_#{one.id}")
+    end
+
+    test "preserves custom sleep intervals and rejects invalid timers", %{conn: conn} do
+      car = car_fixture(settings: %{use_streaming_api: false, suspend_min: 105})
+      {:ok, view, _} = live(conn, "/settings")
+
+      assert has_element?(
+               view,
+               "#car_settings_#{car.id}_suspend_min option[value='105'][selected]"
+             )
+
+      for invalid <- ["0", "-5", "10000000000000"] do
+        render_change(view, :change, %{"car_settings_#{car.id}" => %{suspend_min: invalid}})
+        assert Settings.get_car_settings!(car).suspend_min == 105
+      end
+
+      render_change(view, :change, %{"car_settings_#{car.id}" => %{suspend_min: 90}})
+      assert Settings.get_car_settings!(car).suspend_min == 90
+    end
+
     test "appearance choice is local to the browser", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/settings")
       assert has_element?(view, "#browser-theme-mode[data-theme-mode-select]")
