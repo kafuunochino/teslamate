@@ -109,13 +109,58 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
 
     task = %Task{ref: make_ref(), owner: self(), pid: self(), mfa: {Vehicle, :handle_event, 4}}
 
-    assert {:keep_state_and_data, {:reply, ^from, {:error, :busy}}} =
-             Vehicle.handle_event({:call, from}, :suspend_logging, :online, data(task: task))
+    for state <- [:online, :start] do
+      assert {:keep_state_and_data, {:reply, ^from, {:error, :busy}}} =
+               Vehicle.handle_event({:call, from}, :suspend_logging, state, data(task: task))
+    end
 
     rate = data(retry_at: System.monotonic_time(:millisecond) + 60_000)
 
     assert {:keep_state_and_data, {:reply, ^from, {:error, :too_many_request}}} =
              Vehicle.handle_event({:call, from}, :suspend_logging, :online, rate)
+  end
+
+  test "pause and resume use only light reads when the car is going back to sleep", %{test: name} do
+    now = System.system_time(:millisecond)
+    snapshot = online_event(now, vehicle_state: %{locked: true, car_version: ""})
+    light = %{@light | id: 0, vin: "1000"}
+
+    events = [
+      {:snapshot, {:ok, snapshot}},
+      {:get_vehicle, {:ok, light}},
+      {:get_vehicle, {:ok, light}},
+      {:get_vehicle, {:ok, @asleep}}
+    ]
+
+    :ok =
+      start_vehicle(name, events,
+        settings: %{use_streaming_api: false, suspend_min: 60_000, polling_interval: 300}
+      )
+
+    assert_receive {:pubsub, {:broadcast, _, _, %{state: :online}}}
+    assert :ok = Vehicle.suspend_logging(name)
+    assert_receive {:pubsub, {:broadcast, _, _, %{state: :suspended}}}
+    assert :ok = Vehicle.resume_logging(name)
+    assert_receive {:pubsub, {:broadcast, _, _, %{checking_activity: true}}}
+    assert_receive {:start_state, _, :asleep, []}
+    refute_received {:pubsub, {:broadcast, _, _, %{state: :online}}}
+  end
+
+  test "a stale parked reading cannot authorize a manual pause", %{test: name} do
+    events = [
+      {:snapshot, {:ok, online_event(System.system_time(:millisecond) - 120_000)}},
+      {:get_vehicle, {:ok, %{@light | id: 0, vin: "1000"}}},
+      {:get_vehicle, {:ok, @asleep}}
+    ]
+
+    :ok =
+      start_vehicle(name, events, settings: %{use_streaming_api: false, polling_interval: 300})
+
+    assert_receive {:pubsub, {:broadcast, _, _, %{state: :online}}}
+    assert {:error, :busy} = Vehicle.suspend_logging(name)
+    assert :ok = Vehicle.suspend_logging(name)
+    assert_receive {:start_state, _, :asleep, []}
+    refute_received {:pubsub, {:broadcast, _, _, %{state: :suspended}}}
   end
 
   test "a failed detail request cannot loop on a light online response", %{test: name} do

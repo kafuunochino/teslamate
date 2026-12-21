@@ -93,11 +93,14 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       |> element(".button", "try to sleep")
       |> render_click()
 
+      render_async(view)
+
       TestHelper.eventually(
         fn ->
           assert view |> render() |> table_row("Status", "falling asleep")
         end,
-        delay: 5
+        delay: 10,
+        attempts: 50
       )
     end
 
@@ -162,7 +165,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
         [view] = live_children(parent_view)
         render_click(view, :suspend_logging)
 
-        assert html = render(view)
+        assert html = render_async(view)
         assert table_row(html, "Status", unquote(Macro.escape(status)))
 
         assert [{"a", [_, {"disabled", _}, _], [unquote(msg)]}] =
@@ -221,6 +224,8 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       |> element(".button", "try to sleep")
       |> render_click()
 
+      render_async(view)
+
       TestHelper.eventually(
         fn ->
           assert html = render(view)
@@ -232,7 +237,8 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
                    |> Floki.find("a[phx-click=resume_logging]")
                    |> Floki.text()
         end,
-        delay: 5
+        delay: 10,
+        attempts: 50
       )
 
       # Resume
@@ -240,11 +246,14 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       |> element(".button", "cancel sleep attempt")
       |> render_click()
 
+      render_async(view)
+
       TestHelper.eventually(
         fn ->
           view |> render() |> table_row("Status", "online")
         end,
-        delay: 5
+        delay: 10,
+        attempts: 50
       )
     end
   end

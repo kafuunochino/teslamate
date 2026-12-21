@@ -653,6 +653,7 @@ defmodule TeslaMateWeb.CarControllerTest do
 
       %Car{id: id} = Log.get_car_by(vin: "xxxxx")
 
+      TestHelper.eventually(fn -> assert %{state: :online} = TeslaMate.Vehicles.summary(id) end)
       conn = put(conn, Routes.car_path(conn, :suspend_logging, id))
 
       assert "" == response(conn, 204)
@@ -676,6 +677,7 @@ defmodule TeslaMateWeb.CarControllerTest do
 
       %Car{id: id} = Log.get_car_by(vin: "xxxxx")
 
+      TestHelper.eventually(fn -> assert %{state: :online} = TeslaMate.Vehicles.summary(id) end)
       conn = put(conn, Routes.car_path(conn, :suspend_logging, id))
       assert "preconditioning" == json_response(conn, 412)["error"]
     end

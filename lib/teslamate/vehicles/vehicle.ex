@@ -325,12 +325,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   ### resume_logging
 
-  def handle_event({:call, from}, :resume_logging, {:suspended, prev_state}, %Data{} = data) do
-    Logger.info("Resuming logging", car_id: data.car.id)
-
-    {:next_state, prev_state,
-     %{data | last_state_change: DateTime.utc_now(), last_used: DateTime.utc_now()},
-     [{:reply, from, :ok}, broadcast_summary(), schedule_fetch(1, data)]}
+  # The previous :online state may be minutes old. Requesting a resume is
+  # not evidence that the car is awake. Re-enter the normal probe, including
+  # Retry-After and the single in-flight request limit, before reading details.
+  def handle_event({:call, from}, :resume_logging, {:suspended, _}, %Data{} = data) do
+    Logger.info("Resuming status checks", car_id: data.car.id)
+    data = %{reset_probe(data) | last_used: DateTime.utc_now(), status_only?: is_nil(data.task)}
+    {:next_state, :start, data, [{:reply, from, :ok}, {:next_event, :internal, :fetch}]}
   end
 
   def handle_event({:call, from}, :resume_logging, {state, _interval}, data)
@@ -372,18 +373,16 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:keep_state_and_data, {:reply, from, {:error, :charging_in_progress}}}
   end
 
-  # Never issue a second vehicle_data read to pause a collector while
-  # starting, waiting on a request or observing a server Retry-After.
-  def handle_event({:call, _}, :suspend_logging, :start, %Data{task: %Task{}}) do
-    {:keep_state_and_data, :postpone}
+  # A postponed call is only retried on a state change. Startup errors can
+  # leave the state unchanged indefinitely, so return a bounded, retryable
+  # response instead of running a stale pause command after the caller left.
+  def handle_event({:call, from}, :suspend_logging, state, %Data{task: %Task{}})
+      when state in [:start, :online] do
+    {:keep_state_and_data, {:reply, from, {:error, :busy}}}
   end
 
   def handle_event({:call, from}, :suspend_logging, :start, _data) do
     {:keep_state_and_data, {:reply, from, {:error, :collector_unavailable}}}
-  end
-
-  def handle_event({:call, from}, :suspend_logging, :online, %Data{task: %Task{}}) do
-    {:keep_state_and_data, {:reply, from, {:error, :busy}}}
   end
 
   def handle_event({:call, from}, :suspend_logging, :online, %Data{car: car} = data) do
@@ -1536,7 +1535,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp pause_online(from, car, %Data{} = data) do
-    with {:ok, vehicle} <- fetch_strict(car.eid, data.deps),
+    with {:ok, vehicle} <- pause_snapshot(data),
          :ok <- can_fall_asleep(vehicle, data) do
       Logger.info("Suspending logging [Triggered manually]", car_id: car.id)
 
@@ -1557,6 +1556,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
          schedule_fetch(suspend_min, :minutes, data)
        ]}
     else
+      {:resting, state, vehicle} ->
+        {:next_state, :start, reset_probe(data),
+         [{:reply, from, :ok}, {:next_event, :internal, {:update, {state, vehicle}}}]}
+
       {:error, {:too_many_request, seconds} = reason} ->
         {:keep_state, backoff(data, seconds),
          [{:reply, from, {:error, reason}}, schedule_fetch(seconds, data)]}
@@ -1694,14 +1697,28 @@ defmodule TeslaMate.Vehicles.Vehicle do
     end
   end
 
-  defp fetch_strict(id, deps) do
-    alias Vehicle, as: V
+  # A manual sleep request must never fetch vehicle_data. Check the light
+  # endpoint for a transition to sleep. If it still reports online, use a
+  # recent, complete snapshot for the parking and safety checks. Snapshot
+  # providers may already include the full response. Api strips those fields
+  # from all network status responses.
+  defp pause_snapshot(%Data{car: car, deps: deps, last_response: last}) do
+    case call(deps.api, :get_vehicle, [car.eid]) do
+      {:ok, %Vehicle{state: "asleep"} = v} ->
+        {:resting, :asleep, v}
 
-    case call(deps.api, :get_vehicle_with_state, [id]) do
-      {:ok, %V{drive_state: %Drive{}, charge_state: %Charge{}, climate_state: %Climate{}} = v} ->
-        {:ok, v}
+      {:ok, %Vehicle{state: "offline"} = v} ->
+        {:resting, :offline, v}
 
-      {:ok, %V{}} ->
+      {:ok, %Vehicle{state: "online", drive_state: %Drive{}} = v} ->
+        recent_snapshot(v)
+
+      {:ok, %Vehicle{state: "online", id: id, vin: vin}}
+      when (is_binary(vin) and vin == car.vin) or
+             (is_nil(vin) and is_integer(id) and id == car.eid) ->
+        recent_snapshot(last)
+
+      {:ok, %Vehicle{}} ->
         {:error, :gateway_error}
 
       {:error, :too_many_request, retry_after} ->
@@ -1711,6 +1728,22 @@ defmodule TeslaMate.Vehicles.Vehicle do
         {:error, reason}
     end
   end
+
+  defp recent_snapshot(
+         %Vehicle{
+           drive_state: %Drive{timestamp: time},
+           charge_state: %Charge{},
+           climate_state: %Climate{},
+           vehicle_state: %VehicleState{}
+         } = vehicle
+       )
+       when is_integer(time) do
+    if (System.system_time(:millisecond) - time) in -5_000..60_000,
+      do: {:ok, vehicle},
+      else: {:error, :busy}
+  end
+
+  defp recent_snapshot(_), do: {:error, :gateway_error}
 
   @terrain (case Mix.env() do
               :test -> TerrainMock
