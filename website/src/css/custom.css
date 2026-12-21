@@ -1,29 +1,51 @@
-/* stylelint-disable docusaurus/copyright-header */
-/**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
- */
-
-/* You can override the default Infima variables here. */
 :root {
-  /* --ifm-color-primary: #25c2a0; */
-  /* --ifm-color-primary-dark: rgb(33, 175, 144); */
-  /* --ifm-color-primary-darker: rgb(31, 165, 136); */
-  /* --ifm-color-primary-darkest: rgb(26, 136, 112); */
-  /* --ifm-color-primary-light: rgb(70, 203, 174); */
-  /* --ifm-color-primary-lighter: rgb(102, 212, 189); */
-  /* --ifm-color-primary-lightest: rgb(146, 224, 208); */
-  --ifm-color-primary: #33cc99;
-  --ifm-color-primary-dark: #2eb88a;
-  --ifm-color-primary-darker: #2bad82;
-  --ifm-color-primary-darkest: #248f6b;
-  --ifm-color-primary-light: #47d1a3;
-  --ifm-color-primary-lighter: #52d4a8;
-  --ifm-color-primary-lightest: #70dbb8;
-  --ifm-code-font-size: 95%;
+  --ifm-font-family-base:
+    system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ifm-color-primary: #087360;
+  --ifm-color-primary-dark: #076756;
+  --ifm-color-primary-darker: #075f50;
+  --ifm-color-primary-darkest: #045044;
+  --ifm-color-primary-light: #0b806b;
+  --ifm-color-primary-lighter: #098871;
+  --ifm-color-primary-lightest: #0c957e;
+  --ifm-background-color: #fff;
+  --ifm-navbar-shadow: 0 1px 0 var(--cn-edge);
+  --ifm-code-font-size: 94%;
+  --ifm-heading-line-height: 1.38;
+  --cn-background: #f5f9f7;
+  --cn-mint: #d7f3e8;
+  --cn-ink: #112f2e;
+  --cn-muted: #496763;
+  --cn-edge: #cee3db;
 }
-
+[data-theme="dark"] {
+  --ifm-color-primary: #81e6bf;
+  --ifm-color-primary-dark: #68dfb1;
+  --ifm-color-primary-darker: #59dba9;
+  --ifm-color-primary-darkest: #36cd92;
+  --ifm-color-primary-light: #9cebc9;
+  --ifm-color-primary-lighter: #a9eed5;
+  --ifm-color-primary-lightest: #ccf9e9;
+  --ifm-background-color: #102322;
+  --ifm-background-surface-color: #102322;
+  --cn-background: #0b1e1d;
+  --cn-mint: #164039;
+  --cn-ink: #edfaf6;
+  --cn-muted: #acc8c2;
+  --cn-edge: #31564f;
+}
+.navbar__inner {
+  max-width: 1420px;
+  padding: 0 1vw;
+  margin-inline: auto;
+}
+.markdown {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.markdown img {
+  border-radius: 10px;
+}
 .docusaurus-highlight-code-line {
   background-color: rgb(72, 77, 91);
   display: block;

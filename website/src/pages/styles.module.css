@@ -1,36 +1,225 @@
-/* stylelint-disable docusaurus/copyright-header */
-/**
- * CSS files with the .module.css suffix will be treated as CSS modules
- * and scoped locally.
- */
-
-.heroBanner {
-  padding: 4rem 0;
-  text-align: center;
-  position: relative;
-  overflow: hidden;
+.body {
+  flex: 1 0 auto;
+  background:
+    radial-gradient(ellipse at 80% 16%, var(--cn-mint), transparent 55%),
+    var(--cn-background);
+  color: var(--cn-ink);
+  padding: clamp(32px, 5vw, 80px) 5vw 28px;
 }
 
-@media screen and (max-width: 966px) {
-  .heroBanner {
-    padding: 2rem;
+.hero,
+.topics,
+.body footer {
+  margin: 0 auto;
+  max-width: 1280px;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  align-items: center;
+  gap: clamp(28px, 4vw, 64px);
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ifm-color-primary);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+}
+
+.eyebrow span {
+  padding: 1px 10px;
+  border: 1px solid var(--cn-edge);
+  border-radius: 24px;
+  background: var(--ifm-background-color);
+  letter-spacing: 0.06em;
+}
+
+.copy h1 {
+  margin-block: 24px;
+  font-size: clamp(40px, 4.5vw, 68px);
+  line-height: 1.24;
+  letter-spacing: -0.04em;
+}
+
+.copy p {
+  color: var(--cn-muted);
+  font-size: clamp(16px, 1.25vw, 19px);
+  max-width: 23em;
+  line-height: 1.95;
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-top: 32px;
+  font-weight: 650;
+}
+
+.actions a:first-child {
+  display: inline-flex;
+  gap: 16px;
+  padding: 12px 22px;
+  background: var(--ifm-color-primary);
+  color: var(--ifm-background-color);
+  border-radius: 12px;
+}
+
+.actions a:first-child:hover {
+  background: var(--ifm-color-primary-dark);
+  text-decoration: none;
+}
+
+.desktop,
+.phone {
+  margin: 0;
+  text-align: center;
+  min-width: 0;
+}
+
+.phone {
+  display: none;
+}
+
+.switcher {
+  display: inline-flex;
+  padding: 4px;
+  margin-bottom: 16px;
+  background: var(--ifm-background-color);
+  border: 1px solid var(--cn-edge);
+  border-radius: 28px;
+}
+
+.switcher button {
+  appearance: none;
+  border: 0;
+  font: inherit;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 72px;
+  border-radius: 24px;
+  padding: 7px 14px;
+  color: var(--cn-muted);
+  cursor: pointer;
+}
+
+.switcher button:hover {
+  color: var(--ifm-color-primary);
+}
+
+.switcher button[aria-pressed="true"] {
+  background: var(--cn-ink);
+  color: var(--ifm-background-color);
+}
+
+.body figure a {
+  display: block;
+  border-radius: 16px;
+}
+
+.body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+  box-shadow:
+    0 18px 48px -16px rgba(4, 51, 46, 0.23),
+    0 0 0 1px var(--cn-edge);
+  cursor: zoom-in;
+}
+
+.body figcaption,
+.body footer {
+  font-size: 13px;
+  color: var(--cn-muted);
+  margin-top: 20px;
+}
+
+.topics {
+  margin-top: clamp(40px, 5vw, 70px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--cn-edge);
+}
+
+.topics a {
+  display: grid;
+  gap: 8px;
+  padding: 30px 10px 30px 0;
+  color: var(--cn-ink);
+  font-size: clamp(16px, 1.3vw, 19px);
+}
+
+.topics span {
+  font-size: 14px;
+  color: var(--cn-muted);
+}
+
+.topics b,
+.topics a:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+
+@media (max-width: 996px) {
+  .hero {
+    grid-template-columns: 1fr;
+    max-width: 740px;
+  }
+
+  .copy {
+    text-align: center;
+  }
+
+  .copy h1 {
+    font-size: clamp(36px, 9vw, 50px);
+    margin-block: 18px;
+  }
+
+  .eyebrow,
+  .actions {
+    justify-content: center;
+  }
+
+  .actions {
+    margin-top: 20px;
+  }
+
+  .copy p {
+    max-width: 31em;
+    margin-inline: auto;
+    line-height: 1.7;
+  }
+
+  .topics {
+    grid-template-columns: 1fr;
+  }
+
+  .topics a {
+    padding: 16px 0;
+    gap: 4px;
+  }
+
+  .topics a + a {
+    border-top: 1px solid var(--cn-edge);
   }
 }
 
-.buttons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+@media (max-width: 580px) {
+  .desktop {
+    display: none;
+  }
 
-.features {
-  display: flex;
-  align-items: center;
-  padding: 2rem 0;
-  width: 100%;
-}
-
-.featureImage {
-  height: 200px;
-  width: 200px;
+  .phone {
+    display: block;
+    max-width: 320px;
+    margin-inline: auto;
+  }
 }

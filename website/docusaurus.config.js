@@ -1,10 +1,11 @@
 module.exports = {
-  title: "TeslaMate",
-  tagline: "A self-hosted data logger for your Tesla 🚘",
-  url: "https://docs.teslamate.org",
+  title: "TeslaMate CN",
+  tagline: "特友会 · 车辆数据中心",
+  url: process.env.DOCS_URL || "http://localhost:3300",
+  i18n: { defaultLocale: "zh-Hans", locales: ["zh-Hans"] },
   baseUrl: "/",
-  favicon: "img/favicon.ico",
-  organizationName: "teslamate-org",
+  favicon: "img/crest.svg",
+  organizationName: "kafuunochino",
   projectName: "teslamate",
   future: {
     v4: true,
@@ -14,21 +15,31 @@ module.exports = {
     namespace: true,
   },
   themeConfig: {
+    colorMode: { respectPrefersColorScheme: true },
     navbar: {
-      title: "TeslaMate",
+      title: "特友会 · 使用手册",
       logo: {
-        alt: "TeslaMate Logo",
-        src: "img/logo.svg",
+        alt: "",
+        src: "img/crest.svg",
       },
       items: [
         {
-          to: "docs/installation/docker",
-          activeBasePath: "docs",
-          label: "Docs",
+          to: "/docs/cn/guide",
+          label: "使用指南",
           position: "left",
         },
         {
-          href: "https://github.com/teslamate-org/teslamate",
+          to: "/docs/cn/install",
+          label: "安装与升级",
+          position: "left",
+        },
+        {
+          to: "/docs/installation/docker",
+          label: "上游参考（英文）",
+          position: "left",
+        },
+        {
+          href: "https://github.com/kafuunochino/teslamate",
           label: "GitHub",
           position: "right",
         },
@@ -43,10 +54,10 @@ module.exports = {
       "@docusaurus/preset-classic",
       {
         docs: {
-          sidebarCollapsible: false,
+          sidebarCollapsible: true,
           sidebarPath: require.resolve("./sidebars.js"),
           editUrl:
-            "https://github.com/teslamate-org/teslamate/edit/main/website/",
+            "https://github.com/kafuunochino/teslamate/edit/main/website/",
         },
         theme: {
           customCss: require.resolve("./src/css/custom.css"),

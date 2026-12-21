@@ -6,6 +6,8 @@ Dockerfile
 Makefile
 README*
 test/
+website/
+docs/
 priv/static/assets
 **/node_modules
 import/

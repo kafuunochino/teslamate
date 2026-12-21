@@ -3,6 +3,12 @@ title: Docker install
 sidebar_label: Docker
 ---
 
+:::caution[上游部署参考]
+
+本页介绍上游 TeslaMate 与 Grafana 的分离部署。使用特友会统一平台时，请先查看[中文安装与升级指南](../cn/install.md)，尤其是已有数据库的实例。
+
+:::
+
 This document provides the necessary steps for installation of TeslaMate on any system that runs Docker. You run NixOS? We got you covered, see [NixOS install](nixos.md).
 
 This setup is recommended only if you are running TeslaMate **on your home network**, as otherwise your Tesla API tokens might be at risk.

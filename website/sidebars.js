@@ -2,7 +2,13 @@ module.exports = {
   docs: [
     {
       type: "category",
-      label: "Getting started",
+      label: "特友会 · 统一平台",
+      collapsed: false,
+      items: ["cn/guide", "cn/install"],
+    },
+    {
+      type: "category",
+      label: "上游参考 · Getting started",
       items: [
         {
           type: "category",

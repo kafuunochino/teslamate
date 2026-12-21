@@ -9,20 +9,24 @@
     "deploy": "docusaurus deploy"
   },
   "dependencies": {
-    "@docusaurus/core": "^3.10.1",
-    "@docusaurus/faster": "^3.10.1",
-    "@docusaurus/plugin-client-redirects": "^3.10.1",
-    "@docusaurus/preset-classic": "^3.10.1",
+    "@docusaurus/core": "^3.10.2",
+    "@docusaurus/faster": "^3.10.2",
+    "@docusaurus/plugin-client-redirects": "^3.10.2",
+    "@docusaurus/preset-classic": "^3.10.2",
     "classnames": "^2.5.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "overrides": {
-    "serialize-javascript": "^7.0.5",
+    "serialize-javascript": "^7.1.5",
     "webpackbar": "^7.0.0",
     "uuid": "^14.0.0",
-    "ws": "^8.21.0",
-    "joi": "^17.13.4"
+    "ws": "^8.23.2",
+    "joi": "^17.13.9",
+    "css-what": "^8.1.0",
+    "qs": "^6.16.3",
+    "tinypool": "^2.2.0",
+    "websocket-driver": "^0.8.3"
   },
   "browserslist": {
     "production": [
@@ -35,5 +39,8 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }
