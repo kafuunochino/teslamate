@@ -64,6 +64,7 @@ defmodule TeslaMateWeb.PortalPreview do
         {"battery", "car-battery", "电池"},
         {"charging", "ev-station", "充电"},
         {"analysis", "chart-box-outline", "分析"},
+        {"sleep", "power-sleep", "休眠记录"},
         {"vehicles", "car-key", "车辆中心"},
         {"tesla-account", "cloud-key-outline", "Tesla 连接"},
         {"geo-fences", "map-marker-radius", "地理围栏"}
@@ -85,7 +86,7 @@ defmodule TeslaMateWeb.PortalPreview do
           <aside id="platform-sidebar" class="platform-sidebar" aria-label="示例主菜单">
             <div class="sidebar-brand">
               <a>
-                <span><i class="mdi mdi-car-connected"></i></span>
+                <span class="brand-mark"></span>
                 <div><strong>特友会</strong><small>车辆数据中心</small></div>
               </a>
             </div>
@@ -151,7 +152,7 @@ defmodule TeslaMateWeb.PortalPreview do
     assigns = %{__changed__: nil, report: charging()}
 
     ~H"""
-    <div class="platform-page">
+    <div class="platform-page history-page">
       <header class="page-heading">
         <div>
           <p class="page-kicker">补能与成本</p>
@@ -160,6 +161,7 @@ defmodule TeslaMateWeb.PortalPreview do
         </div>
         <.vehicle_picker cars={@report.cars} current_car={@report.car} />
       </header>
+      <TeslaMateWeb.EnergyOverview.summary report={@report} mode={:charging} />
       <TeslaMateWeb.ChargingHistory.history report={@report} />
     </div>
     """
@@ -188,9 +190,9 @@ defmodule TeslaMateWeb.PortalPreview do
       cars: [car()],
       live: nil,
       state: %{state: :online},
-      today: ~D[2026-09-14],
+      today: DateTime.to_date(time()),
       daily_distance:
-        bars([40.5, 14, 56, 20.1, 13.8, 17.1, 78.2, 48, 13, 0, 44.9, 87.1, 38.7, 59.6]),
+        bars([40.5, 14, 56, 20.1, 13.8, 17.1, 78.2, 48, 13, 0, 35.2, 18.8, 28.4, 42.6]),
       pressures: %{fl: 2.9, fr: 2.9, rl: 2.9, rr: 2.9, measured_at: time()},
       update: %{version: "2026.26"},
       position: %{
@@ -203,7 +205,7 @@ defmodule TeslaMateWeb.PortalPreview do
         latitude: 0.0,
         longitude: 0.0
       },
-      location: place("湖畔公园"),
+      location: place("山间观景台"),
       drive_stats: %{count: 38, distance: 1286.4, duration_min: 1548},
       charge_stats: %{count: 7, energy_added: 186.4, cost: 158.44, cost_count: 7},
       recent_drives: Enum.take(drives(), 2),
@@ -253,7 +255,7 @@ defmodule TeslaMateWeb.PortalPreview do
           end_geofence: place(destination),
           start_address: nil,
           end_address: nil,
-          start_date: DateTime.add(time(), -(id - 1) * 86400),
+          start_date: DateTime.add(time(), -(id - 1) * 86400 - minutes * 60),
           distance: km,
           duration_min: minutes,
           speed_max: 78 + id * 4,
@@ -269,7 +271,7 @@ defmodule TeslaMateWeb.PortalPreview do
       hd(drives())
       |> Map.merge(%{
         car_id: 0,
-        end_date: DateTime.add(time(), 48 * 60),
+        end_date: time(),
         outside_temp_avg: 23.5,
         start_km: 12817.9,
         end_km: 12860.5,
@@ -290,17 +292,28 @@ defmodule TeslaMateWeb.PortalPreview do
         end_offset_seconds: 0
       })
 
+    # Four samples per illustrated segment keep gaps under two minutes.
     positions =
-      route_points()
-      |> Enum.with_index()
-      |> Enum.map(fn {{x, y}, index} ->
+      for index <- 0..44 do
+        segment = min(div(index, 4), 10)
+        part = (index - segment * 4) / 4
+        {x, y} = Enum.at(route_points(), segment)
+        {u, v} = Enum.at(route_points(), segment + 1)
+
         %{
-          speed: Enum.at([0, 18, 34, 49, 31, 25, 46, 65, 82, 59, 45, 17, 0], index, 0),
-          longitude: x / 10000,
-          latitude: y / 10000,
-          date: DateTime.add(time(), div(index * 48 * 60, length(route_points()) - 1))
+          speed:
+            if(index in [0, 44],
+              do: 0,
+              else: round(53 + 17 * :math.sin(index / 3) + 12 * :math.cos(index))
+            ),
+          power: round(27 + 38 * :math.sin(index)),
+          battery_level: 83 - div(index, 4),
+          elevation: round(145 + 241 * index / 44 + 29 * :math.sin(index / 3)),
+          longitude: (x + (u - x) * part) / 10000,
+          latitude: (y + (v - y) * part) / 10000,
+          date: DateTime.add(drive.start_date, div(index * 48 * 60, 44))
         }
-      end)
+      end
 
     %{drive: drive, energy: energy, positions: positions}
   end
@@ -409,6 +422,7 @@ defmodule TeslaMateWeb.PortalPreview do
       cars: [car()],
       days: 30,
       kind: "all",
+      battery_data: %{battery_level: %{value: 72, fresh?: false, measured_at: time()}},
       pagination: %{page: 1, page_size: 20, total_count: 7, total_pages: 1, from: 1, to: 7},
       stats: %{
         count: 7,
@@ -424,13 +438,13 @@ defmodule TeslaMateWeb.PortalPreview do
         priced_energy_added: 186.4,
         cost_count: 7,
         official_count: 7,
-        input_count: 7,
-        input_estimate_count: 0,
+        input_count: 5,
+        input_estimate_count: 2,
         duration_min: 1632,
-        loss_kwh: 11.8,
-        loss_count: 7
+        loss_kwh: 8.5,
+        loss_count: 5
       },
-      daily_energy: bars([28.6, 0, 25.2, 0, 22.4, 0, 0, 31.8, 0, 26.1, 0, 24.8, 0, 27.5]),
+      daily_energy: bars([27.5, 0, 24.8, 0, 26.1, 0, 31.8, 0, 22.4, 0, 25.2, 0, 28.6, 0]),
       sessions: sessions(),
       stations: [
         %{label: "示例家用充电桩", count: 5, energy: 132.6, cost: 78.24, cost_count: 5},
@@ -441,26 +455,37 @@ defmodule TeslaMateWeb.PortalPreview do
 
   defp sessions do
     Enum.map(
-      [{1, 28.6, 30.2, 16.87}, {2, 25.2, 26.9, 37.8}, {3, 22.4, 23.8, 13.22}],
-      fn {id, added, used, cost} ->
+      [
+        {1, 28.6, 30.2, 42.40, 24},
+        {2, 25.2, 26.9, 37.80, 20},
+        {3, 22.4, 23.8, 13.22, 270},
+        {4, 31.8, 33.9, 18.76, 360},
+        {5, 26.1, 27.9, 15.40, 298},
+        {6, 24.8, 26.2, 14.63, 330},
+        {7, 27.5, 29.3, 16.23, 330}
+      ],
+      fn {id, added, used, cost, duration} ->
+        fast = id <= 2
+        start = DateTime.add(time(), -(id * 2 - 1) * 86400 + 3600)
+
         %{
           id: id,
-          start_date: DateTime.add(time(), -id * 86400),
-          end_date: time(),
-          geofence: place(if(id == 2, do: "公共充电站", else: "家用充电桩")),
+          start_date: start,
+          end_date: DateTime.add(start, duration * 60),
+          geofence: place(if(fast, do: "公共充电站", else: "家用充电桩")),
           address: nil,
-          fast_charger: id == 2,
+          fast_charger: fast,
           start_battery_level: 32,
           end_battery_level: 80,
           charge_energy_added: added,
           charge_energy_used: used,
-          duration_min: 240,
+          duration_min: duration,
           cost: cost,
           energy: %{
             battery_source: :fleet_battery,
-            input_source: :fleet_ac,
-            loss_kwh: used - added,
-            loss_percent: (used - added) / used * 100
+            input_source: if(fast, do: :estimate, else: :fleet_ac),
+            loss_kwh: if(!fast, do: used - added),
+            loss_percent: if(!fast, do: (used - added) / used * 100)
           }
         }
       end
@@ -468,10 +493,12 @@ defmodule TeslaMateWeb.PortalPreview do
   end
 
   defp bars(values) do
+    first = Date.add(DateTime.to_date(time()), 1 - length(values))
+
     values
     |> Enum.with_index()
     |> Enum.map(fn {value, index} ->
-      %{period: Date.add(~D[2026-09-01], index), value: value}
+      %{period: Date.add(first, index), value: value}
     end)
   end
 end

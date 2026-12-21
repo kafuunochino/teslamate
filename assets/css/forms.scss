@@ -200,27 +200,6 @@ body.auth-body {
   }
 }
 
-.auth-main {
-  background:
-    radial-gradient(
-      circle at 15% 15%,
-      rgba(79, 124, 255, 0.15),
-      transparent 35%
-    ),
-    radial-gradient(
-      circle at 85% 85%,
-      rgba(86, 209, 164, 0.08),
-      transparent 35%
-    ),
-    var(--platform-bg);
-}
-
-.auth-card {
-  border-color: var(--platform-border);
-  background: var(--platform-surface);
-  box-shadow: var(--platform-shadow);
-}
-
 .auth-verification {
   width: 100%;
   min-width: 0;
@@ -241,15 +220,6 @@ body.auth-body {
   button[hidden] {
     display: none;
   }
-}
-
-.auth-brand h1 {
-  color: var(--platform-text);
-}
-
-.auth-brand p:not(.auth-eyebrow),
-.auth-switch {
-  color: var(--platform-muted);
 }
 
 .platform-form,

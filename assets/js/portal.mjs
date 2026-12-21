@@ -3,44 +3,7 @@ export function mountPortal(win, doc) {
   const story = doc.querySelector(".portal-story");
   if (!story) return;
   mountPreviews(win, doc);
-  const scenes = [...story.querySelectorAll(".portal-scene")];
-  const chapters = [...doc.querySelectorAll(".portal-chapters a")];
   const motion = win.matchMedia("(prefers-reduced-motion: reduce)");
-  const syncMotion = () =>
-    doc.body.classList.toggle("portal-motion", !motion.matches);
-  syncMotion();
-  motion.addEventListener?.("change", syncMotion);
-  let scheduled = false;
-  const update = () => {
-    scheduled = false;
-    const top = story.getBoundingClientRect().top;
-    const middle = top + story.clientHeight * 0.5;
-    let active = 0;
-    scenes.forEach((scene, index) => {
-      const rect = scene.getBoundingClientRect();
-      const visible =
-        rect.top < top + story.clientHeight * 0.82 && rect.bottom > top + 100;
-      scene.classList.toggle("is-visible", visible);
-      if (rect.top <= middle) active = index;
-    });
-    chapters.forEach((link, index) => {
-      if (index === active) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    });
-    doc.body.style.setProperty(
-      "--portal-progress",
-      String((active + 1) / scenes.length),
-    );
-    const travel = motion.matches ? 0 : Math.min(story.scrollTop * 0.08, 30);
-    doc.body.style.setProperty("--portal-travel", `${travel}px`);
-  };
-  const schedule = () => {
-    if (scheduled) return;
-    scheduled = true;
-    win.requestAnimationFrame(update);
-  };
-  story.addEventListener("scroll", schedule, { passive: true });
-  win.addEventListener("resize", schedule, { passive: true });
   // Native scrolling is retained: no wheel interception or keyboard trap.
   doc.querySelectorAll('a[href^="#"]').forEach((link) => {
     const target = doc.getElementById(link.getAttribute("href").slice(1));
@@ -57,7 +20,6 @@ export function mountPortal(win, doc) {
       target.focus({ preventScroll: true });
     });
   });
-  update();
 }
 
 function mountPreviews(win, doc) {
@@ -163,6 +125,9 @@ function mountPreviews(win, doc) {
     ?.querySelector("[data-preview-close]")
     .addEventListener("click", () => dialog.close());
   dialog?.addEventListener("close", () => expanded.replaceChildren());
+  dialog?.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
   resize();
 }
 

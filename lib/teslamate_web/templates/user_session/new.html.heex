@@ -1,13 +1,10 @@
 <section class="auth-page" aria-labelledby="login-title">
   <div class="auth-card">
-    <div class="auth-brand">
-      <span class="auth-brand-mark"><i class="mdi mdi-car-connected"></i></span>
-      <div>
-        <p class="auth-eyebrow">特友会</p>
-        <h1 id="login-title">欢迎回来</h1>
-        <p>登录后只会看到与你账号绑定的车辆。</p>
-      </div>
-    </div>
+    <header class="auth-brand">
+      <p class="auth-eyebrow">特友会 · 账号登录</p>
+      <h1 id="login-title">欢迎回来</h1>
+      <p>登录后查看你有权访问的车辆和行程。</p>
+    </header>
 
     <%= if @error do %>
       <div class="auth-alert" role="alert"><%= @error %></div>
@@ -37,7 +34,7 @@
             required: true,
             autocomplete: "current-password",
             class: "input",
-            placeholder: "至少 12 位"
+            placeholder: "请输入密码"
           ) %>
           <span class="icon is-left"><i class="mdi mdi-lock-outline"></i></span>
         </div>

@@ -1,0 +1,206 @@
+.auth-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(510px, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--platform-surface);
+}
+
+.auth-landscape {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  isolation: isolate;
+  padding: clamp(32px, 5vw, 104px);
+  background: #0c3330;
+  color: white;
+  overflow: hidden;
+
+  .alpine-road {
+    top: 23%;
+    background-position: 82% bottom;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(#0c3330, rgb(12 51 48 / 74%) 17%, transparent 54%);
+    }
+  }
+  .touring-car {
+    bottom: 7%;
+    height: 43%;
+    width: 86%;
+    right: 7%;
+  }
+  p {
+    margin-top: min(9vh, 85px);
+    font-size: clamp(2rem, min(4vw, 6vh), 5rem);
+    line-height: 1.32;
+    font-weight: 760;
+    letter-spacing: .02em;
+    span { color: #abf4cd; }
+  }
+  .auth-wordmark {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    .brand-mark { width: 44px; height: 44px; }
+  }
+}
+
+.auth-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.auth-toolbar {
+  padding-inline: clamp(18px, 3vw, 54px);
+  min-height: 78px;
+  border: none;
+  .theme-controls button {
+    border: none;
+    background: none;
+    font-size: .8rem;
+    color: var(--platform-muted);
+    &:hover { color: var(--platform-primary); background: var(--platform-primary-soft); }
+  }
+}
+.auth-portal-link {
+  color: var(--platform-muted);
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  font-size: .9rem;
+  font-weight: 550;
+  i { font-size: 1.25rem; }
+  .brand-mark { display: none; }
+  &:hover { color: var(--platform-primary); }
+}
+
+.auth-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  padding: 26px 36px clamp(40px, 8vh, 98px);
+  > * { width: min(100%, 440px); }
+  > .platform-flash { margin-bottom: 24px; }
+  .auth-brand {
+    margin-bottom: 28px;
+    .auth-eyebrow {
+      margin: 0;
+      font-size: .83rem;
+      letter-spacing: .1em;
+      font-weight: 650;
+      color: var(--platform-primary);
+    }
+    h1 {
+      font-size: 2rem;
+      line-height: 1.3;
+      margin-block: 8px;
+      font-weight: 700;
+    }
+    p:not(.auth-eyebrow) {
+      font-size: .92rem;
+      color: var(--platform-muted);
+      line-height: 1.6;
+    }
+  }
+  .auth-form {
+    .label { font-size: .9rem; font-weight: 600; margin-bottom: 7px; }
+    .input { min-height: 49px; border-radius: 12px; }
+    .control.has-icons-left {
+      .input { padding-left: 45px; }
+      .icon { height: 49px; width: 45px; color: var(--platform-muted); font-size: 1.17rem; }
+    }
+  }
+  .auth-alert {
+    margin-bottom: 16px;
+    padding: 12px;
+    border-radius: 10px;
+    color: var(--platform-danger);
+    background: color-mix(in srgb, var(--platform-danger) 9%, transparent);
+    font-size: .88rem;
+  }
+  .auth-form .button.auth-submit {
+    min-height: 50px;
+    border-radius: 12px;
+    font-weight: 650;
+    font-size: 1rem;
+    margin-top: 6px;
+  }
+  .auth-switch {
+    margin: 20px 0 0;
+    font-size: .92rem;
+    text-align: center;
+    color: var(--platform-muted);
+    a { color: var(--platform-primary); font-weight: 650; }
+    a:hover { text-decoration: underline; }
+  }
+  .auth-privacy {
+    padding: 20px 0 0;
+    margin-top: 30px;
+    border: none;
+    border-radius: 0;
+    border-top: 1px solid var(--platform-border);
+    color: var(--platform-muted);
+    line-height: 1.65;
+    h2 {
+      gap: 6px;
+      margin-bottom: 6px;
+      span { margin-left: 5px; }
+      i { color: var(--platform-primary); font-size: 1rem; }
+    }
+    p + p { margin-top: 5px; }
+    .auth-privacy-details { margin-top: 4px; }
+    summary { color: var(--platform-primary); font-weight: 550; }
+  }
+}
+
+// Created only around password inputs on the account and sign-in forms.
+.password-control {
+  position: relative;
+  .input { padding-right: 48px; }
+  .password-toggle {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 4;
+    width: 44px;
+    height: 42px;
+    font-size: 1.25rem;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--platform-muted);
+    cursor: pointer;
+    &:hover { color: var(--platform-primary); }
+  }
+}
+
+@media (max-width: 900px), (max-height: 530px) {
+  .auth-shell { display: block; }
+  .auth-landscape { display: none; }
+  .auth-toolbar {
+    border-bottom: 1px solid var(--platform-border);
+    min-height: 64px;
+    .auth-portal-link i { display: none; }
+    .auth-portal-link .brand-mark { display: inline-block; }
+  }
+  .auth-main {
+    padding: clamp(26px, 6vh, 60px) max(20px, env(safe-area-inset-left)) max(30px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-right));
+    .auth-brand h1 { font-size: 1.75rem; }
+    .auth-brand { margin-bottom: 22px; }
+  }
+}
+
+@media (max-width: 360px) {
+  .auth-main { padding-inline: 14px; }
+}

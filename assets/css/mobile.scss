@@ -600,33 +600,6 @@
     justify-content: center;
   }
 
-  .auth-main {
-    min-height: 100vh;
-    min-height: 100dvh;
-    padding: max(20px, env(safe-area-inset-top)) 16px
-      max(20px, env(safe-area-inset-bottom));
-  }
-
-  .auth-card {
-    padding: 24px 20px;
-    border-radius: 20px;
-  }
-
-  .auth-brand {
-    gap: 12px;
-  }
-
-  .auth-brand h1 {
-    font-size: 1.3rem;
-  }
-
-  .auth-brand p:not(.auth-eyebrow),
-  .auth-form .label,
-  .auth-form .help,
-  .auth-switch {
-    font-size: 0.8rem;
-    line-height: 1.6;
-  }
 }
 
 @media (max-width: 360px) {

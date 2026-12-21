@@ -1,13 +1,10 @@
 <section class="auth-page" aria-labelledby="verification-title">
   <div class="auth-card">
-    <div class="auth-brand">
-      <span class="auth-brand-mark"><i class="mdi mdi-shield-key-outline"></i></span>
-      <div>
-        <p class="auth-eyebrow">特友会</p>
-        <h1 id="verification-title">两步验证</h1>
-        <p>输入验证器中的 6 位动态码，或输入一枚未使用的恢复码。</p>
-      </div>
-    </div>
+    <header class="auth-brand">
+      <p class="auth-eyebrow">特友会 · 安全验证</p>
+      <h1 id="verification-title">两步验证</h1>
+      <p>输入验证器中的 6 位动态码，或输入一枚未使用的恢复码。</p>
+    </header>
     <p :if={@error} class="auth-alert" role="alert"><%= @error %></p>
     <.form for={%{}} action="/sign_in/verify" method="post" class="auth-form">
       <div class="field">
@@ -18,6 +15,8 @@
           class="input"
           type="text"
           autocomplete="one-time-code"
+          spellcheck="false"
+          autocapitalize="off"
           maxlength="64"
           required
           autofocus

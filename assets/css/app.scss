@@ -1724,113 +1724,6 @@ body.auth-body {
   background: #fff1f3;
 }
 
-.auth-main {
-  display: grid;
-  min-height: 100vh;
-  place-items: center;
-  padding: 28px;
-  background:
-    radial-gradient(
-      circle at 15% 15%,
-      rgba(79, 124, 255, 0.23),
-      transparent 27%
-    ),
-    radial-gradient(
-      circle at 85% 85%,
-      rgba(86, 209, 164, 0.12),
-      transparent 27%
-    ),
-    #0a1020;
-}
-
-.auth-main > .platform-flash {
-  position: fixed;
-  top: 20px;
-  left: 50%;
-  z-index: 10;
-  width: min(540px, calc(100% - 32px));
-  transform: translateX(-50%);
-}
-
-.auth-page {
-  width: min(480px, 100%);
-}
-
-.auth-card {
-  padding: clamp(25px, 5vw, 38px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.97);
-  box-shadow: 0 34px 80px rgba(0, 0, 0, 0.32);
-}
-
-.auth-brand {
-  display: flex;
-  gap: 15px;
-  margin-bottom: 25px;
-
-  .auth-brand-mark {
-    display: grid;
-    width: 52px;
-    height: 52px;
-    flex: 0 0 auto;
-    place-items: center;
-    border-radius: 16px;
-    color: #fff;
-    background: #087667;
-    font-size: 1.55rem;
-  }
-
-  h1,
-  p {
-    margin: 0;
-  }
-
-  h1 {
-    margin-top: 3px;
-    color: #172033;
-    font-size: 1.45rem;
-  }
-
-  p:not(.auth-eyebrow) {
-    margin-top: 5px;
-    color: #91b6ad;
-    font-size: 0.72rem;
-    line-height: 1.45;
-  }
-}
-
-.auth-alert {
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  border: 1px solid #efbec7;
-  border-radius: 9px;
-  color: #a4364a;
-  background: #fff2f4;
-  font-size: 0.72rem;
-}
-
-.auth-submit {
-  height: 44px;
-  margin-top: 7px;
-  border-radius: 10px;
-  background: #087667;
-  font-weight: 700;
-}
-
-.auth-switch {
-  margin: 20px 0 0;
-  color: #91b6ad;
-  font-size: 0.72rem;
-  text-align: center;
-
-  a {
-    margin-left: 4px;
-    color: #087667;
-    font-weight: 700;
-  }
-}
-
 .auth-privacy {
   margin-top: 18px;
   padding: 20px;
@@ -2691,3 +2584,4 @@ img.leaflet-tile {
 @import "./sleep";
 @import "./history";
 @import "./analysis";
+@import "./auth";

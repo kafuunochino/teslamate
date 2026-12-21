@@ -1,13 +1,10 @@
 <section class="auth-page" aria-labelledby="registration-title">
   <div class="auth-card">
-    <div class="auth-brand">
-      <span class="auth-brand-mark"><i class="mdi mdi-account-plus-outline"></i></span>
-      <div>
-        <p class="auth-eyebrow">安全创建账号</p>
-        <h1 id="registration-title">加入特友会</h1>
-        <p>创建账号后，通过 Tesla 连接授权自己的车辆。每个账号的数据独立。</p>
-      </div>
-    </div>
+    <header class="auth-brand">
+      <p class="auth-eyebrow">安全创建账号</p>
+      <h1 id="registration-title">加入特友会</h1>
+      <p>创建账号后，通过 Tesla 连接授权自己的车辆。每个账号的数据独立。</p>
+    </header>
 
     <%= form_for @changeset, Routes.user_registration_path(@conn, :create),
       [as: :user, class: "auth-form"], fn f -> %>
@@ -16,6 +13,7 @@
         <%= text_input(f, :name,
           required: true,
           autocomplete: "name",
+          placeholder: "用于站内显示的名字",
           minlength: 2,
           maxlength: 80,
           class: "input"
@@ -28,6 +26,7 @@
         <%= email_input(f, :email,
           required: true,
           autocomplete: "username",
+          placeholder: "name@example.com",
           maxlength: 254,
           class: "input"
         ) %>

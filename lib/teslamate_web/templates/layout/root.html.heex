@@ -295,16 +295,34 @@
           </div>
         </div>
       <% else %>
-        <header class="auth-toolbar">
-          <a href="/" class="auth-portal-link">特友会 · 返回首页</a>
-          <.theme_controls />
-        </header>
-        <main role="main" class="auth-main">
-          <%= Enum.map(@flash, fn {flash_key, flash_message} -> %>
-            <p class={"platform-flash platform-flash--#{flash_key}"}><%= flash_message %></p>
-          <% end) %>
-          <%= @inner_content %>
-        </main>
+        <div class="auth-shell">
+          <aside class="auth-landscape" aria-hidden="true">
+            <div class="alpine-road"></div>
+            <div class="touring-car"></div>
+            <div class="auth-wordmark"><span class="brand-mark"></span>特友会</div>
+            <p>每一段路，<br /><span>都有迹可循。</span></p>
+          </aside>
+          <div class="auth-panel">
+            <header class="auth-toolbar">
+              <a href="/" class="auth-portal-link">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <i class="mdi mdi-arrow-left" aria-hidden="true"></i>
+                <span>返回首页</span>
+              </a>
+              <.theme_controls />
+            </header>
+            <main role="main" class="auth-main">
+              <p
+                :for={{key, message} <- @flash}
+                class={"platform-flash platform-flash--#{key}"}
+                role="status"
+              >
+                <%= message %>
+              </p>
+              <%= @inner_content %>
+            </main>
+          </div>
+        </div>
       <% end %>
     <% end %>
   </body>
