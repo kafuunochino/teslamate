@@ -59,7 +59,8 @@ services:
     cap_drop:
       - all
     cap_add: [SETUID, SETGID, KILL]
-    tmpfs: [/tmp:mode=1777,size=96m]
+    tmpfs:
+      - "/tmp:mode=1777,size=96m"
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
