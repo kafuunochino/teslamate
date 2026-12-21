@@ -10,3 +10,18 @@ priv/static/assets
 **/node_modules
 import/
 teslamate.bck
+
+# Local credentials, database backups and transient build output
+.env
+.env.*
+*.bck
+*.sql.gz
+*.dump
+*.pem
+*.key
+tmp/
+priv/cldr/
+priv/plts/
+priv/static/cache_manifest.json
+config/*.secret.exs
+config/*.env

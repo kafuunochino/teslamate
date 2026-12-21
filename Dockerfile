@@ -1,27 +1,19 @@
+FROM node:22-bookworm-slim AS node
 FROM elixir:1.19.5-otp-28 AS builder
 
-ARG TESLAMATE_REVISION
-
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-
-RUN apt-get update \
-    && apt-get install -y ca-certificates curl gnupg brotli \
-    && mkdir -p /etc/apt/keyrings \
-    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
-     | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
-    && NODE_MAJOR=22 \
-    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" \
-     | tee /etc/apt/sources.list.d/nodesource.list \
+# Keep the Node toolchain out of the runtime and avoid configuring a
+# third-party package repository just to compile the assets.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && apt-get update \
-    && apt-get install nodejs -y \
+    && apt-get install -y --no-install-recommends ca-certificates brotli \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mix local.rebar --force && \
-    mix local.hex --force
+RUN mix local.rebar --force && mix local.hex --force
 
-ENV MIX_ENV=prod \
-    TESLAMATE_REVISION=${TESLAMATE_REVISION}
+ENV MIX_ENV=prod
 WORKDIR /opt/app
 
 COPY mix.exs mix.lock ./
@@ -43,6 +35,8 @@ COPY priv/repo/migrations priv/repo/migrations
 COPY priv/gettext priv/gettext
 COPY grafana/dashboards grafana/dashboards
 COPY VERSION VERSION
+ARG TESLAMATE_REVISION
+ENV TESLAMATE_REVISION=${TESLAMATE_REVISION}
 RUN mix compile
 
 COPY config/runtime.exs config/runtime.exs

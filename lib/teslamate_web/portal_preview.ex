@@ -64,7 +64,8 @@ defmodule TeslaMateWeb.PortalPreview do
         {"battery", "car-battery", "电池"},
         {"charging", "ev-station", "充电"},
         {"analysis", "chart-box-outline", "分析"},
-        {"sleep", "power-sleep", "休眠记录"},
+        {"calendar", "calendar-month-outline", "用车日历"},
+        {"sleep", "weather-night", "休眠记录"},
         {"vehicles", "car-key", "车辆中心"},
         {"tesla-account", "cloud-key-outline", "Tesla 连接"},
         {"geo-fences", "map-marker-radius", "地理围栏"}
