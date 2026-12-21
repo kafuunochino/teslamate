@@ -126,7 +126,7 @@ rm -rf /var/lib/grafana
 
 - 不修改 `ENCRYPTION_KEY`、`DATABASE_PASS`、`DATABASE_HOST` 或 `DATABASE_NAME`；
 - 不新增或替换外部 PostgreSQL；
-- 只新增 `private.users`、`private.user_sessions`、`private.user_cars`、`private.vehicle_claims` 和 `private.audit_events`；
+- 按顺序补齐尚未执行的迁移，包括账号与授权表、历史查询索引及可空的按车配置列；
 - 不删除车辆、行程、位置、充电、地址或地理围栏；
 - 从旧容器检测并固定 Grafana 真实卷名，原卷原样保留；
 - Nginx 上游继续使用 `http://127.0.0.1:3000`；
@@ -143,15 +143,16 @@ rm -rf /var/lib/grafana
    chmod 600 .env
    ```
 
-2. 分别生成三个长期保存且互不相同的随机值：
+2. 分别生成四个长期保存且互不相同的随机值。
 
    ```bash
-   openssl rand -base64 64  # ENCRYPTION_KEY
-   openssl rand -base64 64  # SECRET_KEY_BASE
-   openssl rand -base64 32  # SIGNING_SALT
+   openssl rand -hex 24  # DATABASE_PASS
+   openssl rand -hex 32  # ENCRYPTION_KEY
+   openssl rand -hex 64  # SECRET_KEY_BASE
+   openssl rand -hex 32  # SIGNING_SALT
    ```
 
-   将输出写入 `.env`，并设置强 `DATABASE_PASS`。不要把 `.env` 提交到 Git。
+   将四项输出分别写入 `.env`。不要把 `.env` 提交到 Git。
 
 3. 构建并启动：
 
@@ -345,7 +346,7 @@ docker compose -f docker-compose.1panel.yml \
 
 ## 数据迁移与回滚
 
-账号迁移只新增 `private` schema 表，不修改原遥测表。旧版本会忽略这些新增表，因此应用回滚通常不需要删除表或恢复数据库。
+账号信息保存在 `private` 架构中。4.2 还会新增四个历史查询索引及 `car_settings.wake_confirm_seconds` 可空列。回退到紧邻的上一版可保留这些结构和新增记录。
 
 标准回滚使用升级前保存的 Git 提交、`.env` 和 Compose 副本。不要默认恢复 PostgreSQL 备份，因为这会丢失备份后新增的车辆遥测。完整命令见 [无损升级指南的回滚章节](UPGRADE.zh-CN.md#八回滚不删除任何卷)。
 
