@@ -95,6 +95,30 @@ defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
     assert {:state_timeout, 30, :fetch} in actions
   end
 
+  @tag :capture_log
+  test "stale parked snapshots discard confirmation and return to idle checks" do
+    now = System.os_time(:millisecond)
+    last = online_event(now, drive_state: %{timestamp: now})
+    stale = online_event(now - 1000, drive_state: %{timestamp: now - 1000})
+    probe = data(last_response: last, pre_online_check: :confirmed_real, online_since: 100)
+
+    assert {:next_state, {:suspended, :online}, parked, actions} =
+             response(probe, {:ok, stale}, :online)
+
+    assert {:state_timeout, 30, :fetch} in actions
+    assert parked.last_response == last
+    assert is_nil(parked.online_since)
+    assert parked.pre_online_check == :idle
+
+    for state <- [{:offline, 30}, {:asleep, 30}, {:suspended, :online}] do
+      assert {:keep_state, current, actions} = response(probe, {:ok, stale}, state)
+      assert {:state_timeout, 30, :fetch} in actions
+      assert current.last_response == last
+      assert is_nil(current.online_since)
+      assert current.pre_online_check == :idle
+    end
+  end
+
   test "a silent stream keeps the window but cannot confirm on its own" do
     state = {:asleep, 30}
     start = System.monotonic_time(:millisecond) - 185_000

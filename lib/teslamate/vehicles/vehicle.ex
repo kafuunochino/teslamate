@@ -450,15 +450,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
           {%Vehicle{drive_state: %Drive{timestamp: now}},
            %Data{last_response: %Vehicle{drive_state: %Drive{timestamp: last}}}}
           when is_number(now) and is_number(last) and now < last ->
-            drive_states = [now: vehicle.drive_state, last: data.last_response.drive_state]
-
-            Logger.warning(
-              "Discarded stale fetch result: #{inspect(drive_states, pretty: true)}",
-              car_id: data.car.id
-            )
-
-            {:keep_state, data,
-             [broadcast_fetch(false), schedule_fetch(driving_interval(), data)]}
+            Logger.warning("Discarded stale fetch result (#{now} < #{last})", car_id: data.car.id)
+            retry_stale(state, data)
 
           # Handle fetch of vehicle_data
           {%Vehicle{
@@ -495,11 +488,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
            {:next_event, :internal, {:update, {String.to_existing_atom(state), vehicle}}}
          ]}
 
-      {:ok, %Vehicle{state: state} = vehicle} ->
-        Logger.warning(
-          "Error / unknown vehicle state #{inspect(state)}\n\n#{inspect(vehicle, pretty: true)}",
-          car_id: data.car.id
-        )
+      {:ok, %Vehicle{}} ->
+        Logger.warning("Error / unknown vehicle state", car_id: data.car.id)
 
         {:keep_state, data, [broadcast_fetch(false), schedule_fetch(data)]}
 
@@ -647,14 +637,14 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
     case stream_data do
       %Stream.Data{} when stale_stream_data? ->
-        Logger.warning("Online / Received stale stream data: #{inspect(stream_data)}",
+        Logger.warning("Online / Received stale stream data",
           car_id: data.car.id
         )
 
         :keep_state_and_data
 
       %Stream.Data{shift_state: shift_state} when shift_state in ~w(D N R) ->
-        Logger.info("Online / Start of drive initiated by: #{inspect(stream_data)}")
+        Logger.info("Online / Drive detected by stream (#{shift_state})", car_id: data.car.id)
 
         %{elevation: elevation} = position = create_position(stream_data, data)
         {drive, data} = start_drive(position, data)
@@ -683,7 +673,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
         end
 
       %Stream.Data{} ->
-        Logger.debug(inspect(stream_data), car_id: data.car.id)
         :keep_state_and_data
     end
   end
@@ -740,14 +729,14 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
     case stream_data do
       %Stream.Data{} when stale_stream_data? ->
-        Logger.warning("Suspended / Received stale stream data: #{inspect(stream_data)}",
+        Logger.warning("Suspended / Received stale stream data",
           car_id: data.car.id
         )
 
         :keep_state_and_data
 
       %Stream.Data{shift_state: shift_state} when shift_state in ~w(D N R) ->
-        Logger.info("Suspended / Start of drive initiated by: #{inspect(stream_data)}")
+        Logger.info("Suspended / Drive detected by stream (#{shift_state})", car_id: data.car.id)
 
         data = reset_probe(data, :stream)
         %{elevation: elevation} = position = create_position(stream_data, data)
@@ -780,7 +769,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
          schedule_fetch(0, data)}
 
       %Stream.Data{} ->
-        Logger.debug(inspect(stream_data), car_id: data.car.id)
         :keep_state_and_data
     end
   end
@@ -818,8 +806,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:keep_state, %{reset_probe(data) | status_only?: true}, schedule_fetch(0, data)}
   end
 
-  def handle_event(:info, {:stream, stream_data}, _state, data) do
-    Logger.info("Received stream data: #{inspect(stream_data)}", car_id: data.car.id)
+  def handle_event(:info, {:stream, _sample}, _state, _data) do
     :keep_state_and_data
   end
 
@@ -827,7 +814,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(:info, {ref, result}, _state, data) when is_reference(ref) do
     unless match?({:ok, %Vehicle{}}, result) do
-      Logger.info("Unhandled fetch result: #{inspect(result, pretty: true)}", car_id: data.car.id)
+      Logger.info("Ignoring a late fetch result", car_id: data.car.id)
     end
 
     :keep_state_and_data
@@ -878,8 +865,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:keep_state, %{data | car: Map.put(data.car, :settings, settings), stream_pid: stream_pid}}
   end
 
-  def handle_event(:info, message, _state, data) do
-    Logger.info("Unhandled message: #{inspect(message, pretty: true)}", car_id: data.car.id)
+  def handle_event(:info, _message, _state, data) do
+    Logger.info("Unhandled collector message", car_id: data.car.id)
     :keep_state_and_data
   end
 
@@ -1085,7 +1072,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
          }, [broadcast_summary(), schedule_fetch(15, data)]}
 
       %V{drive_state: %Drive{shift_state: shift_state}} when shift_state in ~w(D N R) ->
-        Logger.info("Start of drive initiated by: #{inspect(vehicle.drive_state)}")
+        Logger.info("Drive detected by polling (#{shift_state})", car_id: data.car.id)
 
         {drive, data} = start_drive(create_position(vehicle, data), data)
         interval = if streaming?(data), do: default_interval(), else: driving_interval()
@@ -1373,7 +1360,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
             {drive, geofence}
           end)
 
-        Logger.info("End of drive initiated by: #{inspect(vehicle.drive_state)}")
         Logger.info("Driving / Ended / #{km && round(km)} km – #{min} min", car_id: data.car.id)
 
         {:next_state, :start, %{data | last_used: DateTime.utc_now(), geofence: geofence},
@@ -1401,7 +1387,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
         {:keep_state, %{data | last_used: DateTime.utc_now()}, schedule_fetch(5, data)}
 
       %VehicleState{software_update: nil} ->
-        Logger.warning("Update / empty payload:\n\n#{inspect(vehicle, pretty: true)}",
+        Logger.warning("Update / empty payload",
           car_id: data.car.id
         )
 
@@ -1593,6 +1579,28 @@ defmodule TeslaMate.Vehicles.Vehicle do
         confirmed_by: nil,
         wake_log: WakeLog.finish(data.wake_log, outcome)
     }
+  end
+
+  # A cached location older than the last sample is not evidence of activity.
+  # Only active trips need a driving-speed retry. A parked car starts a new
+  # status-only window before another vehicle_data request.
+  defp retry_stale(:online, data) do
+    data = reset_probe(%{data | last_state_change: DateTime.utc_now()})
+
+    {:next_state, {:suspended, :online}, data,
+     [broadcast_fetch(false), broadcast_summary(), schedule_fetch(asleep_interval(), data)]}
+  end
+
+  defp retry_stale({state, _}, data) when state in [:asleep, :offline, :suspended] do
+    {:keep_state, reset_probe(data),
+     [broadcast_fetch(false), broadcast_summary(), schedule_fetch(asleep_interval(), data)]}
+  end
+
+  defp retry_stale(state, data) do
+    interval =
+      if match?({:driving, _, _}, state), do: driving_interval(), else: default_interval()
+
+    {:keep_state, data, [broadcast_fetch(false), schedule_fetch(interval, data)]}
   end
 
   defp observe_online(:start, vehicle, data) do
@@ -2132,8 +2140,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
             nil
         end
 
-      error ->
-        Logger.warning("Unexpected software version: #{inspect(error, pretty: true)}",
+      _ ->
+        Logger.warning("Unexpected software version",
           car_id: car.id
         )
     end
