@@ -9,7 +9,6 @@ defmodule TeslaMate.Settings do
   alias __MODULE__.{GlobalSettings, CarSettings}
   alias TeslaMate.{Log, Locations, Vehicles}
   alias TeslaMate.Log.Car
-  import Core.Dependency, only: [call: 2]
 
   def get_global_settings! do
     case Repo.all(GlobalSettings) do
@@ -45,15 +44,13 @@ defmodule TeslaMate.Settings do
   end
 
   def update_car_settings(%CarSettings{car: %Car{}} = pre, attrs) do
-    Repo.transaction(fn ->
-      with {:ok, post} <- pre |> collector_changeset(attrs) |> Repo.update(),
-           :ok <- on_enabled_change(pre, post),
-           :ok <- broadcast(pre.car, post) do
-        post
-      else
-        {:error, reason} -> Repo.rollback(reason)
-      end
-    end)
+    # Do not restart the fleet from inside a transaction. Other collectors
+    # keep their sleep windows and open drives intact.
+    with {:ok, post} <- pre |> collector_changeset(attrs) |> Repo.update(returning: true) do
+      if pre.enabled != post.enabled, do: Vehicles.sync_settings(pre.car)
+      :ok = broadcast(pre.car, post)
+      {:ok, post}
+    end
   end
 
   def change_global_settings(%GlobalSettings{} = settings, attrs \\ %{}) do
@@ -92,14 +89,6 @@ defmodule TeslaMate.Settings do
 
   defp on_language_change(%GlobalSettings{}, %GlobalSettings{language: lang}) do
     Locations.refresh_addresses(lang)
-  end
-
-  def on_enabled_change(%CarSettings{enabled: preEnabled}, %CarSettings{enabled: postEnabled}) do
-    if preEnabled != postEnabled do
-      call(Vehicles, :restart)
-    end
-
-    :ok
   end
 
   defp broadcast(car, settings) do

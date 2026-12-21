@@ -29,31 +29,59 @@ defmodule TeslaMate.Vehicles do
   end
 
   def ensure_started(%Car{} = car) do
-    car = TeslaMate.Repo.get!(Car, car.id) |> TeslaMate.Repo.preload(:settings)
+    car |> reload_car() |> start_collector()
+  end
 
-    if car.settings.enabled and is_nil(car.account_archived_at) do
-      case Supervisor.start_child(@name, {Vehicle, car: car}) do
-        {:ok, _} -> :ok
-        {:error, {:already_started, _}} -> :ok
-        {:error, :already_present} -> :ok
-        _ -> {:error, :collector_start_failed}
-      end
-    else
-      :ok
+  defp reload_car(car) do
+    TeslaMate.Repo.get!(Car, car.id) |> TeslaMate.Repo.preload(:settings)
+  end
+
+  defp start_collector(%Car{account_archived_at: nil, settings: %{enabled: true}} = car) do
+    case Supervisor.start_child(@name, {Vehicle, car: car}) do
+      {:ok, _} -> :ok
+      {:error, {:already_started, pid}} -> GenStateMachine.cast(pid, :authorized)
+      {:error, :already_present} -> :ok
+      _ -> {:error, :collector_start_failed}
     end
   end
 
-  def stop_archived(id) do
-    with %Car{account_archived_at: at} when not is_nil(at) <- TeslaMate.Repo.get(Car, id),
-         pid when is_pid(pid) <- Process.whereis(@name) do
-      child = :"#{Vehicle}_#{id}"
-      Supervisor.terminate_child(pid, child)
-      Supervisor.delete_child(pid, child)
+  defp start_collector(_), do: :ok
+
+  # The setting has already been committed. Read it again so concurrent
+  # changes and archived vehicles cannot start a disabled collector.
+  def sync_settings(%Car{id: id} = car) do
+    if Process.whereis(@name) do
+      case reload_car(car) do
+        %Car{account_archived_at: nil, settings: %{enabled: true}} = current ->
+          if start_collector(current) != :ok,
+            do: Logger.warning("Cannot start vehicle collector", car_id: id)
+
+        _ ->
+          stop_collector(id)
+      end
     end
 
     :ok
   catch
     :exit, _ -> :ok
+  end
+
+  def stop_archived(id) do
+    if match?(%Car{account_archived_at: at} when not is_nil(at), TeslaMate.Repo.get(Car, id)) do
+      stop_collector(id)
+    end
+
+    :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  defp stop_collector(id) do
+    if pid = Process.whereis(@name) do
+      child = :"#{Vehicle}_#{id}"
+      Supervisor.terminate_child(pid, child)
+      Supervisor.delete_child(pid, child)
+    end
   end
 
   def kill do
@@ -72,6 +100,7 @@ defmodule TeslaMate.Vehicles do
   defdelegate resume_logging(id), to: Vehicle
   defdelegate suspend_logging(id), to: Vehicle
   defdelegate subscribe_to_summary(id), to: Vehicle
+  defdelegate unsubscribe_from_summary(id), to: Vehicle
   defdelegate subscribe_to_fetch(id), to: Vehicle
 
   # Callbacks

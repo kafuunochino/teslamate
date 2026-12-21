@@ -290,6 +290,25 @@ defmodule TeslaMate.Mqtt.PubSub.VehicleSubscriberTest do
     refute_receive _
   end
 
+  test "publishes changes to the wake confirmation status without changing vehicle state", %{
+    test: name
+  } do
+    {:ok, pid} = start_subscriber(name, 0)
+    assert_receive {VehiclesMock, {:subscribe_to_summary, 0}}
+
+    for value <- [true, false] do
+      send(pid, %Summary{checking_activity: value, state: :asleep})
+      payload = to_string(value)
+
+      assert_receive {MqttPublisherMock,
+                      {:publish, "teslamate/cars/0/checking_activity", ^payload,
+                       [retain: true, qos: 1]}}
+    end
+
+    assert_receive {MqttPublisherMock, {:publish, "teslamate/cars/0/state", "asleep", _}}
+    refute_receive {MqttPublisherMock, {:publish, "teslamate/cars/0/state", _, _}}
+  end
+
   test "publishes geofence only if it has changed", %{test: name} do
     {:ok, pid} = start_subscriber(name, 0)
 

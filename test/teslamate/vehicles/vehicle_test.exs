@@ -391,7 +391,11 @@ defmodule TeslaMate.Vehicles.VehicleTest do
 
       assert_receive {:pubsub, {:broadcast, _, _, %Summary{state: :start, healthy: false}}}
 
+      assert_receive {:"$websockex_cast", :disconnect}
       refute_receive _
+
+      GenStateMachine.cast(name, :authorized)
+      assert_receive {:start_state, ^car, :online, date: _}
     end
 
     @tag :capture_log

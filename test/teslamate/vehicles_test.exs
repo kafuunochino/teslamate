@@ -16,6 +16,30 @@ defmodule TeslaMate.VehiclesTest do
     refute_receive _
   end
 
+  @tag :capture_log
+  test "disabling a collector and re-enabling it leave other cars and the supervisor running" do
+    alias TeslaMate.{Log, Settings}
+    {:ok, first} = Log.create_car(%{eid: 9101, vid: 9101, vin: "test-first"})
+    {:ok, other} = Log.create_car(%{eid: 9102, vid: 9102, vin: "test-other"})
+    sup = start_supervised!({Vehicles, vehicles: []})
+    assert :ok = Vehicles.ensure_started(first)
+    assert :ok = Vehicles.ensure_started(other)
+    first_pid = Process.whereis(:"#{first.id}")
+    other_pid = Process.whereis(:"#{other.id}")
+    assert is_pid(first_pid) and is_pid(other_pid)
+
+    assert {:ok, disabled} =
+             Settings.update_car_settings(Settings.get_car_settings!(first), %{enabled: false})
+
+    assert is_nil(Process.whereis(:"#{first.id}"))
+    assert Process.whereis(:"#{other.id}") == other_pid
+    assert {:ok, _} = Settings.update_car_settings(disabled, %{enabled: true})
+    assert is_pid(Process.whereis(:"#{first.id}"))
+    assert Process.whereis(:"#{first.id}") != first_pid
+    assert Process.whereis(:"#{other.id}") == other_pid
+    assert Process.whereis(Vehicles) == sup
+  end
+
   test "restart/0" do
     now_ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
 

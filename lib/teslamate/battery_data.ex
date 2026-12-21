@@ -62,7 +62,7 @@ defmodule TeslaMate.BatteryData do
       end
     end)
     |> derive(:unavailable_level, :battery_level, :usable_battery_level, fn level, usable ->
-      if level in 0..100 and usable in 0..100 and level >= usable, do: level - usable
+      if level <= 100 and usable >= 0 and level >= usable, do: level - usable
     end)
     |> derive(:full_rated_range_km, :rated_battery_range_km, :battery_level, fn range, level ->
       if range > 0 and level >= 20 and level <= 100, do: range / level * 100
@@ -177,8 +177,8 @@ defmodule TeslaMate.BatteryData do
   # Derived readings must use a single sample; mixing timestamps can manufacture
   # an apparent unavailable SOC or a change in battery capacity.
   defp derive(data, key, left, right, calculate) do
-    with %{measured_at: %DateTime{} = date} = a <- get(data, left),
-         %{measured_at: ^date} = b <- get(data, right),
+    with %{measured_at: %DateTime{} = date, source: source} = a <- get(data, left),
+         %{measured_at: ^date, source: ^source} = b <- get(data, right),
          av when is_number(av) <- number(a.value),
          bv when is_number(bv) <- number(b.value),
          result when is_number(result) <- calculate.(av, bv) do

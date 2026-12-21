@@ -31,7 +31,7 @@ defmodule TeslaMate.Api do
   def list_vehicles(name \\ @name) do
     with {:ok, auth} <- fetch_auth(name) do
       TeslaApi.Vehicle.list(auth)
-      |> handle_result(auth, name)
+      |> handle_result(name)
     end
   end
 
@@ -41,7 +41,7 @@ defmodule TeslaMate.Api do
     else
       with {:ok, auth} <- fetch_auth(name) do
         TeslaApi.Vehicle.get(auth, id)
-        |> handle_result(auth, name)
+        |> handle_result(name)
       end
     end
   end
@@ -52,7 +52,7 @@ defmodule TeslaMate.Api do
     else
       with {:ok, auth} <- fetch_auth(name) do
         TeslaApi.Vehicle.get_with_state(auth, id)
-        |> handle_result(auth, name)
+        |> handle_result(name)
       end
     end
   end
@@ -275,7 +275,7 @@ defmodule TeslaMate.Api do
     _ in ArgumentError -> {:error, :not_signed_in}
   end
 
-  defp handle_result(result, auth, name) do
+  defp handle_result(result, name) do
     case result do
       {:error, %TeslaApi.Error{reason: :unauthorized}} ->
         :ok = :fuse.melt(fuse_name(name))
@@ -302,31 +302,15 @@ defmodule TeslaMate.Api do
         if is_binary(msg) and msg != "", do: Logger.warning("TeslaApi.Error / #{msg}")
         {:error, reason}
 
+      # Discovery runs before per-car settings or archived status are known.
+      # Only the individual collector can decide when it is safe to request details.
       {:ok, vehicles} when is_list(vehicles) ->
-        vehicles =
-          vehicles
-          |> Task.async_stream(&preload_vehicle(&1, auth), timeout: 32_500)
-          |> Enum.map(fn {:ok, vehicle} -> vehicle end)
-
         {:ok, vehicles}
 
       {:ok, %TeslaApi.Vehicle{} = vehicle} ->
         {:ok, vehicle}
     end
   end
-
-  defp preload_vehicle(%TeslaApi.Vehicle{state: "online", id: id} = vehicle, auth) do
-    case TeslaApi.Vehicle.get_with_state(auth, id) do
-      {:ok, %TeslaApi.Vehicle{} = vehicle} ->
-        vehicle
-
-      {:error, reason} ->
-        Logger.warning("TeslaApi.Error / #{inspect(reason, pretty: true)}")
-        vehicle
-    end
-  end
-
-  defp preload_vehicle(%TeslaApi.Vehicle{} = vehicle, _state), do: vehicle
 
   defp fuse_name(name), do: :"#{name}.unauthorized"
 end

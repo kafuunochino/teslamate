@@ -125,21 +125,29 @@ defmodule TeslaMate.TeslaFleet.Readings do
            Repo.one(from c in TeslaMate.Log.Car, where: c.vin == ^vin, select: c.id) do
       data = %{"value" => value, "invalid" => is_nil(value)}
 
-      Repo.transaction(fn ->
-        Ecto.Adapters.SQL.query!(
-          Repo,
-          """
-          INSERT INTO public.fleet_readings (car_id, field, data, measured_at, received_at)
-          VALUES ($1, $2, $3::jsonb, $4, $5)
-          ON CONFLICT (car_id, field) DO UPDATE
-          SET data = EXCLUDED.data, measured_at = EXCLUDED.measured_at, received_at = EXCLUDED.received_at
-          WHERE fleet_readings.measured_at < EXCLUDED.measured_at
-          """,
-          [car_id, field, data, date, DateTime.utc_now()]
-        )
+      {:ok, changed} =
+        Repo.transaction(fn ->
+          %{num_rows: changed} =
+            Ecto.Adapters.SQL.query!(
+              Repo,
+              """
+              INSERT INTO public.fleet_readings (car_id, field, data, measured_at, received_at)
+              VALUES ($1, $2, $3::jsonb, $4, $5)
+              ON CONFLICT (car_id, field) DO UPDATE
+              SET data = EXCLUDED.data, measured_at = EXCLUDED.measured_at, received_at = EXCLUDED.received_at
+              WHERE fleet_readings.measured_at < EXCLUDED.measured_at
+              """,
+              [car_id, field, data, date, DateTime.utc_now()]
+            )
 
-        TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
-      end)
+          TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
+          changed
+        end)
+
+      if changed == 1 and field == "BMSState" and value in ["BMSStateDrive", "BMSStateCharge"] and
+           DateTime.diff(DateTime.utc_now(), date) in -5..30 do
+        Phoenix.PubSub.broadcast(TeslaMate.PubSub, "fleet:activity:#{car_id}", :fleet_activity)
+      end
 
       :ok
     else
@@ -190,6 +198,23 @@ defmodule TeslaMate.TeslaFleet.Readings do
     |> TeslaMate.BatteryData.derive_temperature_delta()
   end
 
+  # A current drive/charge transition can confirm activity without contacting
+  # the vehicle. Neither MQTT delivery time nor a replayed value is sufficient.
+  def active?(car_id, now \\ DateTime.utc_now()) do
+    case Repo.one(
+           from r in "fleet_readings",
+             where: r.car_id == ^car_id and r.field == "BMSState",
+             select: {r.data, type(r.measured_at, :utc_datetime_usec)}
+         ) do
+      {%{"value" => state, "invalid" => false}, timestamp}
+      when state in ["BMSStateDrive", "BMSStateCharge"] ->
+        DateTime.diff(now, timestamp) in -5..30
+
+      _ ->
+        false
+    end
+  end
+
   def last_received(car_id) do
     Repo.one(
       from r in "fleet_readings",
@@ -199,8 +224,9 @@ defmodule TeslaMate.TeslaFleet.Readings do
   end
 
   defp difference(data, key, a, b, factor) do
-    with %{value: av, measured_at: time} = left when is_number(av) <- data[a],
-         %{value: bv, measured_at: ^time} = right when is_number(bv) <- data[b],
+    with %{value: av, measured_at: %DateTime{} = time, source: source} = left when is_number(av) <-
+           data[a],
+         %{value: bv, measured_at: ^time, source: ^source} = right when is_number(bv) <- data[b],
          true <- av >= bv do
       Map.put(data, key, %{left | value: (av - bv) * factor, fresh?: left.fresh? and right.fresh?})
     else

@@ -35,6 +35,40 @@ defmodule TeslaMate.TeslaFleet.ReadingsTest do
   defp payload(value, time),
     do: Jason.encode!(%{"value" => value, "created_at" => DateTime.to_iso8601(time)})
 
+  test "only recent, valid drive and charge transitions can confirm activity", %{
+    car: car,
+    now: now
+  } do
+    :ok = Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:activity:#{car.id}")
+    refute Readings.active?(car.id, now)
+
+    assert :ok =
+             Readings.ingest(@vin, "BMSState", payload("BMSStateCharge", DateTime.add(now, -60)))
+
+    refute_received :fleet_activity
+    assert :ok = Readings.ingest(@vin, "BMSState", payload("BMSStateDrive", now))
+    assert_receive :fleet_activity
+    assert Readings.active?(car.id, now)
+    refute Readings.active?(car.id + 1, now)
+    refute Readings.active?(car.id, DateTime.add(now, -6))
+    refute Readings.active?(car.id, DateTime.add(now, 31))
+
+    assert :ok =
+             Readings.ingest(@vin, "BMSState", payload("BMSStateCharge", DateTime.add(now, 1)))
+
+    assert_receive :fleet_activity
+    assert Readings.active?(car.id, now)
+
+    assert :ok =
+             Readings.ingest(@vin, "BMSState", payload("BMSStateStandby", DateTime.add(now, 2)))
+
+    assert :ok = Readings.ingest(@vin, "BMSState", payload("BMSStateCharge", now))
+    refute Readings.active?(car.id, now)
+    assert :ok = Readings.ingest(@vin, "BMSState", payload("<invalid>", DateTime.add(now, 3)))
+    refute Readings.active?(car.id, now)
+    refute_received :fleet_activity
+  end
+
   test "zero, negative currents and false survive decoding", %{car: car, now: now} do
     assert :ok = Readings.ingest(@vin, "PackCurrent", payload(0, now))
     assert :ok = Readings.ingest(@vin, "BatteryHeaterOn", payload(false, now))

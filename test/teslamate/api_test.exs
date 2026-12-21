@@ -35,7 +35,7 @@ defmodule TeslaMate.ApiTest do
      [
        list: fn auth ->
          send(pid, {TeslaApi.Vehicle, {:list, auth}})
-         {:ok, [%TeslaApi.Vehicle{}]}
+         {:ok, [%TeslaApi.Vehicle{id: 42, state: "online"}]}
        end,
        get: fn auth, id ->
          send(pid, {TeslaApi.Vehicle, {:get, auth, id}})
@@ -242,13 +242,13 @@ defmodule TeslaMate.ApiTest do
       end
     end
 
-    test "list_vehicles/0", %{test: name} do
+    test "list_vehicles/0 does not request vehicle data even for online cars", %{test: name} do
       with_mocks [auth_mock(self()), vehicle_mock(self())] do
         :ok = start_api(name, tokens: @valid_tokens)
         assert_receive {TeslaApi.Auth, {:refresh, _}}
         assert_receive {AuthMock, {:save, %TeslaApi.Auth{}}}
 
-        assert {:ok, [%TeslaApi.Vehicle{}]} = Api.list_vehicles(name)
+        assert {:ok, [%TeslaApi.Vehicle{id: 42, state: "online"}]} = Api.list_vehicles(name)
         assert_receive {TeslaApi.Vehicle, {:list, %TeslaApi.Auth{}}}
 
         refute_receive _

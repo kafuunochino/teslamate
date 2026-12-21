@@ -115,7 +115,7 @@ defmodule TeslaMate.Mqtt.PubSub.VehicleSubscriber do
   end
 
   @simple_values ~w(
-    display_name state since healthy latitude longitude heading battery_level charging_state usable_battery_level
+    display_name state since healthy checking_activity latitude longitude heading battery_level charging_state usable_battery_level
     ideal_battery_range_km est_battery_range_km rated_battery_range_km charge_energy_added
     speed outside_temp inside_temp is_climate_on is_preconditioning locked sentry_mode
     plugged_in scheduled_charging_start_time charge_limit_soc charger_power windows_open

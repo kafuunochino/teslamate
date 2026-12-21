@@ -1,0 +1,134 @@
+defmodule TeslaMate.Vehicles.Vehicle.WakeGuardTest do
+  use TeslaMate.VehicleCase, async: false
+
+  alias TeslaMate.Log.Car
+  alias TeslaMate.Settings.CarSettings
+  alias TeslaMate.Vehicles.Vehicle
+  alias TeslaMate.Vehicles.Vehicle.Data
+  alias TeslaApi.Stream
+
+  @light %TeslaApi.Vehicle{state: "online"}
+  @asleep %TeslaApi.Vehicle{state: "asleep"}
+
+  defp data(opts \\ []) do
+    %Data{
+      car: %Car{id: 1, settings: %CarSettings{use_streaming_api: false, polling_interval: 5}},
+      last_used: DateTime.utc_now()
+    }
+    |> struct!(opts)
+  end
+
+  defp response(data, result, state \\ {:asleep, 30}) do
+    ref = make_ref()
+    task = %Task{ref: ref, owner: self(), pid: self(), mfa: {Vehicle, :handle_event, 4}}
+    Vehicle.handle_event(:info, {ref, result}, state, %{data | task: task})
+  end
+
+  defp stream(power, offset \\ 0) do
+    {:stream, %Stream.Data{time: DateTime.add(DateTime.utc_now(), offset), power: power}}
+  end
+
+  for streaming <- [false, true] do
+    @streaming streaming
+    test "brief online on startup, streaming #{streaming}, does not request vehicle_data", %{
+      test: name
+    } do
+      events =
+        List.duplicate({:get_vehicle, {:ok, @light}}, 3) ++ [{:get_vehicle, {:ok, @asleep}}]
+
+      :ok = start_vehicle(name, events, settings: %{use_streaming_api: @streaming})
+      assert_receive {:start_state, _car, :asleep, []}, 1_000
+      refute_received {:start_state, _, :online, _}
+      refute_received {:insert_position, _, _}
+    end
+  end
+
+  test "a failed detail request cannot loop on a light online response", %{test: name} do
+    events = [
+      {:get_vehicle, {:ok, @light}},
+      {:get_vehicle_with_state, {:error, :vehicle_unavailable}},
+      {:get_vehicle, {:ok, @light}},
+      {:get_vehicle, {:ok, @asleep}}
+    ]
+
+    :ok = start_vehicle(name, events, settings: %{use_streaming_api: true})
+    assert_receive {ApiMock, {:stream, _, receiver}}
+    {:stream, sample} = stream(0)
+    receiver.(sample)
+    assert_receive {:start_state, _, :asleep, []}, 1_000
+    refute_received {:start_state, _, :online, _}
+  end
+
+  test "stale, future and nil power cannot promote a probe; fresh numeric power can" do
+    state = {:offline, 30}
+    data = data(stream_pid: self(), pre_online_check: :probing, online_since: 0)
+    assert :keep_state_and_data = Vehicle.handle_event(:info, stream(1, -60), state, data)
+    assert :keep_state_and_data = Vehicle.handle_event(:info, stream(1, 60), state, data)
+
+    assert :keep_state_and_data =
+             Vehicle.handle_event(:info, stream(0), state, %{data | stream_pid: nil})
+
+    assert {:keep_state, fake} = Vehicle.handle_event(:info, stream(nil), state, data)
+    assert fake.pre_online_check == :confirmed_fake
+    assert {:keep_state, fake} = Vehicle.handle_event(:info, {:stream, :inactive}, state, fake)
+    assert {:keep_state, checked, actions} = response(fake, {:ok, @light}, state)
+    assert checked.pre_online_check == :confirmed_fake
+    assert {:state_timeout, 30, :fetch} in actions
+
+    assert {:keep_state, confirmed, {:state_timeout, 0, :fetch}} =
+             Vehicle.handle_event(:info, stream(0), state, checked)
+
+    assert confirmed.pre_online_check == :confirmed_real
+    assert :keep_state_and_data = Vehicle.handle_event(:info, stream(0), state, confirmed)
+  end
+
+  test "rechecks a continuous window and requires a new window after interruption" do
+    assert {:keep_state, checking, actions} = response(data(), {:ok, @light})
+    assert {:state_timeout, 30, :fetch} in actions
+    assert is_integer(checking.online_since)
+    assert {:keep_state, reset, _} = response(%{checking | last_response: @light}, {:ok, @asleep})
+    assert is_nil(reset.online_since)
+    assert {:keep_state, again, actions} = response(reset, {:ok, @light})
+    refute {:state_timeout, 0, :fetch} in actions
+
+    assert {:keep_state, confirmed, actions} =
+             response(%{again | online_since: again.online_since - 180_001}, {:ok, @light})
+
+    assert {:state_timeout, 0, :fetch} in actions
+    assert confirmed.pre_online_check == :confirmed_real
+  end
+
+  @tag :capture_log
+  test "immediate signals and manual refresh timers respect rate limits" do
+    assert {:keep_state, limited, _} = response(data(), {:error, :too_many_request, 10_000})
+
+    for trigger <- [:internal, :state_timeout] do
+      assert {:keep_state, %{task: nil}, {:state_timeout, wait, :fetch}} =
+               Vehicle.handle_event(trigger, :fetch, {:asleep, 30}, limited)
+
+      assert wait > 0
+    end
+  end
+
+  test "a short user collection interval does not speed up idle polling" do
+    vehicle = online_event(System.os_time(:millisecond))
+
+    assert {:keep_state_and_data, actions} =
+             Vehicle.handle_event(:internal, {:update, {:online, vehicle}}, :online, data())
+
+    assert {:state_timeout, round(Vehicle.default_interval()), :fetch} in actions
+  end
+
+  test "suspension only accepts a bounded activity signal for Fleet collectors" do
+    state = {:suspended, :online}
+    data = data()
+    assert :keep_state_and_data = Vehicle.handle_event(:info, :fleet_activity, state, data)
+    fleet = %{data | car: %{data.car | fleet_api: true}}
+
+    assert {:keep_state, %{status_only?: true} = pending, {:next_event, :internal, :fetch}} =
+             Vehicle.handle_event(:info, :fleet_activity, state, fleet)
+
+    assert :keep_state_and_data = Vehicle.handle_event(:info, :fleet_activity, state, pending)
+    assert :keep_state_and_data = Vehicle.handle_event(:info, :fleet_activity, :online, fleet)
+  end
+end

@@ -6,7 +6,7 @@ defmodule TeslaMate.Vehicles.Vehicle.Summary do
   alias TeslaMate.Log.Car
 
   defstruct ~w(
-    car display_name state since healthy data_updated_at battery_data latitude longitude heading battery_level charging_state usable_battery_level
+    car display_name state since healthy checking_activity data_updated_at battery_data latitude longitude heading battery_level charging_state usable_battery_level
     ideal_battery_range_km est_battery_range_km rated_battery_range_km charge_energy_added
     speed outside_temp inside_temp is_climate_on is_preconditioning locked sentry_mode
     plugged_in scheduled_charging_start_time charge_limit_soc charger_power windows_open
@@ -48,6 +48,7 @@ defmodule TeslaMate.Vehicles.Vehicle.Summary do
     %__MODULE__{
       format_vehicle(vehicle)
       | state: format_state(state),
+        checking_activity: Map.get(attrs, :checking_activity, false),
         since: since,
         healthy: healthy?,
         elevation: elevation,
