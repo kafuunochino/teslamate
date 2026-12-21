@@ -47,6 +47,43 @@ defmodule TeslaMateWeb.BatteryLiveTest do
     %{car: car, position: position, charge: process}
   end
 
+  test "level bands retain zero, omit invalid points, aggregate charging and survive refresh", %{
+    conn: conn,
+    car: car,
+    position: position,
+    charge: charge,
+    current_user: user
+  } do
+    for level <- [0, 63, 101] do
+      Repo.insert!(%Position{
+        car_id: car.id,
+        date: position.date,
+        latitude: Decimal.new(30),
+        longitude: Decimal.new(100),
+        battery_level: level
+      })
+    end
+
+    Repo.insert!(%Charge{
+      charging_process_id: charge.id,
+      date: position.date,
+      battery_level: 94,
+      charge_energy_added: Decimal.new(10),
+      charger_power: 5,
+      ideal_battery_range_km: Decimal.new(280)
+    })
+
+    levels = TeslaMate.Fleet.battery(user, car.id, 90).levels
+    assert [%{low: 0, high: 94}] = Enum.filter(levels, & &1.low)
+    {:ok, view, _} = live(conn, "/battery?car=#{car.id}")
+    assert has_element?(view, "#battery-levels [aria-label*='0% 至 94%']")
+    view |> element("[phx-click=previous_levels]") |> render_click()
+    render_click(view, "refresh_battery")
+    refute has_element?(view, "#battery-levels [aria-label*='0% 至 94%']")
+    view |> element(".range-picker button[phx-value-days='7']") |> render_click()
+    assert has_element?(view, "#battery-levels [aria-label*='0% 至 94%']")
+  end
+
   @tag auth: false
   test "battery requires sign-in", %{conn: conn} do
     assert conn |> get("/battery") |> redirected_to() == "/sign_in"

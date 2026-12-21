@@ -1,0 +1,86 @@
+defmodule TeslaMateWeb.DashboardLive.Sleep do
+  use TeslaMateWeb, :live_view
+  alias TeslaMate.{Fleet, Vehicles.Vehicle}
+  alias TeslaMateWeb.VisibleRefresh
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(page_title: "休眠记录", selected_period: nil, filter: "wake", limit: 12)
+     |> VisibleRefresh.attach(&refresh/1)}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply,
+     socket
+     |> assign(car_id: params["car"], days: params["days"], selected_period: nil, limit: 12)
+     |> refresh()}
+  end
+
+  @impl true
+  def handle_event("select_vehicle", %{"vehicle" => %{"id" => id}}, socket) do
+    {:noreply, push_patch(socket, to: ~p"/sleep?car=#{id}&days=#{socket.assigns.report.days}")}
+  end
+
+  def handle_event("select_range", %{"days" => days}, socket) do
+    {:noreply, push_patch(socket, to: ~p"/sleep?car=#{socket.assigns.car_id}&days=#{days}")}
+  end
+
+  def handle_event("inspect", %{"start" => start}, socket) do
+    {:noreply, assign(socket, selected_period: start)}
+  end
+
+  def handle_event("filter", %{"kind" => kind}, socket) when kind in ["wake", "short", "all"] do
+    {:noreply, assign(socket, filter: kind, limit: 12)}
+  end
+
+  def handle_event("more", _, socket), do: {:noreply, update(socket, :limit, &(&1 + 24))}
+
+  defp refresh(socket) do
+    %{current_user: user, car_id: requested, days: days} = socket.assigns
+    report = Fleet.sleep(user, requested, days)
+    assign(socket, report: report, days: report.days, car_id: report.car && report.car.id)
+  end
+
+  defp filter(periods, "all"), do: periods
+
+  defp filter(periods, "short"),
+    do: Enum.filter(periods, &(&1.wake? && &1.seconds <= 300 && !&1.open?))
+
+  defp filter(periods, "wake"), do: Enum.filter(periods, & &1.wake?)
+
+  defp clock(time),
+    do:
+      time
+      |> DateTime.from_unix!()
+      |> DateTime.shift_zone!("Asia/Shanghai")
+      |> Calendar.strftime("%m-%d %H:%M:%S")
+
+  defp elapsed(seconds) when seconds < 60, do: "#{seconds} 秒"
+  defp elapsed(seconds), do: duration(div(seconds, 60))
+  defp period_state(:unknown), do: "未记录"
+  defp period_state(state), do: state_label(state)
+
+  defp period_label(p),
+    do:
+      "#{period_state(p.state)} · #{clock(p.start)} 至 #{clock(p.finish)} · #{elapsed(p.seconds)}"
+
+  defp signals(nil), do: []
+
+  defp signals(live) do
+    for {key, description} <- [
+          sentry_mode: "哨兵模式开启",
+          is_preconditioning: "正在预热或预冷",
+          is_climate_on: "空调开启",
+          is_user_present: "检测到乘员",
+          doors_open: "车门开启",
+          trunk_open: "后备箱开启",
+          frunk_open: "前备箱开启",
+          plugged_in: "充电枪已连接"
+        ],
+        Map.get(live, key) == true,
+        do: description
+  end
+end

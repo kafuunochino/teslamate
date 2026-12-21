@@ -27,7 +27,14 @@ defmodule TeslaMateWeb.PlatformComponents do
 
   def vehicle_picker(assigns) do
     ~H"""
-    <form class="vehicle-picker" phx-change="select_vehicle">
+    <form
+      class="vehicle-picker"
+      id="vehicle-picker"
+      phx-hook="VehiclePicker"
+      phx-auto-recover="ignore"
+      data-current-car={@current_car && @current_car.id}
+      phx-change="select_vehicle"
+    >
       <label for="vehicle-picker-id">当前车辆</label>
       <div class="select is-fullwidth">
         <select id="vehicle-picker-id" name="vehicle[id]" aria-label="选择车辆">
@@ -45,12 +52,14 @@ defmodule TeslaMateWeb.PlatformComponents do
   end
 
   attr :days, :integer, required: true
+  attr :options, :list, default: [{"7 天", 7}, {"30 天", 30}, {"90 天", 90}, {"1 年", 365}]
 
   def range_picker(assigns) do
     ~H"""
     <div class="range-picker" role="group" aria-label="统计时间范围">
       <button
-        :for={{label, value} <- [{"7 天", 7}, {"30 天", 30}, {"90 天", 90}, {"1 年", 365}]}
+        :for={{label, value} <- @options}
+        aria-pressed={to_string(@days == value)}
         type="button"
         class={if @days == value, do: "is-active", else: nil}
         phx-click="select_range"
@@ -122,6 +131,7 @@ defmodule TeslaMateWeb.PlatformComponents do
   def ratio_percentage(nil), do: "—"
   def ratio_percentage(value), do: percentage(number(value) * 100)
 
+  def divide(nil, _denominator), do: nil
   def divide(_numerator, denominator) when denominator in [nil, 0, 0.0], do: nil
 
   def divide(numerator, denominator) do
@@ -155,7 +165,47 @@ defmodule TeslaMateWeb.PlatformComponents do
     value |> DateTime.from_naive!("Etc/UTC") |> date_time()
   end
 
+  def telemetry_time(report) do
+    [report.live && report.live.data_updated_at, report.position && report.position.date]
+    |> Enum.filter(&match?(%DateTime{}, &1))
+    |> Enum.max_by(&DateTime.to_unix(&1, :millisecond), fn -> nil end)
+  end
+
+  def snapshot_fresh?(report, now) do
+    with %{healthy: true, state: state} <- report.live,
+         true <- state in [:online, :driving, :charging],
+         %DateTime{} = date <- telemetry_time(report) do
+      DateTime.diff(now, date) in -5..30
+    else
+      _ -> false
+    end
+  end
+
+  # Restored collector summaries may predate the most recent persisted sample.
+  # Preserve legitimate zero and false values and never render :unknown as data.
+  def snapshot_value(report, key) do
+    live = report.live && Map.get(report.live, key)
+    stored = report.position && Map.get(report.position, key)
+    timestamp = report.live && report.live.data_updated_at
+
+    cond do
+      live in [nil, :unknown] -> stored
+      is_nil(stored) -> live
+      is_nil(timestamp) or DateTime.compare(report.position.date, timestamp) == :gt -> stored
+      true -> live
+    end
+  end
+
+  def snapshot_label(%{live: %{checking_activity: true}}), do: "正在确认在线"
+
+  def snapshot_label(%{live: %{healthy: true, state: state}})
+      when state not in [:start, :unavailable], do: state_label(state)
+
+  def snapshot_label(%{state: %{state: state}}), do: "上次记录 · " <> state_label(state)
+  def snapshot_label(_), do: "暂无实时状态"
+
   def state_label(nil), do: "未知"
+  def state_label(%{checking_activity: true}), do: "正在确认在线"
   def state_label(%{state: state}), do: state_label(state)
   def state_label(:online), do: "在线"
   def state_label(:offline), do: "离线"

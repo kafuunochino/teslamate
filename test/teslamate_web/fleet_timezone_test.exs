@@ -17,6 +17,52 @@ defmodule TeslaMateWeb.FleetTimezoneTest do
     %{car: car}
   end
 
+  test "analysis compares disjoint periods and keeps the chosen grouping on update", %{
+    car: car,
+    conn: conn,
+    current_user: user
+  } do
+    for {offset, km} <- [{1, 20.0}, {6, 10.0}, {8, 24.0}, {16, 300.0}] do
+      date = DateTime.add(DateTime.utc_now(), -offset, :day)
+
+      Repo.insert!(%Drive{
+        car_id: car.id,
+        start_date: date,
+        end_date: DateTime.add(date, 300),
+        distance: km,
+        duration_min: 5
+      })
+
+      pos =
+        Repo.insert!(%Position{
+          car_id: car.id,
+          date: date,
+          latitude: Decimal.new(30),
+          longitude: Decimal.new(120)
+        })
+
+      Repo.insert!(%ChargingProcess{
+        car_id: car.id,
+        start_date: date,
+        position_id: pos.id,
+        charge_energy_added: Decimal.from_float(km)
+      })
+    end
+
+    report = Fleet.analysis(user, car.id, 7)
+    assert report.drive.distance == 30.0
+    assert report.previous.drive.distance == 24.0
+    assert report.charging.count == 2
+    assert report.previous.charging.count == 1
+    assert report.scores.charging == nil
+    {:ok, view, _} = live(conn, "/analysis?car=#{car.id}&days=7")
+    assert has_element?(view, "#usage-comparison", "增加 25.0%")
+    view |> element("[phx-value-by=temperature]") |> render_click()
+    render_click(view, "refresh")
+    assert has_element?(view, "#trip-distribution [aria-pressed=true]", "气温")
+    assert has_element?(view, "#trip-distribution", "°C")
+  end
+
   test "groups trips, charging and battery samples by Beijing day and month", %{
     current_user: user,
     car: car

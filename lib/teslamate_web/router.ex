@@ -118,6 +118,8 @@ defmodule TeslaMateWeb.Router do
     post "/tesla-account/check", TeslaFleetController, :check
     post "/tesla-account/configure", TeslaFleetController, :configure
     delete "/tesla-account", TeslaFleetController, :disconnect
+    get "/exports/trips.csv", HistoryController, :trips
+    get "/exports/charging.csv", HistoryController, :charging
     get "/drive/:id/gpx", DriveController, :gpx
 
     live_session :platform,
@@ -131,7 +133,9 @@ defmodule TeslaMateWeb.Router do
       live "/trips/:id", DashboardLive.Trip, :trip, as: :dashboard
       live "/battery", DashboardLive.Battery, :battery, as: :dashboard
       live "/charging", DashboardLive.Charging, :charging, as: :dashboard
+      live "/charging/:id", DashboardLive.Charge, :charge, as: :dashboard
       live "/analysis", DashboardLive.Analysis, :analysis, as: :dashboard
+      live "/sleep", DashboardLive.Sleep, :sleep, as: :dashboard
       live "/vehicles", VehicleLive.Index
       live "/geo-fences", GeoFenceLive.Index
       live "/geo-fences/new", GeoFenceLive.Form

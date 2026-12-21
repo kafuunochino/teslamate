@@ -1,0 +1,124 @@
+<div
+  id="session-dashboard"
+  class="platform-page session-page"
+  data-keep-scroll
+  data-current-car={@session.car_id}
+  phx-hook="DrivingDashboard"
+>
+  <header class="page-heading">
+    <div>
+      <.link navigate={@back_to_charging} class="back-link">
+        <i class="mdi mdi-arrow-left"></i> 返回充电列表
+      </.link>
+      <h1><%= location_label(@session.geofence || @session.address) %></h1>
+      <p>
+        <%= Fleet.vehicle_label(@session.car) %> · <%= date_time(@session.start_date) %> 至 <%= if @session.end_date,
+          do: date_time(@session.end_date),
+          else: "尚无结束记录" %>
+      </p>
+    </div>
+    <span class="privacy-badge">
+      <i class="mdi mdi-ev-station"></i><%= HistoryComponents.charge_type(@session.fast_charger) %> · #<%= @session.id %>
+    </span>
+  </header>
+  <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
+  <section class="metrics-grid" id="charge-summary">
+    <.metric_card
+      title="充入电量"
+      value={energy(@session.charge_energy_added, 2)}
+      icon="battery-charging"
+      hint={if @session.energy.battery_source == :fleet_battery, do: "官方电池侧遥测", else: "车辆会话记录"}
+    />
+    <.metric_card
+      title="充电时长"
+      value={duration(@session.duration_min)}
+      icon="timer-outline"
+      tone="cyan"
+    />
+    <.metric_card
+      title="峰值功率"
+      value={if @peak, do: "#{@peak} kW", else: "—"}
+      icon="flash"
+      tone="amber"
+      hint="取已保存的最高采样值"
+    />
+    <.metric_card
+      title="本次费用"
+      value={if is_nil(@session.cost), do: "未填写", else: money(@session.cost)}
+      icon="wallet-outline"
+      tone="violet"
+      hint={
+        if price = divide(@session.cost, @session.charge_energy_added),
+          do: "每度电 #{money(price)}",
+          else: "按实际账单记录"
+      }
+    />
+  </section>
+  <div class="session-grid">
+    <SampleChart.chart
+      id="charge-series"
+      series={@series}
+      selected={@metric}
+      count={@sample_count}
+    />
+    <section class="data-card charge-flow">
+      <div class="data-card__header">
+        <h2>本次补能</h2>
+        <span :if={@heater}><i class="mdi mdi-heat-wave"></i> 曾开启电池加热</span>
+      </div>
+      <div class="charge-transfer">
+        <span>电池电量</span>
+        <strong>
+          <%= HistoryComponents.level(@session.start_battery_level) %>
+          <i class="mdi mdi-arrow-right"></i> <%= HistoryComponents.level(
+            @session.end_battery_level
+          ) %>
+        </strong>
+        <div
+          :if={@session.start_battery_level in 0..100 && @session.end_battery_level in 0..100}
+          class="charge-track"
+          aria-hidden="true"
+        >
+          <div style={"width: #{@session.end_battery_level}%"}></div>
+          <div style={"width: #{min(@session.start_battery_level, @session.end_battery_level)}%"}>
+          </div>
+        </div>
+      </div>
+      <dl class="session-rows">
+        <div>
+          <dt>额定续航</dt>
+          <dd>
+            <%= distance(@session.start_rated_range_km) %> → <%= distance(
+              @session.end_rated_range_km
+            ) %>
+          </dd>
+        </div>
+        <div>
+          <dt>充电侧输入</dt>
+          <dd>
+            <%= energy(@session.charge_energy_used, 2) %>
+            <small :if={@session.charge_energy_used}>
+              <%= if @session.energy.input_source == :fleet_ac, do: "交流遥测", else: "功率积分估算" %>
+            </small>
+          </dd>
+        </div>
+        <div>
+          <dt>交流输入差额</dt>
+          <dd>
+            <%= energy(@session.energy.loss_kwh, 2) %><%= if @session.energy.loss_percent,
+              do: " · #{percentage(@session.energy.loss_percent)}" %>
+          </dd>
+        </div>
+        <div>
+          <dt>车外平均温度</dt>
+          <dd><%= temperature(@session.outside_temp_avg) %></dd>
+        </div>
+        <div :if={@charger != ""}>
+          <dt>充电设备</dt>
+          <dd><%= @charger %></dd>
+        </div>
+      </dl>
+      <p class="session-chart__note">仅在交流输入与电池侧的官方采样时间对齐时计算差额。差额可能包含转换和温控用电。</p>
+    </section>
+  </div>
+</div>

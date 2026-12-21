@@ -14,10 +14,11 @@ defmodule TeslaMate.Fleet do
   alias TeslaMate.Locations.{Address, GeoFence}
   alias TeslaMate.Log.{Car, Charge, ChargingProcess, Drive, Position, State, Update}
   alias TeslaMate.Repo
+  alias TeslaMate.UsageAnalysis
   alias TeslaMate.Vehicles
 
   @allowed_ranges [7, 30, 90, 365]
-  @trips_page_size 20
+  @page_size 20
 
   # Telemetry timestamps are stored as UTC without a PostgreSQL time zone.
   defmacrop beijing_timestamp(field) do
@@ -26,13 +27,108 @@ defmodule TeslaMate.Fleet do
     end
   end
 
+  @doc "One indexed lookup per relation and car, with no history aggregates."
+  def vehicles(%User{} = user) do
+    cars = Accounts.list_accessible_cars(user) |> Repo.preload(:settings)
+    ids = Enum.map(cars, & &1.id)
+
+    position =
+      from p in Position,
+        where: p.car_id == parent_as(:car).id,
+        order_by: [desc: p.date, desc: p.id],
+        limit: 1
+
+    state =
+      from s in State,
+        where: s.car_id == parent_as(:car).id,
+        order_by: [desc: s.start_date, desc: s.id],
+        limit: 1
+
+    update =
+      from u in Update,
+        where: u.car_id == parent_as(:car).id,
+        order_by: [desc: u.start_date, desc: u.id],
+        limit: 1
+
+    snapshots =
+      Repo.all(
+        from c in Car,
+          as: :car,
+          where: c.id in ^ids,
+          left_lateral_join: p in subquery(position),
+          on: true,
+          left_lateral_join: s in subquery(state),
+          on: true,
+          left_lateral_join: u in subquery(update),
+          on: true,
+          select: {c.id, p, s, u}
+      )
+
+    reports =
+      Map.new(snapshots, fn {id, position, state, update} ->
+        {id, %{position: position, state: state, update: update, live: driving_summary(id)}}
+      end)
+
+    %{cars: cars, reports: reports}
+  end
+
+  def sleep(%User{} = user, requested_car_id, requested_days \\ 1) do
+    {cars, car} = resolve_vehicle(user, requested_car_id)
+
+    days =
+      case parse_id(requested_days) do
+        n when n in [1, 3, 7, 30] -> n
+        _ -> 1
+      end
+
+    if car do
+      now = DateTime.utc_now()
+      since = DateTime.add(now, -days, :day)
+
+      states =
+        Repo.all(
+          from s in State,
+            where:
+              s.car_id == ^car.id and s.start_date < ^now and
+                (is_nil(s.end_date) or s.end_date >= ^since),
+            order_by: [asc: s.start_date, asc: s.id],
+            select: map(s, [:state, :start_date, :end_date])
+        )
+
+      activities =
+        for {schema, kind} <- [{Drive, :drive}, {ChargingProcess, :charging}],
+            {from, to} <-
+              Repo.all(
+                from event in schema,
+                  where:
+                    event.car_id == ^car.id and event.start_date < ^now and
+                      (is_nil(event.end_date) or event.end_date > ^since),
+                  select: {event.start_date, event.end_date}
+              ),
+            do: {kind, from, to}
+
+      %{
+        car: Repo.preload(car, :settings),
+        cars: cars,
+        days: days,
+        live: driving_summary(car.id),
+        state: List.last(states),
+        profile: TeslaMate.SleepProfile.build(states, activities, days, now)
+      }
+    else
+      Map.put(empty_report(cars), :days, days)
+    end
+  end
+
   def home(%User{} = user, requested_car_id \\ nil) do
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     if car do
       position = latest_position(car.id)
-      live = live_summary(car.id)
+      live = driving_summary(car.id)
       recent_drives = recent_drives(car.id, 5)
+      charges = resolved_charges(car.id, 30)
+      today = DateTime.now!("Asia/Shanghai") |> DateTime.to_date()
 
       %{
         cars: cars,
@@ -43,16 +139,43 @@ defmodule TeslaMate.Fleet do
         update: latest_update(car.id),
         location: latest_location(car.id),
         drive_stats: drive_stats(car.id, 30),
-        charge_stats: charge_stats(car.id, 30),
+        charge_stats: summarize_charges(charges),
         recent_drives: recent_drives,
         recent_drive_energy: drive_energy(recent_drives, car),
-        recent_charges: recent_charges(car.id, 5),
-        daily_distance: daily_distance(car.id, 14)
+        recent_charges:
+          if(length(charges) >= 5,
+            do: Enum.take(charges, 5),
+            else: resolved_charges(car.id, nil, 5)
+          ),
+        daily_distance: daily_distance(car.id, 14),
+        today: today,
+        pressures: latest_pressures(car.id)
       }
     else
       empty_report(cars)
     end
   end
+
+  # Fast ticks read just the selected, still-authorized car. Historical
+  # aggregates are refreshed separately, never as a consequence of a stream frame.
+  def refresh_home(%User{} = user, %{car: %Car{id: id}} = report) do
+    {cars, car} = resolve_vehicle(user, id)
+
+    if car && car.id == id do
+      %{
+        report
+        | cars: cars,
+          car: car,
+          live: driving_summary(id),
+          position: latest_position(id),
+          state: current_state(id)
+      }
+    else
+      home(user, car && car.id)
+    end
+  end
+
+  def refresh_home(%User{} = user, _), do: home(user)
 
   def driving(%User{} = user, requested_car_id \\ nil, previous \\ nil) do
     {cars, car} = resolve_vehicle(user, requested_car_id)
@@ -165,23 +288,31 @@ defmodule TeslaMate.Fleet do
     :exit, _ -> nil
   end
 
-  def trips(%User{} = user, requested_car_id, requested_days \\ 30, requested_page \\ 1) do
+  def trips(
+        %User{} = user,
+        requested_car_id,
+        requested_days \\ 30,
+        requested_page \\ 1,
+        kind \\ nil
+      ) do
+    kind = normalize_kind(:trips, kind)
     days = normalize_days(requested_days)
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     if car do
       query =
-        Drive
-        |> where([d], d.car_id == ^car.id and d.start_date >= ^since(days))
+        car.id
+        |> drive_query(days)
+        |> filter_drives(kind)
 
       stats = drive_stats(query)
-      pagination = trip_pagination(requested_page, stats.count)
+      pagination = pagination(requested_page, stats.count)
       offset = (pagination.page - 1) * pagination.page_size
 
       drives =
         query
         |> order_by([d], desc: d.start_date, desc: d.id)
-        |> limit(^@trips_page_size)
+        |> limit(^@page_size)
         |> offset(^offset)
         |> preload([:start_address, :end_address, :start_geofence, :end_geofence])
         |> Repo.all()
@@ -190,30 +321,60 @@ defmodule TeslaMate.Fleet do
         cars: cars,
         car: car,
         days: days,
+        kind: kind,
         pagination: pagination,
         drives: drives,
         drive_energy: drive_energy(drives, car),
         stats: stats,
-        daily_distance: daily_distance(car.id, days),
-        destinations: top_destinations(car.id, days, 8)
+        daily_distance: daily_distance(query),
+        destinations: top_destinations(query, 8)
       }
     else
       empty_report(cars)
       |> Map.merge(%{
         days: days,
+        kind: kind,
         drives: [],
         destinations: [],
-        pagination: trip_pagination(1, 0)
+        pagination: pagination(1, 0)
       })
     end
   end
+
+  def normalize_kind(:trips, kind) when kind in ~w(short long night weekend), do: kind
+
+  def normalize_kind(:charging, kind) when kind in ~w(fast regular unknown unpriced priced),
+    do: kind
+
+  def normalize_kind(_, _), do: "all"
+
+  defp drive_query(car_id, days) do
+    where(Drive, [d], d.car_id == ^car_id and d.start_date >= ^since(days))
+  end
+
+  defp filter_drives(query, "short"), do: where(query, [d], d.distance < 5.0)
+  defp filter_drives(query, "long"), do: where(query, [d], d.distance >= 100.0)
+
+  defp filter_drives(query, "night") do
+    where(
+      query,
+      [d],
+      fragment("EXTRACT(HOUR FROM ?) NOT BETWEEN 6 AND 21", beijing_timestamp(d.start_date))
+    )
+  end
+
+  defp filter_drives(query, "weekend") do
+    where(query, [d], fragment("EXTRACT(ISODOW FROM ?) >= 6", beijing_timestamp(d.start_date)))
+  end
+
+  defp filter_drives(query, _), do: query
 
   def trip(%User{} = user, drive_id) do
     accessible_ids = accessible_car_ids(user)
 
     drive =
       Drive
-      |> where([d], d.id == ^parse_id(drive_id) and d.car_id in ^accessible_ids)
+      |> where([d], d.id == ^record_id(drive_id) and d.car_id in ^accessible_ids)
       |> preload([:car, :start_address, :end_address, :start_geofence, :end_geofence])
       |> Repo.one()
 
@@ -224,7 +385,7 @@ defmodule TeslaMate.Fleet do
       drive ->
         positions =
           Position
-          |> where([p], p.drive_id == ^drive.id)
+          |> where([p], p.drive_id == ^drive.id and p.car_id == ^drive.car_id)
           |> order_by([p], asc: p.date, asc: p.id)
           |> select([p], %{
             latitude: p.latitude,
@@ -250,7 +411,9 @@ defmodule TeslaMate.Fleet do
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     if car do
-      history = capacity_history(car.id, days)
+      snapshots = battery_history(car.id, days)
+      history = capacity_history(car.id, days, snapshots)
+      levels = charge_levels(car.id, days, snapshots)
       live = driving_summary(car.id)
       position = latest_position(car.id)
 
@@ -263,6 +426,7 @@ defmodule TeslaMate.Fleet do
         battery_data: battery_readings(car.id, live, position),
         history: history.rows,
         history_source: history.source,
+        levels: levels,
         degradation: degradation(history.rows)
       }
     else
@@ -271,26 +435,123 @@ defmodule TeslaMate.Fleet do
     end
   end
 
-  def charging(%User{} = user, requested_car_id, requested_days \\ 90) do
+  def charging(
+        %User{} = user,
+        requested_car_id,
+        requested_days \\ 90,
+        requested_page \\ 1,
+        kind \\ nil
+      ) do
     days = normalize_days(requested_days)
+    kind = normalize_kind(:charging, kind)
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     if car do
-      sessions = resolved_charges(car.id, days)
+      sessions = car.id |> resolved_charges(days) |> filter_charges(kind)
+      stats = summarize_charges(sessions)
+      pagination = pagination(requested_page, stats.count)
+      offset = (pagination.page - 1) * @page_size
+      position = latest_position(car.id)
+      live = driving_summary(car.id)
 
       %{
         cars: cars,
         car: car,
         days: days,
-        battery_data: battery_readings(car.id, driving_summary(car.id), latest_position(car.id)),
-        stats: summarize_charges(sessions),
-        sessions: Enum.take(sessions, 100),
+        kind: kind,
+        position: position,
+        live: live,
+        battery_data: battery_readings(car.id, live, position),
+        stats: stats,
+        pagination: pagination,
+        sessions: Enum.slice(sessions, offset, @page_size),
         daily_energy: daily_charge_energy(sessions),
         stations: charging_stations(sessions, 10)
       }
     else
       empty_report(cars)
-      |> Map.merge(%{days: days, sessions: [], daily_energy: [], stations: []})
+      |> Map.merge(%{
+        days: days,
+        kind: kind,
+        pagination: pagination(1, 0),
+        sessions: [],
+        daily_energy: [],
+        stations: []
+      })
+    end
+  end
+
+  @doc "Full filtered history, with no fallback to another vehicle on a stale or unauthorized URL."
+  def history(%User{} = user, type, requested_car_id, requested_days, kind)
+      when type in [:trips, :charging] do
+    days = normalize_days(requested_days)
+    kind = normalize_kind(type, kind)
+
+    if car = Accounts.get_accessible_car(user, record_id(requested_car_id)) do
+      case type do
+        :trips ->
+          rows =
+            car.id
+            |> drive_query(days)
+            |> filter_drives(kind)
+            |> order_by([d], desc: d.start_date, desc: d.id)
+            |> preload([:start_address, :end_address, :start_geofence, :end_geofence])
+            |> Repo.all()
+
+          energy = drive_energy(rows, car)
+          Enum.map(rows, &{&1, energy[&1.id]})
+
+        :charging ->
+          car.id |> resolved_charges(days) |> filter_charges(kind)
+      end
+    end
+  end
+
+  defp filter_charges(sessions, "fast"), do: Enum.filter(sessions, &(&1.fast_charger == true))
+  defp filter_charges(sessions, "regular"), do: Enum.filter(sessions, &(&1.fast_charger == false))
+  defp filter_charges(sessions, "unknown"), do: Enum.filter(sessions, &is_nil(&1.fast_charger))
+  defp filter_charges(sessions, "priced"), do: Enum.reject(sessions, &is_nil(&1.cost))
+
+  defp filter_charges(sessions, "unpriced"),
+    do: Enum.filter(sessions, &(is_nil(&1.cost) and not is_nil(&1.end_date)))
+
+  defp filter_charges(sessions, _), do: sessions
+
+  def charge(%User{} = user, session_id) do
+    ids = accessible_car_ids(user)
+
+    session =
+      ChargingProcess
+      |> where([c], c.car_id in ^ids and c.id == ^record_id(session_id))
+      |> preload([:car, :address, :geofence])
+      |> Repo.one()
+
+    if session do
+      samples =
+        Charge
+        |> where([c], c.charging_process_id == ^session.id)
+        |> order_by([c], asc: c.date, asc: c.id)
+        |> select(
+          [c],
+          map(c, [
+            :date,
+            :charger_power,
+            :charger_voltage,
+            :charger_actual_current,
+            :battery_level,
+            :charge_energy_added,
+            :outside_temp,
+            :rated_battery_range_km,
+            :battery_heater_on,
+            :fast_charger_brand,
+            :fast_charger_type,
+            :conn_charge_cable
+          ])
+        )
+        |> Repo.all()
+
+      [resolved] = resolve_charge_energy([session])
+      %{session: resolved, samples: samples}
     end
   end
 
@@ -302,7 +563,19 @@ defmodule TeslaMate.Fleet do
     {cars, car} = resolve_vehicle(user, requested)
 
     if full? or is_nil(car) or is_nil(report.car) or car.id != report.car.id do
-      apply(__MODULE__, page, [user, car && car.id, report.days])
+      case page do
+        :charging ->
+          charging(
+            user,
+            car && car.id,
+            report.days,
+            if(car && car.id == requested, do: report.pagination.page, else: 1),
+            report.kind
+          )
+
+        :battery ->
+          battery(user, car && car.id, report.days)
+      end
     else
       live = driving_summary(car.id)
       position = latest_position(car.id)
@@ -373,9 +646,54 @@ defmodule TeslaMate.Fleet do
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
     if car do
-      drive = analysis_drive_metrics(car, days)
-      charging = analysis_charge_metrics(car.id, days)
-      scores = scores(drive, charging)
+      car = Repo.preload(car, :settings)
+      finish = DateTime.utc_now()
+      boundary = DateTime.add(finish, -days, :day)
+      previous = DateTime.add(boundary, -days, :day)
+
+      query =
+        where(
+          Drive,
+          [d],
+          d.car_id == ^car.id and d.start_date >= ^boundary and d.start_date <= ^finish
+        )
+
+      prior =
+        where(
+          Drive,
+          [d],
+          d.car_id == ^car.id and d.start_date >= ^previous and d.start_date < ^boundary
+        )
+
+      drives =
+        query
+        |> select(
+          [d],
+          struct(d, [
+            :id,
+            :car_id,
+            :start_date,
+            :end_date,
+            :distance,
+            :duration_min,
+            :outside_temp_avg,
+            :start_ideal_range_km,
+            :end_ideal_range_km,
+            :start_rated_range_km,
+            :end_rated_range_km
+          ])
+        )
+        |> Repo.all()
+
+      drive = UsageAnalysis.drives(drives, drive_energy(drives, car))
+
+      {sessions, earlier} =
+        car.id
+        |> resolved_charges({previous, finish})
+        |> Enum.split_with(&(DateTime.compare(&1.start_date, boundary) != :lt))
+
+      charging = UsageAnalysis.charging(sessions, summarize_charges(sessions))
+      scores = scores(drive, charging, car.settings.lfp_battery)
 
       %{
         cars: cars,
@@ -383,11 +701,12 @@ defmodule TeslaMate.Fleet do
         days: days,
         drive: drive,
         charging: charging,
+        previous: %{drive: drive_stats(prior), charging: summarize_charges(earlier)},
         scores: scores,
         recommendations: recommendations(drive, charging, scores),
-        destinations: top_destinations(car.id, days, 10),
-        stations: top_charging_stations(car.id, days, 10),
-        monthly_distance: monthly_distance(car.id, min(days, 365))
+        destinations: top_destinations(query, 5),
+        stations: charging_stations(sessions, 5),
+        monthly_distance: drive.monthly
       }
     else
       empty_report(cars)
@@ -438,12 +757,8 @@ defmodule TeslaMate.Fleet do
   defp resolve_vehicle(user, requested_car_id) do
     cars = Accounts.list_accessible_cars(user)
 
-    requested =
-      if requested_car_id in [nil, ""] do
-        nil
-      else
-        Accounts.get_accessible_car(user, requested_car_id)
-      end
+    requested_id = parse_id(requested_car_id)
+    requested = Enum.find(cars, &(&1.id == requested_id))
 
     {cars, requested || List.first(cars)}
   end
@@ -525,24 +840,32 @@ defmodule TeslaMate.Fleet do
       distance: fragment("COALESCE(SUM(?), 0)", d.distance),
       duration_min: fragment("COALESCE(SUM(?), 0)", d.duration_min),
       average_distance: fragment("COALESCE(AVG(?), 0)", d.distance),
-      max_speed: fragment("COALESCE(MAX(?), 0)", d.speed_max)
+      max_speed: max(d.speed_max)
     })
     |> Repo.one()
   end
 
-  defp charge_stats(car_id, days), do: car_id |> resolved_charges(days) |> summarize_charges()
-
   defp summarize_charges(sessions) do
     priced = Enum.reject(sessions, &is_nil(&1.cost))
+
+    paired =
+      Enum.filter(priced, &(is_number(&1.charge_energy_added) and &1.charge_energy_added > 0))
+
     loss = Enum.filter(sessions, &is_number(&1.energy.loss_kwh))
 
     %{
       count: length(sessions),
-      energy_added: sum_decimal(sessions, :charge_energy_added),
-      energy_used: sum_decimal(sessions, :charge_energy_used),
+      energy_added: sum_known(sessions, :charge_energy_added),
+      energy_used: sum_known(sessions, :charge_energy_used),
       cost: sum_decimal(sessions, :cost),
       cost_count: length(priced),
-      priced_energy_added: sum_decimal(priced, :charge_energy_added),
+      priced_energy_added: sum_decimal(paired, :charge_energy_added),
+      paired_cost: sum_decimal(paired, :cost),
+      paired_count: length(paired),
+      unpriced_count: length(filter_charges(sessions, "unpriced")),
+      fast_count: length(filter_charges(sessions, "fast")),
+      regular_count: length(filter_charges(sessions, "regular")),
+      unknown_count: length(filter_charges(sessions, "unknown")),
       duration_min: sum_field(sessions, :duration_min),
       average_end_level: average_field(sessions, :end_battery_level),
       official_count: Enum.count(sessions, &(&1.energy.battery_source == :fleet_battery)),
@@ -559,6 +882,10 @@ defmodule TeslaMate.Fleet do
 
   defp sum_field(rows, key), do: rows |> Enum.map(&number(Map.get(&1, key))) |> Enum.sum()
 
+  defp sum_known(rows, key) do
+    if Enum.any?(rows, &(not is_nil(Map.get(&1, key)))), do: sum_decimal(rows, key)
+  end
+
   defp sum_decimal(rows, key) do
     Enum.reduce(rows, Decimal.new(0), fn row, total ->
       value =
@@ -573,15 +900,22 @@ defmodule TeslaMate.Fleet do
     end)
   end
 
-  defp resolved_charges(car_id, days) do
+  defp resolved_charges(car_id, days, limit \\ nil) do
     sessions =
       ChargingProcess
       |> where([c], c.car_id == ^car_id)
       |> maybe_since(days)
+      |> then(fn q -> if limit, do: limit(q, ^limit), else: q end)
       |> order_by([c], desc: c.start_date, desc: c.id)
       |> preload([:address, :geofence])
       |> Repo.all()
 
+    resolve_charge_energy(sessions)
+  end
+
+  defp resolve_charge_energy([]), do: []
+
+  defp resolve_charge_energy(sessions) do
     ids = Enum.map(sessions, & &1.id)
 
     types =
@@ -615,31 +949,21 @@ defmodule TeslaMate.Fleet do
     |> Repo.all()
   end
 
-  defp recent_charges(car_id, limit, days \\ nil),
-    do: car_id |> resolved_charges(days) |> Enum.take(limit)
-
   defp maybe_since(query, nil), do: query
+
+  defp maybe_since(query, {start, finish}),
+    do: where(query, [c], c.start_date >= ^start and c.start_date <= ^finish)
+
   defp maybe_since(query, days), do: where(query, [c], c.start_date >= ^since(days))
 
-  defp daily_distance(car_id, days) do
-    Drive
-    |> where([d], d.car_id == ^car_id and d.start_date >= ^since(days))
+  defp daily_distance(car_id, days), do: car_id |> drive_query(days) |> daily_distance()
+
+  defp daily_distance(query) do
+    query
     |> group_by([d], fragment("?::date", beijing_timestamp(d.start_date)))
     |> order_by([d], fragment("?::date", beijing_timestamp(d.start_date)))
     |> select([d], %{
       period: fragment("?::date", beijing_timestamp(d.start_date)),
-      value: fragment("COALESCE(SUM(?), 0)", d.distance)
-    })
-    |> Repo.all()
-  end
-
-  defp monthly_distance(car_id, days) do
-    Drive
-    |> where([d], d.car_id == ^car_id and d.start_date >= ^since(days))
-    |> group_by([d], fragment("date_trunc('month', ?)::date", beijing_timestamp(d.start_date)))
-    |> order_by([d], fragment("date_trunc('month', ?)::date", beijing_timestamp(d.start_date)))
-    |> select([d], %{
-      period: fragment("date_trunc('month', ?)::date", beijing_timestamp(d.start_date)),
       value: fragment("COALESCE(SUM(?), 0)", d.distance)
     })
     |> Repo.all()
@@ -651,7 +975,7 @@ defmodule TeslaMate.Fleet do
     |> Enum.map(fn {period, rows} ->
       %{
         period: period,
-        value: sum_decimal(rows, :charge_energy_added),
+        value: sum_known(rows, :charge_energy_added),
         cost: sum_decimal(rows, :cost)
       }
     end)
@@ -660,35 +984,78 @@ defmodule TeslaMate.Fleet do
 
   defp beijing_day(date), do: date |> DateTime.add(8, :hour) |> DateTime.to_date()
 
-  defp capacity_history(car_id, days) do
+  defp capacity_history(car_id, days, snapshots) do
     official = TeslaMate.TeslaFleet.Energy.capacity_history(car_id, since(days))
 
     if official.rows == [] do
       %{
         source: :range_estimate,
-        rows: Enum.map(battery_history(car_id, days), &%{period: &1.period, value: &1.full_range})
+        rows:
+          for(row <- snapshots, row.full_range, do: %{period: row.period, value: row.full_range})
       }
     else
       official
     end
   end
 
+  # Reuse the daily aggregation across the range baseline and the observed
+  # charge band. A real 0% is useful in the latter but cannot be a divisor.
   defp battery_history(car_id, days) do
     Position
     |> where(
       [p],
-      p.car_id == ^car_id and p.date >= ^since(days) and p.battery_level >= 20 and
-        not is_nil(p.rated_battery_range_km) and p.rated_battery_range_km > 0
+      p.car_id == ^car_id and p.date >= ^since(days) and p.date <= ^DateTime.utc_now() and
+        p.battery_level >= 0 and p.battery_level <= 100
     )
     |> group_by([p], fragment("?::date", beijing_timestamp(p.date)))
     |> order_by([p], fragment("?::date", beijing_timestamp(p.date)))
     |> select([p], %{
       period: fragment("?::date", beijing_timestamp(p.date)),
       full_range:
-        fragment("AVG((? / NULLIF(?, 0)) * 100.0)", p.rated_battery_range_km, p.battery_level),
-      average_level: avg(p.battery_level)
+        fragment(
+          "AVG((? / NULLIF(?, 0)) * 100.0) FILTER (WHERE ? >= 20 AND ? > 0)",
+          p.rated_battery_range_km,
+          p.battery_level,
+          p.battery_level,
+          p.rated_battery_range_km
+        ),
+      low: min(p.battery_level),
+      high: max(p.battery_level)
     })
     |> Repo.all()
+  end
+
+  defp charge_levels(car_id, days, snapshots) do
+    sessions =
+      Charge
+      |> join(:inner, [c], s in ChargingProcess, on: s.id == c.charging_process_id)
+      |> where(
+        [c, s],
+        s.car_id == ^car_id and c.date >= ^since(days) and c.date <= ^DateTime.utc_now() and
+          c.battery_level >= 0 and c.battery_level <= 100
+      )
+      |> group_by([c], fragment("?::date", beijing_timestamp(c.date)))
+      |> select([c], %{
+        period: fragment("?::date", beijing_timestamp(c.date)),
+        low: min(c.battery_level),
+        high: max(c.battery_level)
+      })
+      |> Repo.all()
+
+    intervals =
+      Enum.reduce(snapshots ++ sessions, %{}, fn day, acc ->
+        Map.update(acc, day.period, {day.low, day.high}, fn {low, high} ->
+          {min(day.low, low), max(day.high, high)}
+        end)
+      end)
+
+    today = beijing_day(DateTime.utc_now())
+    # A rolling 24-hour interval covers parts of two local calendar dates.
+    for offset <- 0..days do
+      day = Date.add(today, -offset)
+      {low, high} = Map.get(intervals, day, {nil, nil})
+      %{period: day, low: low, high: high}
+    end
   end
 
   defp degradation(history) when length(history) >= 7 do
@@ -699,6 +1066,7 @@ defmodule TeslaMate.Fleet do
     if baseline && current && baseline > 0 do
       %{
         baseline: baseline,
+        sample_days: sample_size,
         current: current,
         loss_percent: (baseline - current) / baseline * 100
       }
@@ -707,14 +1075,13 @@ defmodule TeslaMate.Fleet do
 
   defp degradation(_), do: nil
 
-  defp top_destinations(car_id, days, limit) do
-    Drive
-    |> join(:left, [d], a in Address, on: a.id == d.end_address_id)
+  defp top_destinations(query, limit) do
+    query
+    |> join(:left, [d], a in Address, on: is_nil(d.end_geofence_id) and a.id == d.end_address_id)
     |> join(:left, [d, a], g in GeoFence, on: g.id == d.end_geofence_id)
-    |> where([d], d.car_id == ^car_id and d.start_date >= ^since(days))
     |> where([d, a, g], not is_nil(a.id) or not is_nil(g.id))
     |> group_by([d, a, g], [g.id, g.name, a.id, a.name, a.road, a.city, a.display_name])
-    |> order_by([d], desc: count(d.id))
+    |> order_by([d, a, g], desc: count(d.id), asc: g.id, asc: a.id)
     |> limit(^limit)
     |> select([d, a, g], %{
       geofence_name: g.name,
@@ -726,19 +1093,18 @@ defmodule TeslaMate.Fleet do
     |> Enum.map(&format_ranked_address/1)
   end
 
-  defp top_charging_stations(car_id, days, limit),
-    do: car_id |> resolved_charges(days) |> charging_stations(limit)
-
   defp charging_stations(sessions, limit) do
     sessions
-    |> Enum.group_by(&{&1.geofence_id, &1.address_id})
+    |> Enum.group_by(
+      &if(&1.geofence_id, do: {:fence, &1.geofence_id}, else: {:address, &1.address_id})
+    )
     |> Enum.map(fn {_key, rows} ->
       first = hd(rows)
 
       %{
         label: address_label(first.geofence || first.address),
         count: length(rows),
-        energy: sum_decimal(rows, :charge_energy_added),
+        energy: sum_known(rows, :charge_energy_added),
         cost: sum_decimal(rows, :cost),
         cost_count: Enum.count(rows, &(not is_nil(&1.cost)))
       }
@@ -756,93 +1122,7 @@ defmodule TeslaMate.Fleet do
     |> Map.delete(:geofence_name)
   end
 
-  defp analysis_drive_metrics(%Car{} = car, days) do
-    Drive
-    |> where([d], d.car_id == ^car.id and d.start_date >= ^since(days))
-    |> select([d], %{
-      count: count(d.id),
-      distance: fragment("COALESCE(SUM(?), 0)", d.distance),
-      duration_min: fragment("COALESCE(SUM(?), 0)", d.duration_min),
-      active_days: fragment("COUNT(DISTINCT ?::date)", beijing_timestamp(d.start_date)),
-      short_trip_ratio:
-        fragment(
-          "COALESCE(AVG(CASE WHEN ? < 5 THEN 1.0 ELSE 0.0 END), 0)",
-          d.distance
-        ),
-      night_trip_ratio:
-        fragment(
-          "COALESCE(AVG(CASE WHEN EXTRACT(HOUR FROM ?) >= 22 OR EXTRACT(HOUR FROM ?) < 6 THEN 1.0 ELSE 0.0 END), 0)",
-          beijing_timestamp(d.start_date),
-          beijing_timestamp(d.start_date)
-        ),
-      weekend_ratio:
-        fragment(
-          "COALESCE(AVG(CASE WHEN EXTRACT(ISODOW FROM ?) >= 6 THEN 1.0 ELSE 0.0 END), 0)",
-          beijing_timestamp(d.start_date)
-        ),
-      range_used:
-        fragment(
-          "COALESCE(SUM(GREATEST(COALESCE(?, 0) - COALESCE(?, 0), 0)), 0)",
-          d.start_ideal_range_km,
-          d.end_ideal_range_km
-        )
-    })
-    |> Repo.one()
-    |> then(fn stats ->
-      distance = number(stats.distance)
-      duration = number(stats.duration_min)
-
-      drives =
-        Repo.all(
-          from d in Drive,
-            where: d.car_id == ^car.id and d.start_date >= ^since(days)
-        )
-
-      results = drive_energy(drives, car)
-      known = Enum.filter(drives, &is_number(results[&1.id].energy_kwh))
-      measured_distance = sum_field(known, :distance)
-      energy = Enum.sum(Enum.map(known, &results[&1.id].energy_kwh))
-
-      stats
-      |> Map.put(:average_speed, if(duration > 0, do: distance / duration * 60, else: nil))
-      |> Map.put(:average_trip, if(stats.count > 0, do: distance / stats.count, else: nil))
-      |> Map.put(:official_count, Enum.count(known, &(results[&1.id].source == :fleet_battery)))
-      |> Map.put(:energy_count, length(known))
-      |> Map.put(:energy_kwh, if(known != [], do: energy))
-      |> Map.put(
-        :consumption_wh_km,
-        if(measured_distance > 0, do: energy / measured_distance * 1000)
-      )
-    end)
-  end
-
-  defp analysis_charge_metrics(car_id, days) do
-    energy = charge_stats(car_id, days).energy_added
-
-    ChargingProcess
-    |> where([c], c.car_id == ^car_id and c.start_date >= ^since(days))
-    |> select([c], %{
-      count: count(c.id),
-      energy: fragment("COALESCE(SUM(?), 0)", c.charge_energy_added),
-      cost: fragment("COALESCE(SUM(?), 0)", c.cost),
-      healthy_finish_ratio:
-        fragment(
-          "COALESCE(AVG(CASE WHEN ? IS NOT NULL AND ? <= 85 THEN 1.0 ELSE 0.0 END), 0)",
-          c.end_battery_level,
-          c.end_battery_level
-        ),
-      low_start_ratio:
-        fragment(
-          "COALESCE(AVG(CASE WHEN ? IS NOT NULL AND ? < 15 THEN 1.0 ELSE 0.0 END), 0)",
-          c.start_battery_level,
-          c.start_battery_level
-        )
-    })
-    |> Repo.one()
-    |> Map.put(:energy, energy)
-  end
-
-  defp scores(drive, charging) do
+  defp scores(drive, charging, lfp?) do
     efficiency =
       case drive.consumption_wh_km do
         value when is_number(value) -> clamp(round(112 - max(value - 140, 0) * 0.32), 35, 100)
@@ -856,11 +1136,11 @@ defmodule TeslaMate.Fleet do
         clamp(round(100 - short * 18 - night * 8), 55, 100)
       end
 
+    # End level alone cannot establish battery health. Limits depend on the
+    # pack and the recommendations shown in the car.
     charging_score =
-      if charging.count > 0 do
-        healthy = number(charging.healthy_finish_ratio)
-        low_start = number(charging.low_start_ratio)
-        clamp(round(60 + healthy * 40 - low_start * 10), 45, 100)
+      if charging.start_count > 0 and not lfp? do
+        clamp(round(100 - number(charging.low_start_ratio) * 10), 90, 100)
       end
 
     values = Enum.reject([efficiency, usage, charging_score], &is_nil/1)
@@ -885,15 +1165,15 @@ defmodule TeslaMate.Fleet do
     )
     |> maybe_recommend(
       number(drive.night_trip_ratio) >= 0.3,
-      "夜间出行比例较高，请优先保证充足休息；本评分不等同于驾驶安全评估。"
+      "夜间出发的行程占三成或以上，安排长途行程时可以预留休息时间。"
     )
     |> maybe_recommend(
       is_number(drive.consumption_wh_km) and drive.consumption_wh_km > 220,
       "近期记录的能耗偏高，可检查胎压、空调使用、低温和高速行驶占比。"
     )
     |> maybe_recommend(
-      charging.count > 0 and number(charging.healthy_finish_ratio) < 0.6,
-      "多数充电会话结束电量高于 85%。非长途出发时，可考虑降低日常充电上限。"
+      charging.unpriced_count > 0,
+      "有 #{charging.unpriced_count} 次已结束的充电还未记账。补全实付金额后，平均每度成本会更有参考价值。"
     )
     |> maybe_recommend(
       charging.count > 0 and number(charging.low_start_ratio) > 0.25,
@@ -901,23 +1181,13 @@ defmodule TeslaMate.Fleet do
     )
     |> maybe_recommend(
       not is_nil(scores.overall) and scores.overall >= 85,
-      "近期用车与充电模式整体稳定，请继续结合实际路况和车辆手册判断。"
+      "按当前记录计算的参考分较高。充电上限请以车辆显示的建议和车主手册为准。"
     )
     |> Enum.reverse()
   end
 
   defp maybe_recommend(items, true, message), do: [message | items]
   defp maybe_recommend(items, false, _message), do: items
-
-  defp live_summary(car_id) do
-    Vehicles.list()
-    |> Enum.find(fn summary -> summary.car.id == car_id end)
-    |> sanitize_live_location(car_id)
-  rescue
-    _ -> nil
-  catch
-    :exit, _ -> nil
-  end
 
   defp sanitize_live_location(%{geofence: %GeoFence{user_id: owner}} = summary, car_id) do
     current_owner =
@@ -933,7 +1203,9 @@ defmodule TeslaMate.Fleet do
   defp empty_report(cars), do: %{cars: cars, car: nil, live: nil, position: nil}
 
   defp average_field(rows, field) do
-    values = rows |> Enum.map(&number(Map.get(&1, field))) |> Enum.filter(&is_number/1)
+    values =
+      rows |> Enum.map(&Map.get(&1, field)) |> Enum.reject(&is_nil/1) |> Enum.map(&number/1)
+
     if values == [], do: nil, else: Enum.sum(values) / length(values)
   end
 
@@ -954,22 +1226,29 @@ defmodule TeslaMate.Fleet do
 
   defp normalize_days(_), do: 30
 
-  defp trip_pagination(requested_page, total_count) do
-    total_pages = max(div(total_count + @trips_page_size - 1, @trips_page_size), 1)
+  defp pagination(requested_page, total_count) do
+    total_pages = max(div(total_count + @page_size - 1, @page_size), 1)
     page = requested_page |> parse_id() |> clamp(1, total_pages)
 
     %{
       page: page,
-      page_size: @trips_page_size,
+      page_size: @page_size,
       total_count: total_count,
       total_pages: total_pages,
-      from: if(total_count == 0, do: 0, else: (page - 1) * @trips_page_size + 1),
-      to: min(page * @trips_page_size, total_count)
+      from: if(total_count == 0, do: 0, else: (page - 1) * @page_size + 1),
+      to: min(page * @page_size, total_count)
     }
   end
 
   defp since(days), do: DateTime.add(DateTime.utc_now(), -days, :day)
   defp clamp(value, minimum, maximum), do: value |> max(minimum) |> min(maximum)
+
+  defp record_id(value) do
+    case parse_id(value) do
+      id when id in 1..9_223_372_036_854_775_807 -> id
+      _ -> -1
+    end
+  end
 
   defp parse_id(value) when is_integer(value), do: value
 

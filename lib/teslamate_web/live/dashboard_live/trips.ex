@@ -2,54 +2,52 @@ defmodule TeslaMateWeb.DashboardLive.Trips do
   use TeslaMateWeb, :live_view
 
   alias TeslaMate.Fleet
+  alias TeslaMateWeb.{HistoryComponents, VisibleRefresh}
 
   @impl true
-  def mount(params, _session, socket) do
-    report = load_report(socket, params)
-    {:ok, assign(socket, page_title: "行程轨迹", report: report)}
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(page_title: "行程轨迹", report: nil)
+     |> VisibleRefresh.attach(&refresh/1)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    report = load_report(socket, params)
-    {:noreply, assign(socket, report: report)}
+    {:noreply, load(socket, params["car"], params["days"] || 30, params["page"], params["kind"])}
   end
 
   @impl true
   def handle_event("select_vehicle", %{"vehicle" => %{"id" => id}}, socket) do
+    report = socket.assigns.report
+
     {:noreply,
-     push_patch(socket,
-       to: Routes.dashboard_path(socket, :trips, car: id, days: socket.assigns.report.days)
-     )}
+     push_patch(socket, to: HistoryComponents.list_path(:trips, id, report.days, report.kind))}
   end
 
   def handle_event("select_range", %{"days" => days}, socket) do
-    car_id = socket.assigns.report.car && socket.assigns.report.car.id
+    report = socket.assigns.report
 
     {:noreply,
-     push_patch(socket, to: Routes.dashboard_path(socket, :trips, car: car_id, days: days))}
+     push_patch(socket,
+       to: HistoryComponents.list_path(:trips, report.car && report.car.id, days, report.kind)
+     )}
   end
 
-  defp load_report(socket, params) do
-    Fleet.trips(
-      socket.assigns.current_user,
-      params["car"],
-      params["days"] || 30,
-      params["page"] || 1
-    )
+  def handle_event("select_kind", %{"kind" => kind}, socket) do
+    report = socket.assigns.report
+
+    {:noreply,
+     push_patch(socket,
+       to: HistoryComponents.list_path(:trips, report.car && report.car.id, report.days, kind)
+     )}
   end
 
-  defp pagination_links(%{page: page, total_pages: total_pages}) do
-    [
-      {"first", "首页", 1, page == 1},
-      {"previous", "上一页", page - 1, page == 1},
-      {"next", "下一页", page + 1, page == total_pages},
-      {"last", "末页", total_pages, page == total_pages}
-    ]
+  defp refresh(%{assigns: %{report: report}} = socket) do
+    load(socket, report.car && report.car.id, report.days, report.pagination.page, report.kind)
   end
 
-  defp page_path(socket, report, page) do
-    Routes.dashboard_path(socket, :trips, car: report.car.id, days: report.days, page: page) <>
-      "#trip-list"
+  defp load(socket, car, days, page, kind) do
+    assign(socket, report: Fleet.trips(socket.assigns.current_user, car, days, page, kind))
   end
 end

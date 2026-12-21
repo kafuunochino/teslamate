@@ -1,4 +1,5 @@
-<div class="platform-page">
+<div class="platform-page" id="vehicles-page" phx-hook="DrivingDashboard" data-keep-scroll>
+  <div class="drive-disconnected" role="status">连接已中断，显示最近一次读取的记录。</div>
   <header class="page-heading">
     <div>
       <p class="page-kicker">权限与归属</p>
@@ -36,8 +37,6 @@
   <section class="vehicle-list-grid">
     <article :for={car <- @cars} class="vehicle-access-card">
       <% report = @reports[car.id] %>
-      <% position = report.position %>
-      <% live = report.live %>
       <div class="vehicle-access-card__head">
         <span><i class="mdi mdi-car-electric"></i></span>
         <div>
@@ -47,15 +46,31 @@
         <span class="access-chip"><i class="mdi mdi-eye-check-outline"></i> 可查看</span>
       </div>
       <div class="vehicle-access-card__metrics">
-        <div><span>状态</span><strong><%= state_label(live || report.state) %></strong></div>
-        <% battery = (live && live.battery_level) || (position && position.battery_level) %>
+        <div><span>状态</span><strong><%= snapshot_label(report) %></strong></div>
+        <% battery = snapshot_value(report, :battery_level) %>
         <div>
           <span>电量</span><strong><%= if battery, do: "#{battery}%", else: "—" %></strong>
         </div>
         <div>
-          <span>续航</span><strong><%= distance((live && live.rated_battery_range_km) || (position && position.rated_battery_range_km)) %></strong>
+          <span>续航</span><strong><%= distance(snapshot_value(report, :rated_battery_range_km)) %></strong>
         </div>
-        <div><span>最后数据</span><strong><%= date_time(position && position.date) %></strong></div>
+        <div><span>最后数据</span><strong><%= date_time(telemetry_time(report)) %></strong></div>
+      </div>
+      <div class="vehicle-access-card__info">
+        <span>
+          <%= cond do %>
+            <% car.account_archived_at -> %>
+              历史已归档
+            <% !car.settings.enabled -> %>
+              采集已暂停
+            <% car.fleet_api -> %>
+              Fleet API
+            <% true -> %>
+              传统接口
+          <% end %>
+        </span>
+        <span :if={car.model}>Model <%= car.model %> <%= car.marketing_name %></span>
+        <span :if={report.update && report.update.version}><%= report.update.version %></span>
       </div>
       <div class="vehicle-access-card__actions">
         <.link
@@ -63,6 +78,14 @@
           class="button is-primary is-light"
         >
           进入车辆首页
+        </.link>
+        <.link navigate={~p"/sleep?car=#{car.id}"} class="button is-light">休眠记录</.link>
+        <.link
+          :if={TeslaMate.Accounts.admin?(@current_user)}
+          href={~p"/admin/settings?car=#{car.id}"}
+          class="button is-light"
+        >
+          采集设置
         </.link>
         <button
           :if={!TeslaMate.Accounts.admin?(@current_user)}

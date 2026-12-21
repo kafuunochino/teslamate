@@ -9,6 +9,7 @@ defmodule TeslaMateWeb.BatteryRefresh do
     socket
     |> assign(
       battery_page: page,
+      battery_request: [nil, 90],
       battery_timer: nil,
       battery_token: nil,
       battery_visible?: true,
@@ -17,6 +18,27 @@ defmodule TeslaMateWeb.BatteryRefresh do
     )
     |> attach_hook(:battery_timer, :handle_info, &handle_info/2)
     |> attach_hook(:battery_visibility, :handle_event, &handle_event/3)
+  end
+
+  def loaded(socket, report) do
+    socket
+    |> assign(
+      report: report,
+      battery_error: false,
+      battery_aggregate_at: DateTime.utc_now(),
+      battery_request: request(report)
+    )
+    |> schedule()
+  end
+
+  defp request(%{pagination: pages} = report),
+    do: [report.car && report.car.id, report.days, pages.page, report.kind]
+
+  defp request(report), do: [report.car && report.car.id, report.days]
+
+  def reload(socket) do
+    args = [socket.assigns.current_user | socket.assigns.battery_request]
+    loaded(socket, apply(TeslaMate.Fleet, socket.assigns.battery_page, args))
   end
 
   def schedule(socket) do
@@ -54,7 +76,13 @@ defmodule TeslaMateWeb.BatteryRefresh do
 
   defp refresh(socket, force) do
     now = DateTime.utc_now()
-    full? = force or DateTime.diff(now, socket.assigns.battery_aggregate_at) >= 60
+    # Keep the active editor and its focus on the same row even when a new
+    # session would shift every subsequent page. Access is rechecked on every tick.
+    editing? = not is_nil(socket.assigns[:editing_charge])
+
+    full? =
+      not editing? and (force or DateTime.diff(now, socket.assigns.battery_aggregate_at) >= 60)
+
     previous = socket.assigns.report
 
     report =
@@ -66,23 +94,34 @@ defmodule TeslaMateWeb.BatteryRefresh do
           full?
         )
       else
-        apply(TeslaMate.Fleet, socket.assigns.battery_page, [socket.assigns.current_user, nil])
+        args = [socket.assigns.current_user | socket.assigns.battery_request]
+        apply(TeslaMate.Fleet, socket.assigns.battery_page, args)
       end
 
     socket =
       if socket.assigns.battery_page == :charging and
-           (is_nil(previous) or previous.car != report.car) do
+           (is_nil(previous) or is_nil(previous.car) or is_nil(report.car) or
+              previous.car.id != report.car.id) do
         assign(socket, editing_charge: nil, cost_changeset: nil, cost_notice: nil)
       else
         socket
       end
 
-    socket = assign(socket, report: report, battery_error: false)
+    socket =
+      assign(socket, report: report, battery_request: request(report), battery_error: false)
+
     if full?, do: assign(socket, battery_aggregate_at: now), else: socket
   rescue
     error ->
       Logger.warning("Battery dashboard refresh failed (#{inspect(error.__struct__)})")
       # Do not retain private readings if access cannot be rechecked.
+      socket =
+        if socket.assigns.battery_page == :charging do
+          assign(socket, editing_charge: nil, cost_changeset: nil, cost_notice: nil)
+        else
+          socket
+        end
+
       assign(socket, report: nil, battery_error: true)
   end
 end

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 440" fill="none">
+  <title>山间公路与晨光</title>
+  <defs>
+    <linearGradient id="sky" x1=".7" x2=".65" y1="0" y2="1">
+      <stop stop-color="#6ebdbb"/><stop offset=".32" stop-color="#bcd7c9"/><stop offset=".56" stop-color="#f1d49f"/><stop offset=".72" stop-color="#ffd29e"/><stop offset="1" stop-color="#e1cba7"/>
+    </linearGradient>
+    <linearGradient id="dawn" x1=".8" x2=".75" y1="0" y2="1">
+      <stop stop-color="#537f84"/><stop offset="1" stop-color="#b5c8bb"/>
+    </linearGradient>
+    <linearGradient id="hills" x1=".8" x2=".84" y1="0" y2="1">
+      <stop stop-color="#13565b"/><stop offset="1" stop-color="#5c9290"/>
+    </linearGradient>
+    <linearGradient id="asphalt" x1=".6" x2=".55" y1="0" y2="1">
+      <stop stop-color="#769793"/><stop offset=".06" stop-color="#638a86"/><stop offset=".2" stop-color="#8aa19a"/><stop offset=".88" stop-color="#3b585c"/><stop offset="1" stop-color="#2c4b50"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".755" cy=".28" r=".42">
+      <stop stop-color="#ffd993" stop-opacity=".8"/><stop offset="1" stop-color="#ffe4ad" stop-opacity="0"/>
+    </radialGradient>
+    <g id="pine">
+      <path fill="currentColor" d="M-2 0V-18L-25-14-10-31-22-27-9-43-19-41-8-56-15-54-5-70-11-66 0-97 9-68 5-70 16-52 7-55 20-39 9-41 22-25 11-29 25-13 2-18V0Z"/>
+    </g>
+    <g id="forest">
+      <use xlink:href="#pine" transform="translate(0 3) scale(.8 .74)"/>
+      <use xlink:href="#pine" transform="translate(23 -3) scale(.9 1)"/>
+      <use xlink:href="#pine" transform="translate(39 0) scale(.7 .6)"/>
+      <use xlink:href="#pine" transform="translate(68 4) scale(.75 1.22)"/>
+      <use xlink:href="#pine" transform="translate(84 5) scale(.9 .8)"/>
+      <use xlink:href="#pine" transform="translate(103 5) scale(.8 .94)"/>
+    </g>
+    <g id="ridge">
+      <use xlink:href="#forest"/>
+      <use xlink:href="#forest" transform="translate(128 -12) scale(1 1.05)"/>
+      <use xlink:href="#forest" transform="translate(252 -23) scale(.7 .86)"/>
+      <use xlink:href="#forest" transform="translate(330 -29) scale(.9 .8)"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1440V440H0Z"/>
+  <path fill="url(#sun)" d="M0 0H1440V440H0Z"/>
+  <circle cx="1095" cy="118" r="62" fill="#ffefc8"/>
+  <g fill="#fff5d6" opacity=".52">
+    <path d="M788 98 926 87 980 92 1034 91 879 99ZM1095 129l168-13 36 3 66-7-43 11ZM1155 39l86-8 52 3 51-1-71 5ZM539 75l120 1 34-7 22 2 94-15-78 18Z"/>
+    <path d="M918 152l180-14 55 7-145 10M915 124l151-9 19 4Z"/>
+  </g>
+  <path fill="url(#dawn)" d="M0 123 418 172 561 107 605 124 707 71 729 77 764 64 837 124 870 111 933 147 992 175 1020 166 1100 201 1200 164 1231 171 1285 126 1310 129 1408 77 1440 106V279H0Z"/>
+  <path fill="#cce0d7" d="M625 136 707 71 729 77 764 64 837 124 788 103 766 84 776 107 746 86 736 107 728 88 708 79 673 117 674 106ZM837 124 870 111 933 147 880 131 870 121 864 130ZM1260 155 1285 126 1314 129 1408 77 1384 102 1349 121 1349 114 1322 138 1288 133Z"/>
+  <path fill="#d2d7be" opacity=".6" d="M752 183Q861 132 968 181L1061 211 1270 206 893 237Z"/>
+  <path fill="url(#hills)" d="M0 40 538 55 731 141 807 158 894 194Q954 203 1002 238L1053 249 1168 208 1185 203 1260 179 1311 152 1440 101V299H0Z"/>
+  <path fill="#94b6a9" opacity=".6" d="M735 228 917 237 1069 263 1203 246 1331 225 1440 237V306H910Z"/>
+  <path fill="#125254" d="M1440 134 1386 155 1310 184 1240 224 1189 242 1141 266 1304 275 1440 267Z"/>
+  <g color="#155154">
+    <use xlink:href="#ridge" transform="translate(1235 237) scale(.4 .29) skewY(-16)"/>
+    <use xlink:href="#ridge" transform="translate(1355 185) scale(.5 .5) skewY(-7)"/>
+    <use xlink:href="#ridge" transform="translate(614 140) scale(.4 .3) skewY(35)"/>
+  </g>
+  <path fill="#0e4447" d="M0 0H372Q530 22 611 103L708 156Q826 190 864 237L988 279 574 305 0 332Z"/>
+  <path fill="#a2b7a6" d="M819 271 1373 261 1399 302 673 313Z"/>
+  <path fill="#d6d2ae" d="M941 272 1185 269 1092 276 1242 277 1217 279 923 284 977 278 899 275Z"/>
+  <path fill="#0e3837" d="M0 120 422 93 625 158 725 212 947 294 0 363ZM1440 159Q1356 227 1210 263L1113 286 1440 316Z"/>
+  <g color="#0e3837">
+    <use xlink:href="#ridge" transform="translate(1247 273) scale(.51 .48) skewY(-19)"/>
+    <use xlink:href="#forest" transform="translate(1192 282) scale(.5 .4)"/>
+    <use xlink:href="#ridge" transform="translate(550 167) scale(.68 .59) skewY(18)"/>
+  </g>
+  <g color="#082f2e">
+    <use xlink:href="#forest" transform="translate(593 269) scale(.86 1.15)"/>
+    <use xlink:href="#forest" transform="translate(697 282) scale(.9 .94)"/>
+    <use xlink:href="#pine" transform="translate(1382 303) scale(1.41 1.95)"/>
+    <use xlink:href="#pine" transform="translate(1431 286) scale(1.68 2.65)"/>
+    <use xlink:href="#forest" transform="translate(1264 311) scale(.9 .88)"/>
+    <use xlink:href="#pine" transform="translate(1324 300) scale(1 1.63)"/>
+  </g>
+  <path fill="#082e31" d="M0 213 502 172Q711 262 863 302L1341 277 1440 271V440H0Z"/>
+  <path fill="url(#asphalt)" d="M0 358 1440 289V440H0Z"/>
+  <path fill="#184240" opacity=".6" d="M820 358 1440 309V321L473 398ZM1381 322 1440 318V334L695 403ZM1005 327 1136 322 703 362 522 365Z"/>
+  <path fill="#f5e9cc" d="M0 373 1440 296V299L0 380ZM728 440 1440 369V378L839 440Z" opacity=".95"/>
+  <path fill="#fff9dc" d="M293 440 662 410 759 409 486 440ZM920 394 1256 365 1293 365 968 394ZM1397 352 1440 349V352Z" opacity=".58"/>
+  <path fill="#143830" d="M1194 440 1440 405V440Z"/>
+  <g stroke="#26494b" stroke-width="4">
+    <path d="M1349 278V310M1401 277V309M1289 280V310M1214 282V313"/>
+    <path d="M1189 286 1440 275" stroke-width="7"/><path d="M1189 282 1440 271" stroke="#889c8b" stroke-width="3"/>
+  </g>
+</svg>

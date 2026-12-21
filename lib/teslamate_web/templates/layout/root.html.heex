@@ -48,7 +48,7 @@
       name="description"
       content="特友会，面向特斯拉车主的车辆数据中心。回顾行程与能耗，了解电池、充电和用车成本，用自己的数据读懂每一次出发。"
     />
-    <meta name="theme-color" content="#0b1020" />
+    <meta name="theme-color" content="#0e302f" />
     <%= csrf_meta_tag() %>
     <script
       defer
@@ -88,7 +88,7 @@
                 navigate={Routes.dashboard_path(@conn, :home)}
                 aria-label="特友会控制台"
               >
-                <span><i class="mdi mdi-car-connected"></i></span>
+                <span class="brand-mark" aria-hidden="true"></span>
                 <div><strong>特友会</strong><small>车辆数据中心</small></div>
               </.link>
               <button
@@ -102,7 +102,7 @@
             </div>
 
             <nav class="sidebar-nav">
-              <p>车辆数据</p>
+              <p>我的座舱</p>
               <.link
                 navigate={Routes.dashboard_path(@conn, :home)}
                 class={nav_class(@conn, "/dashboard")}
@@ -136,6 +136,10 @@
               >
                 <i class="mdi mdi-chart-box-outline"></i><span>分析</span>
               </.link>
+              <.link navigate={~p"/sleep"} class={nav_class(@conn, "/sleep")}>
+                <i class="mdi mdi-weather-night"></i><span>休眠记录</span>
+              </.link>
+              <p>管理</p>
               <.link navigate={~p"/vehicles"} class={nav_class(@conn, "/vehicles")}>
                 <i class="mdi mdi-car-key"></i><span>车辆中心</span>
               </.link>
@@ -197,8 +201,22 @@
               >
                 <i class="mdi mdi-menu"></i>
               </button>
-              <strong>特友会</strong>
+              <div class="topbar-context">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span>特友会</span><i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+                <strong id="current-section"><%= assigns[:page_title] || "控制台" %></strong>
+              </div>
               <div class="topbar-actions">
+                <button
+                  id="quick-nav-open"
+                  class="quick-nav-open"
+                  type="button"
+                  aria-label="快速前往"
+                  aria-haspopup="dialog"
+                  aria-controls="quick-nav"
+                >
+                  <i class="mdi mdi-magnify" aria-hidden="true"></i><span>快速前往</span><kbd>Ctrl K</kbd>
+                </button>
                 <.theme_controls />
                 <.link
                   href={Routes.user_settings_path(@conn, :edit)}
@@ -211,9 +229,14 @@
             </header>
 
             <main role="main" class="platform-content">
-              <%= Enum.map(@flash, fn {flash_key, flash_message} -> %>
-                <p class={"platform-flash platform-flash--#{flash_key}"}><%= flash_message %></p>
-              <% end) %>
+              <p
+                :for={{key, message} <- @flash}
+                :if={!assigns[:live_module]}
+                class={"platform-flash platform-flash--#{key}"}
+                role="status"
+              >
+                <%= message %>
+              </p>
               <%= @inner_content %>
             </main>
 
@@ -235,6 +258,40 @@
                 <button type="submit"><i class="mdi mdi-logout"></i> 退出登录</button>
               <% end %>
             </footer>
+            <nav class="mobile-tabs" aria-label="常用页面">
+              <.link
+                :for={
+                  {path, icon, name} <- [
+                    {~p"/dashboard", "view-dashboard-outline", "首页"},
+                    {~p"/driving", "gauge", "行车"},
+                    {~p"/trips", "map-marker-path", "行程"},
+                    {~p"/charging", "ev-station", "充电"},
+                    {~p"/analysis", "chart-box-outline", "分析"}
+                  ]
+                }
+                navigate={path}
+                class={nav_class(@conn, path)}
+              >
+                <i class={"mdi mdi-#{icon}"} aria-hidden="true"></i><%= name %>
+              </.link>
+            </nav>
+            <dialog id="quick-nav" class="quick-nav" aria-label="快速前往">
+              <div class="quick-nav-header">
+                <i class="mdi mdi-magnify" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  id="quick-nav-input"
+                  placeholder="搜索页面，如充电、休眠"
+                  aria-label="搜索页面"
+                  autocomplete="off"
+                />
+                <button type="button" id="quick-nav-close" aria-label="关闭">
+                  <i class="mdi mdi-close"></i>
+                </button>
+              </div>
+              <nav aria-label="匹配的页面" id="quick-nav-results"></nav>
+              <p role="status" id="quick-nav-empty" hidden>未找到对应页面</p>
+            </dialog>
           </div>
         </div>
       <% else %>

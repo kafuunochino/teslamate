@@ -138,6 +138,9 @@ defmodule TeslaMateWeb.PortalPreview do
     |> Map.merge(%{
       report: report,
       back_to_trips: "/preview/trips",
+      series: TeslaMateWeb.SampleChart.build(:trip, report.positions),
+      sample_count: length(report.positions),
+      metric: nil,
       map_points: Jason.encode!(report.positions),
       map_preview: route_map(%{__changed__: nil})
     })
@@ -167,6 +170,8 @@ defmodule TeslaMateWeb.PortalPreview do
       __changed__: nil,
       report: nil,
       current_user: nil,
+      refresh_error: false,
+      refreshed_at: time(),
       # Only route helpers consume this assign; a bare connection keeps static
       # rendering independent of a running endpoint or LiveView socket.
       socket: %Plug.Conn{}
@@ -183,6 +188,10 @@ defmodule TeslaMateWeb.PortalPreview do
       cars: [car()],
       live: nil,
       state: %{state: :online},
+      today: ~D[2026-09-14],
+      daily_distance:
+        bars([40.5, 14, 56, 20.1, 13.8, 17.1, 78.2, 48, 13, 0, 44.9, 87.1, 38.7, 59.6]),
+      pressures: %{fl: 2.9, fr: 2.9, rl: 2.9, rr: 2.9, measured_at: time()},
       update: %{version: "2026.26"},
       position: %{
         date: time(),
@@ -196,7 +205,7 @@ defmodule TeslaMateWeb.PortalPreview do
       },
       location: place("湖畔公园"),
       drive_stats: %{count: 38, distance: 1286.4, duration_min: 1548},
-      charge_stats: %{count: 7, energy_added: 186.4, cost: 158.44},
+      charge_stats: %{count: 7, energy_added: 186.4, cost: 158.44, cost_count: 7},
       recent_drives: Enum.take(drives(), 2),
       recent_drive_energy: drive_energy(),
       recent_charges: Enum.take(sessions(), 2)
@@ -208,6 +217,7 @@ defmodule TeslaMateWeb.PortalPreview do
       car: car(),
       cars: [car()],
       days: 30,
+      kind: "all",
       pagination: %{page: 1, page_size: 20, total_count: 4, total_pages: 1, from: 1, to: 4},
       stats: %{
         count: 4,
@@ -285,6 +295,7 @@ defmodule TeslaMateWeb.PortalPreview do
       |> Enum.with_index()
       |> Enum.map(fn {{x, y}, index} ->
         %{
+          speed: Enum.at([0, 18, 34, 49, 31, 25, 46, 65, 82, 59, 45, 17, 0], index, 0),
           longitude: x / 10000,
           latitude: y / 10000,
           date: DateTime.add(time(), div(index * 48 * 60, length(route_points()) - 1))
@@ -397,8 +408,16 @@ defmodule TeslaMateWeb.PortalPreview do
       car: car(),
       cars: [car()],
       days: 30,
+      kind: "all",
+      pagination: %{page: 1, page_size: 20, total_count: 7, total_pages: 1, from: 1, to: 7},
       stats: %{
         count: 7,
+        unpriced_count: 0,
+        fast_count: 2,
+        regular_count: 5,
+        unknown_count: 0,
+        paired_count: 7,
+        paired_cost: 158.44,
         energy_added: 186.4,
         energy_used: 198.2,
         cost: 158.44,
@@ -430,6 +449,7 @@ defmodule TeslaMateWeb.PortalPreview do
           end_date: time(),
           geofence: place(if(id == 2, do: "公共充电站", else: "家用充电桩")),
           address: nil,
+          fast_charger: id == 2,
           start_battery_level: 32,
           end_battery_level: 80,
           charge_energy_added: added,

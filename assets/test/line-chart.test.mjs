@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LineChart, nearestPoint } from "../js/line-chart.mjs";
+import { LineChart, nearestPoint, playbackIndex } from "../js/line-chart.mjs";
 
 const samples = [
   { x: 12, y: 120, time: 10, label: "2026-09-20", formatted: "61.27 kWh" },
@@ -118,4 +118,13 @@ test("latest selection follows new samples and recovers after empty data", () =>
   c.context.el.dataset.points = JSON.stringify(samples);
   c.context.updated();
   assert.equal(c.nodes.value.textContent, "61.98 kWh");
+});
+
+test("playback follows recorded times, holding the last sample across a gap", () => {
+  const series = [0, 1, 5, 60, 67].map((time) => ({time}));
+  assert.equal(playbackIndex(series, -1), 0);
+  assert.equal(playbackIndex(series, 5), 2);
+  assert.equal(playbackIndex(series, 59), 2);
+  assert.equal(playbackIndex(series, 60), 3);
+  assert.equal(playbackIndex(series, 92), 4);
 });

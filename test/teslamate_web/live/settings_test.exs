@@ -503,8 +503,8 @@ defmodule TeslaMateWeb.SettingsLiveTest do
       |> element(".tabs li a", two.name)
       |> render_click()
 
-      assert_redirect(view, path = "/settings?car=#{two.id}")
-      assert {:ok, view, html} = live(conn, path)
+      assert_patch(view, "/settings?car=#{two.id}")
+      html = render(view)
 
       assert two.name ==
                html
@@ -532,8 +532,8 @@ defmodule TeslaMateWeb.SettingsLiveTest do
       |> element(".tabs li a", one.name)
       |> render_click()
 
-      assert_redirect(view, path = "/settings?car=#{one.id}")
-      assert {:ok, _view, html} = live(conn, path)
+      assert_patch(view, "/settings?car=#{one.id}")
+      html = render(view)
 
       assert one.name ==
                html

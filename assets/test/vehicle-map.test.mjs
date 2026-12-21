@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   parseMapPoints,
+  routeSketch,
   toGCJ02,
   createAMapAdapter,
   createVehicleMapHook,
@@ -310,4 +311,38 @@ test("AMap keeps its theme target across LiveView refreshes and theme changes", 
   assert.equal(hook.status.hidden, true);
   hook.destroyed();
   assert.ok(calls.maps[0].destroyed);
+});
+
+test("retries only the map and ignores a late callback from the old adapter", async () => {
+  const {win, doc, element} = environment();
+  win.location.reload = () => assert.fail("must not reload the page");
+  const adapters = [];
+  const hook = createVehicleMapHook((_canvas, options) => {
+    const adapter = { options, render() {}, destroy() { this.destroyed = true; }};
+    adapters.push(adapter);
+    return adapter;
+  }, {window: win, document: doc, fetchConfig: async () => ({provider: "openstreetmap"})});
+  hook.el = element();
+  hook.el.dataset.points = JSON.stringify([{latitude: 35, longitude: 121}]);
+  hook.mounted();
+  await hook.loading;
+  adapters[0].options.failed();
+  assert.equal(hook.fallback.hidden, false);
+  await hook.reload.onclick();
+  assert.equal(adapters[0].destroyed, true);
+  adapters[1].options.ready();
+  adapters[0].options.failed();
+  assert.equal(hook.status.hidden, true);
+  assert.equal(hook.fallback.hidden, true);
+  hook.el.dataset.points = "[]";
+  hook.updated();
+  assert.equal(hook.canvas.hidden, true);
+  hook.destroyed();
+});
+
+test("a local route sketch is bounded and handles one point or crossing the date line", () => {
+  const p = {latitude: 30, longitude: 179};
+  assert.equal(routeSketch([p]), "");
+  assert.equal(routeSketch([p, p]), "");
+  assert.equal(routeSketch([p, {...p, longitude: -179}]), "23.0,90.0 377.0,90.0");
 });

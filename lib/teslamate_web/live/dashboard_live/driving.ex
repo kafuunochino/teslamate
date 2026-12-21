@@ -125,49 +125,24 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
   defp cancel_timer(nil), do: :ok
   defp cancel_timer(timer), do: Process.cancel_timer(timer)
 
-  defp telemetry_time(report) do
-    dates = [
-      report.live && report.live.data_updated_at,
-      report.position && report.position.date
+  defp current_reading(report, key, now) do
+    samples = [
+      {report.live && report.live.data_updated_at, report.live && Map.get(report.live, key)},
+      {report.position && report.position.date, report.position && Map.get(report.position, key)}
     ]
 
-    dates
-    |> Enum.filter(&match?(%DateTime{}, &1))
-    |> Enum.max_by(&DateTime.to_unix(&1, :millisecond), fn -> nil end)
-  end
-
-  defp fresh?(report, now) do
-    with %{healthy: true, state: state} <- report.live,
-         true <- state in [:online, :driving, :charging],
-         %DateTime{} = date <- telemetry_time(report) do
-      DateTime.diff(now, date) in -5..30
-    else
-      _ -> false
+    if snapshot_fresh?(report, now) do
+      samples
+      |> Enum.filter(fn {timestamp, value} ->
+        is_number(value) and match?(%DateTime{}, timestamp) and
+          DateTime.diff(now, timestamp) in -5..30
+      end)
+      |> Enum.max_by(fn {timestamp, _} -> timestamp end, DateTime, fn -> {nil, nil} end)
+      |> elem(1)
     end
   end
 
-  defp reading(report, key) do
-    live = report.live && Map.get(report.live, key)
-    stored = report.position && Map.get(report.position, key)
-
-    stored_newer =
-      report.position && report.live && report.live.data_updated_at &&
-        DateTime.compare(report.position.date, report.live.data_updated_at) == :gt
-
-    cond do
-      stored_newer && not is_nil(stored) -> stored
-      is_nil(live) -> stored
-      true -> live
-    end
-  end
-
-  defp current_reading(report, key, fresh) do
-    if fresh, do: reading(report, key)
-  end
-
-  defp instant_consumption(report, fresh) do
-    speed = current_reading(report, :speed, fresh)
-    power = current_reading(report, :power, fresh)
+  defp instant_consumption(speed, power) do
     if is_number(speed) and speed >= 10 and is_number(power), do: power * 1000 / speed
   end
 

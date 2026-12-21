@@ -7,6 +7,9 @@ import { LiveSocket } from "phoenix_live_view";
 import * as hooks from "./hooks";
 import { mountCaptcha } from "./captcha.mjs";
 
+import { keepReadingPosition } from "./reading-position.mjs";
+
+keepReadingPosition(window, document);
 mountCaptcha(window, document);
 
 import { mountPortal, mountInvitationCopy } from "./portal.mjs";

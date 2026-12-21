@@ -150,3 +150,54 @@
   border: 1px solid var(--platform-border);
   border-radius: 12px;
 }
+
+.vehicle-map {
+  &:has(.vehicle-map__fallback:not([hidden])) .vehicle-map__canvas {
+    visibility: hidden;
+  }
+  .vehicle-map__fallback:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 490;
+    background-color: var(--platform-surface-soft);
+    background-image: radial-gradient(var(--platform-border) 1px, transparent 1px);
+    background-size: 14px 14px;
+
+    ~ .vehicle-map__status {
+      inset: auto auto 10px 50%;
+      transform: translateX(-50%);
+      max-width: calc(100% - 16px);
+      max-height: 50%;
+      overflow: auto;
+      font-size: .78rem;
+      flex-direction: row;
+      text-align: left;
+      gap: 8px;
+      padding: 6px 8px 6px 14px;
+      box-shadow: 0 3px 14px rgb(0 0 0 / 5%);
+      .button { flex: none; }
+    }
+  }
+
+  .vehicle-map__offline {
+    height: calc(100% - 52px);
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 6px;
+    color: var(--platform-text);
+    font-variant-numeric: tabular-nums;
+    font-size: .95rem;
+    i {
+      font-size: 2.2rem;
+      color: #10a989;
+    }
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: calc(100% - 52px);
+      color: #0fa78c;
+    }
+  }
+}

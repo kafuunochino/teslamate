@@ -1,0 +1,244 @@
+<div
+  class="platform-page sleep-page"
+  id="sleep-dashboard"
+  phx-hook="DrivingDashboard"
+  data-keep-scroll
+>
+  <header class="page-heading">
+    <div>
+      <p class="page-kicker">停车与唤醒</p>
+      <h1>休眠记录</h1>
+      <p>对照每次从休眠到在线的时间，以及同期的行驶和充电记录。</p>
+    </div>
+    <.vehicle_picker :if={@report.car} cars={@report.cars} current_car={@report.car} />
+  </header>
+  <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
+  <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <%= if @report.car do %>
+    <% profile = @report.profile %>
+    <% live = @report.live %>
+    <% settings = @report.car.settings %>
+    <% focus = Enum.find(profile.episodes, &(to_string(&1.start) == @selected_period)) %>
+    <% rows = filter(profile.episodes, @filter) %>
+    <div class="report-toolbar">
+      <.range_picker
+        days={@report.days}
+        options={[{"24 小时", 1}, {"3 天", 3}, {"7 天", 7}, {"30 天", 30}]}
+      />
+      <button type="button" class="button refresh-button" phx-click="refresh">
+        <i class="mdi mdi-refresh"></i> 刷新记录
+      </button>
+    </div>
+    <section id="sleep-metrics" class="metrics-grid">
+      <.metric_card
+        title="休眠时长"
+        icon="weather-night"
+        value={if profile.coverage > 0, do: elapsed(profile.totals.asleep), else: "—"}
+        hint={"最长连续休眠 · #{if profile.coverage > 0, do: elapsed(profile.longest), else: "—"}"}
+      />
+      <.metric_card
+        title="休眠后上线"
+        icon="power-sleep"
+        tone="green"
+        value={if profile.coverage > 0, do: "#{profile.wake_count} 次", else: "—"}
+        hint={"其中 #{profile.activity_count} 次有行程或充电记录"}
+      />
+      <.metric_card
+        title="短暂上线"
+        icon="timer-outline"
+        tone="amber"
+        value={if profile.coverage > 0, do: "#{profile.short_count} 次", else: "—"}
+        hint="从休眠转在线，且 5 分钟内结束"
+      />
+      <.metric_card
+        title="休眠占比"
+        icon="chart-donut"
+        tone="cyan"
+        value={ratio_percentage(profile.sleep_ratio)}
+        hint={"状态记录覆盖 #{ratio_percentage(profile.coverage)} 的时间"}
+      />
+    </section>
+    <section class="data-card sleep-timeline">
+      <div class="data-card__header">
+        <div>
+          <p class="section-kicker">北京时间</p>
+          <h2>每日状态</h2>
+        </div>
+        <span class="privacy-badge"><i class="mdi mdi-database-outline"></i> 仅查已有记录</span>
+      </div>
+      <div class="sleep-legend">
+        <span :for={state <- [:asleep, :online, :offline, :unknown]}>
+          <i class={"state-#{state}"}></i><%= period_state(state) %>
+          <b><%= elapsed(profile.totals[state]) %></b>
+        </span>
+      </div>
+      <div class="sleep-axis">
+        <div></div>
+        <div><span :for={tick <- ["00", "06", "12", "18", "24"]}><%= tick %></span></div>
+      </div>
+      <div :for={day <- profile.timeline} class="sleep-day">
+        <time datetime={Date.to_iso8601(day.date)}>
+          <%= Calendar.strftime(day.date, "%m/%d") %>
+        </time>
+        <div class="sleep-lane">
+          <button
+            :for={part <- day.segments}
+            type="button"
+            phx-click="inspect"
+            phx-value-start={part.period.start}
+            class={"state-#{part.period.state}"}
+            aria-pressed={to_string(focus == part.period)}
+            aria-label={period_label(part.period)}
+            title={period_label(part.period)}
+            style={"left: #{part.left}%; width: #{part.width}%"}
+          >
+          </button>
+        </div>
+      </div>
+      <p class="sleep-inspector" aria-live="polite">
+        <i class="mdi mdi-timeline-clock-outline"></i>
+        <%= cond do %>
+          <% focus -> %>
+            <%= period_label(focus) %>
+          <% profile.coverage == 0 -> %>
+            这段时间没有状态记录，无法判断车辆是否休眠。
+          <% true -> %>
+            点选色带查看时间和持续时长。留空区域在统计时段之外。
+        <% end %>
+      </p>
+    </section>
+
+    <div class="content-grid sleep-detail">
+      <section class="data-card">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">按开始时间倒序</p>
+            <h2>状态明细</h2>
+          </div>
+          <div class="range-picker" role="group" aria-label="筛选状态记录">
+            <button
+              :for={{kind, title} <- [{"wake", "休眠后"}, {"short", "短暂上线"}, {"all", "全部"}]}
+              type="button"
+              phx-click="filter"
+              phx-value-kind={kind}
+              aria-pressed={to_string(@filter == kind)}
+              class={if @filter == kind, do: "is-active"}
+            >
+              <%= title %>
+            </button>
+          </div>
+        </div>
+        <div :if={rows == []} class="empty-inline">此范围内暂无符合条件的记录。</div>
+        <div class="event-list" id="state-events">
+          <button
+            :for={p <- Enum.take(rows, @limit)}
+            type="button"
+            phx-click="inspect"
+            phx-value-start={p.start}
+            class={["event-row", if(p == focus, do: "is-selected")]}
+            aria-label={period_label(p)}
+          >
+            <i class={"state-#{p.state}"}></i>
+            <span>
+              <strong><%= if p.wake?, do: "休眠后上线", else: period_state(p.state) %></strong>
+              <small>
+                <%= clock(p.start) %> ·
+                <%= cond do %>
+                  <% p.open? -> %>
+                    未记录结束
+                  <% p.clipped? -> %>
+                    从统计起点算起
+                  <% true -> %>
+                    <%= clock(p.finish) %>
+                <% end %>
+              </small>
+            </span>
+            <span>
+              <strong><%= elapsed(p.seconds) %></strong>
+              <small :if={p.state == :online}>
+                <%= if :drive in p.activity, do: "有行程 " %><%= if :charging in p.activity,
+                  do: "有充电" %>
+                <%= if p.activity == [], do: "无同期行程或充电" %>
+              </small>
+            </span>
+          </button>
+        </div>
+        <button
+          :if={length(rows) > @limit}
+          class="button is-light is-fullwidth"
+          type="button"
+          phx-click="more"
+        >
+          显示更多记录
+        </button>
+      </section>
+
+      <section class="data-card sleep-policy">
+        <p class="section-kicker">采集器</p>
+        <h2>静置保护</h2>
+        <dl class="definition-list">
+          <div>
+            <dt>当前状态</dt>
+            <dd>
+              <%= cond do %>
+                <% @report.car.account_archived_at -> %>
+                  已归档
+                <% !settings.enabled -> %>
+                  已停用
+                <% live && live.checking_activity -> %>
+                  正在确认在线
+                <% live && live.healthy -> %>
+                  <%= state_label(live) %>
+                <% true -> %>
+                  暂无实时状态
+              <% end %>
+            </dd>
+          </div>
+          <div>
+            <dt>数据接入</dt>
+            <dd><%= if @report.car.fleet_api, do: "Fleet API", else: "传统接口" %></dd>
+          </div>
+          <div>
+            <dt>状态检查间隔</dt>
+            <dd><%= Vehicle.asleep_interval() %> 秒</dd>
+          </div>
+          <div>
+            <dt>在线确认窗口</dt>
+            <dd><%= Vehicle.wake_confirmation_seconds() %> 秒</dd>
+          </div>
+          <div>
+            <dt>闲置后暂停采集</dt>
+            <dd>
+              <%= if settings.use_streaming_api,
+                do: "流连接时 3 分钟",
+                else: duration(settings.suspend_after_idle_min) %>
+            </dd>
+          </div>
+          <div>
+            <dt>采集暂停时长</dt>
+            <dd>
+              <%= if settings.use_streaming_api,
+                do: "流连接时 30 分钟",
+                else: duration(settings.suspend_min) %>
+            </dd>
+          </div>
+        </dl>
+        <.link
+          :if={TeslaMate.Accounts.admin?(@current_user)}
+          href={~p"/admin/settings?car=#{@report.car.id}"}
+          class="text-link"
+        >
+          调整采集设置 →
+        </.link>
+        <h3>最近一次车辆信号</h3>
+        <p :if={live && live.data_updated_at}><%= date_time(live.data_updated_at) %></p>
+        <div class="signal-tags">
+          <span :for={signal <- signals(live)}><%= signal %></span>
+          <p :if={signals(live) == []}>未获取到哨兵、空调或车门等活跃信号。</p>
+        </div>
+        <p>如有频繁上线，可对照哨兵模式、预约温控、手机应用和其他采集服务的使用时间。</p>
+        <p>时间重合只能提供排查线索。未结束状态计算到本次查询时间，采集器停机期间可能有误差。休眠占比仅使用已记录时长。</p>
+      </section>
+    </div>
+  <% end %>
+</div>

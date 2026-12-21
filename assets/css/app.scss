@@ -344,32 +344,44 @@ nav.navbar {
 // -------------------------------------------------------------------------
 
 :root {
-  --platform-bg: #f3f6fb;
-  --platform-surface: #ffffff;
-  --platform-surface-soft: #f8faff;
-  --platform-border: #e3e9f3;
-  --platform-text: #172033;
-  --platform-muted: #6f7d94;
-  --platform-primary: #3867f4;
-  --platform-primary-soft: #eaf0ff;
-  --platform-success: #22a06b;
-  --platform-danger: #d6455d;
-  --platform-warning: #d68a13;
-  --platform-shadow: 0 14px 35px rgba(26, 43, 78, 0.08);
-  --platform-sidebar: #0b1020;
-  --platform-sidebar-soft: #151c30;
-  --platform-sidebar-text: #dce4f7;
+  --platform-bg: #f1f5f3;
+  --platform-surface: #fff;
+  --platform-surface-soft: #f5f8f6;
+  --platform-border: #dce6e1;
+  --platform-text: #152f2e;
+  --platform-muted: #59716d;
+  --platform-primary: #087667;
+  --platform-accent: #087667;
+  --platform-action: #076c60;
+  --platform-primary-soft: #ddf4eb;
+  --platform-success: #138058;
+  --platform-danger: #be3947;
+  --platform-warning: #ac5d15;
+  --platform-shadow: 0 3px 12px rgb(19 47 44 / 4%);
+  --platform-sidebar: #102e2d;
+  --platform-sidebar-soft: #23504a;
+  --platform-sidebar-text: #dcebe5;
+  --platform-sidebar-width: 236px;
+  --platform-gap: clamp(16px, 1.45vw, 24px);
+  --platform-radius: 18px;
+  --sun: #ffd38d;
 }
 
 [data-theme="dark"] {
-  --platform-bg: #090d17;
-  --platform-surface: #121827;
-  --platform-surface-soft: #171f31;
-  --platform-border: #263148;
-  --platform-text: #eef3ff;
-  --platform-muted: #9daac2;
-  --platform-primary-soft: #1d2b58;
-  --platform-shadow: 0 18px 45px rgba(0, 0, 0, 0.22);
+  --platform-bg: #081816;
+  --platform-surface: #112725;
+  --platform-surface-soft: #17312d;
+  --platform-border: #2b443f;
+  --platform-text: #e5f2eb;
+  --platform-muted: #a3bdb5;
+  --platform-primary: #78dabc;
+  --platform-accent: #78dabc;
+  --platform-primary-soft: #1e463e;
+  --platform-success: #78dabc;
+  --platform-danger: #ff98a2;
+  --platform-warning: #ffc485;
+  --platform-shadow: 0 6px 24px rgb(0 0 0 / 10%);
+  --platform-sidebar: #0c201f;
 }
 
 html,
@@ -402,17 +414,11 @@ body.auth-body {
   inset: 0 auto 0 0;
   z-index: 700;
   display: flex;
-  width: 272px;
+  width: var(--platform-sidebar-width);
   flex-direction: column;
   color: var(--platform-sidebar-text);
-  background:
-    radial-gradient(
-      circle at 20% 5%,
-      rgba(79, 124, 255, 0.22),
-      transparent 30%
-    ),
-    var(--platform-sidebar);
-  box-shadow: 12px 0 36px rgba(3, 7, 18, 0.16);
+  background: var(--platform-sidebar);
+  border-right: 1px solid rgb(255 255 255 / 6%);
 }
 
 .sidebar-brand {
@@ -431,14 +437,8 @@ body.auth-body {
     text-decoration: none;
 
     > span {
-      display: grid;
-      width: 44px;
-      height: 44px;
-      place-items: center;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 14px;
-      background: linear-gradient(145deg, #4f7cff, #3052c8);
-      box-shadow: 0 8px 18px rgba(48, 82, 200, 0.35);
+      width: 42px;
+      height: 42px;
     }
 
     strong,
@@ -453,7 +453,7 @@ body.auth-body {
 
     small {
       margin-top: 2px;
-      color: #8795b4;
+      color: #a7bfb9;
       font-size: 0.74rem;
     }
   }
@@ -470,11 +470,11 @@ body.auth-body {
 .sidebar-nav {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 14px;
+  padding: 16px 14px;
 
   p {
     margin: 18px 12px 7px;
-    color: #687795;
+    color: #8eb3a8;
     font-size: 0.69rem;
     font-weight: 700;
     letter-spacing: 0.12em;
@@ -488,21 +488,21 @@ body.auth-body {
   a {
     position: relative;
     display: flex;
-    min-height: 46px;
+    min-height: 43px;
     align-items: center;
     gap: 13px;
-    margin: 3px 0;
-    padding: 10px 13px;
+    margin: 2px 0;
+    padding: 8px 12px;
     border-radius: 12px;
-    color: #aab6ce;
+    color: #c5dbd5;
     font-size: 0.91rem;
-    font-weight: 560;
+    font-weight: 510;
     text-decoration: none;
     transition: 160ms ease;
 
     i {
       width: 24px;
-      color: #7182a8;
+      color: #91b7b0;
       font-size: 1.25rem;
       text-align: center;
     }
@@ -514,7 +514,7 @@ body.auth-body {
       text-decoration: none;
 
       i {
-        color: #7fa0ff;
+        color: #9cedc3;
       }
     }
 
@@ -525,7 +525,7 @@ body.auth-body {
       left: -14px;
       width: 3px;
       border-radius: 0 4px 4px 0;
-      background: #6b8dff;
+      background: #9cedc3;
       content: "";
     }
   }
@@ -546,7 +546,7 @@ body.auth-body {
     place-items: center;
     border-radius: 12px;
     color: #fff;
-    background: linear-gradient(145deg, #365fda, #7647c8);
+    background: #28635a;
     font-weight: 800;
   }
 
@@ -564,18 +564,18 @@ body.auth-body {
   }
 
   small {
-    color: #71809f;
+    color: #91b6ad;
     font-size: 0.69rem;
   }
 
   > a {
-    color: #8291af;
+    color: #abc4be;
   }
 }
 
 .platform-main {
   min-height: 100vh;
-  margin-left: 272px;
+  margin-left: var(--platform-sidebar-width);
 }
 
 .platform-content {
@@ -583,7 +583,7 @@ body.auth-body {
   max-width: 1580px;
   min-height: calc(100vh - 58px);
   margin: 0 auto;
-  padding: 34px 38px 52px;
+  padding: 26px clamp(22px, 2.65vw, 48px) 52px;
 }
 
 .platform-footer {
@@ -614,7 +614,7 @@ body.auth-body {
 .platform-page {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: var(--platform-gap);
 }
 
 .page-heading {
@@ -626,9 +626,9 @@ body.auth-body {
   h1 {
     margin: 3px 0 5px;
     color: var(--platform-text);
-    font-size: clamp(1.65rem, 2.2vw, 2.25rem);
+    font-size: clamp(1.55rem, 2vw, 2.1rem);
     font-weight: 790;
-    letter-spacing: -0.035em;
+    letter-spacing: -0.018em;
   }
 
   p:not(.page-kicker) {
@@ -702,127 +702,9 @@ body.auth-body {
 
     &.is-active {
       color: #fff;
-      background: var(--platform-primary);
-      box-shadow: 0 6px 15px rgba(56, 103, 244, 0.25);
+      background: var(--platform-action);
+      box-shadow: 0 6px 15px rgba(8, 96, 85, .15);
     }
-  }
-}
-
-.vehicle-hero {
-  position: relative;
-  display: flex;
-  overflow: hidden;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 154px;
-  padding: 26px 30px;
-  border-radius: 22px;
-  color: #fff;
-  background:
-    radial-gradient(
-      circle at 90% 20%,
-      rgba(127, 160, 255, 0.42),
-      transparent 28%
-    ),
-    linear-gradient(120deg, #111b37 0%, #263d80 58%, #3f69db 100%);
-  box-shadow: 0 20px 42px rgba(31, 55, 120, 0.2);
-}
-
-.vehicle-hero__identity {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-
-  .vehicle-hero__icon {
-    display: grid;
-    width: 70px;
-    height: 70px;
-    place-items: center;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(8px);
-
-    i {
-      font-size: 2.2rem;
-    }
-  }
-
-  h2 {
-    margin: 2px 0 7px;
-    color: #fff;
-    font-size: 1.65rem;
-  }
-
-  p {
-    margin: 0;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 0.78rem;
-  }
-
-  .vehicle-hero__meta {
-    letter-spacing: 0.08em;
-  }
-}
-
-.status-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  border-radius: 50%;
-  background: #5ee1a0;
-  box-shadow: 0 0 0 4px rgba(94, 225, 160, 0.13);
-}
-
-.vehicle-hero__battery {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-
-  > div:last-child {
-    strong,
-    small {
-      display: block;
-      text-align: right;
-    }
-
-    strong {
-      color: #fff;
-      font-size: 1.25rem;
-    }
-
-    small {
-      color: rgba(255, 255, 255, 0.62);
-      font-size: 0.7rem;
-    }
-  }
-}
-
-.battery-gauge {
-  display: grid;
-  width: 74px;
-  height: 74px;
-  place-items: center;
-  border-radius: 50%;
-  background: conic-gradient(
-    #69e7a8 calc(var(--battery) * 1%),
-    rgba(255, 255, 255, 0.15) 0
-  );
-
-  &::before {
-    position: absolute;
-    width: 58px;
-    height: 58px;
-    border-radius: 50%;
-    background: #2c4d9d;
-    content: "";
-  }
-
-  span {
-    z-index: 1;
-    font-size: 0.95rem;
-    font-weight: 800;
   }
 }
 
@@ -845,7 +727,7 @@ body.auth-body {
   border: 1px solid var(--platform-border);
   border-radius: 16px;
   background: var(--platform-surface);
-  box-shadow: 0 7px 20px rgba(30, 48, 82, 0.045);
+  box-shadow: var(--platform-shadow);
 }
 
 .metric-card__icon {
@@ -855,7 +737,7 @@ body.auth-body {
   flex: 0 0 auto;
   place-items: center;
   border-radius: 12px;
-  color: #3867f4;
+  color: #087667;
   background: #edf2ff;
 
   i {
@@ -904,7 +786,7 @@ body.auth-body {
 
 .metric-card__label {
   color: var(--platform-muted);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
 }
 
 .metric-card__value {
@@ -914,14 +796,14 @@ body.auth-body {
   font-size: clamp(1rem, 1.35vw, 1.25rem);
   font-weight: 760;
   line-height: 1.25;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .metric-card__hint {
   margin-top: 5px;
   color: var(--platform-muted);
-  font-size: 0.61rem;
-  line-height: 1.35;
+  font-size: 0.75rem;
+  line-height: 1.55;
 }
 
 .content-grid {
@@ -943,7 +825,7 @@ body.auth-body {
   border: 1px solid var(--platform-border);
   border-radius: 18px;
   background: var(--platform-surface);
-  box-shadow: 0 8px 28px rgba(30, 48, 82, 0.045);
+  box-shadow: var(--platform-shadow);
 }
 
 .data-card__header {
@@ -1128,7 +1010,7 @@ body.auth-body {
   height: 35px;
   place-items: center;
   border-radius: 10px;
-  color: #3867f4;
+  color: #087667;
   background: #edf2ff;
 }
 
@@ -1895,7 +1777,7 @@ body.auth-body {
     place-items: center;
     border-radius: 16px;
     color: #fff;
-    background: linear-gradient(145deg, #4f7cff, #3154ca);
+    background: #087667;
     font-size: 1.55rem;
   }
 
@@ -1912,7 +1794,7 @@ body.auth-body {
 
   p:not(.auth-eyebrow) {
     margin-top: 5px;
-    color: #71809a;
+    color: #91b6ad;
     font-size: 0.72rem;
     line-height: 1.45;
   }
@@ -1932,19 +1814,19 @@ body.auth-body {
   height: 44px;
   margin-top: 7px;
   border-radius: 10px;
-  background: #3867f4;
+  background: #087667;
   font-weight: 700;
 }
 
 .auth-switch {
   margin: 20px 0 0;
-  color: #71809a;
+  color: #91b6ad;
   font-size: 0.72rem;
   text-align: center;
 
   a {
     margin-left: 4px;
-    color: #3867f4;
+    color: #087667;
     font-weight: 700;
   }
 }
@@ -1997,7 +1879,7 @@ body.auth-body {
     }
 
     &:focus-visible {
-      outline: 2px solid var(--platform-accent, #4f7cff);
+      outline: 2px solid var(--platform-accent, #087667);
       outline-offset: 4px;
     }
   }
@@ -2138,28 +2020,6 @@ body.auth-body {
 
   .vehicle-picker {
     width: 100%;
-  }
-
-  .vehicle-hero {
-    align-items: flex-start;
-    padding: 21px;
-    flex-direction: column;
-    gap: 24px;
-  }
-
-  .vehicle-hero__identity .vehicle-hero__icon {
-    width: 54px;
-    height: 54px;
-    border-radius: 16px;
-  }
-
-  .vehicle-hero__identity h2 {
-    font-size: 1.25rem;
-  }
-
-  .vehicle-hero__battery {
-    width: 100%;
-    justify-content: space-between;
   }
 
   .metrics-grid,
@@ -2411,7 +2271,7 @@ img.leaflet-tile {
   }
   .sidebar-desktop-toggle {
     position: fixed;
-    left: 256px;
+    left: calc(var(--platform-sidebar-width) - 14px);
     top: calc(50vh - 30px);
     z-index: 720;
     display: grid;
@@ -2516,7 +2376,7 @@ img.leaflet-tile {
 .drive-disconnected {
   display: none;
 }
-.driving-dashboard.is-disconnected {
+.platform-page.is-disconnected {
   .drive-disconnected {
     display: block;
   }
@@ -2530,7 +2390,7 @@ img.leaflet-tile {
 }
 .drive-primary-grid {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr;
+  grid-template-columns: 1.14fr 1fr .86fr;
   gap: 16px;
 }
 .drive-altitude-card {
@@ -2539,13 +2399,13 @@ img.leaflet-tile {
   padding: 24px;
   border-radius: 20px;
   color: #fff;
-  background: linear-gradient(140deg, #13264a, #214678);
+  background: linear-gradient(110deg, rgb(10 48 52 / 95%), rgb(8 40 45 / 64%)), url("../images/alpine.svg") right center / cover;
 }
 .drive-altitude-card__header {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  color: #d2e4ff;
+  color: #d9f4e8;
   font-size: 0.85rem;
 }
 .drive-altitude-card__header > span:last-child {
@@ -2562,13 +2422,13 @@ img.leaflet-tile {
 }
 .drive-altitude-value strong {
   color: #fff;
-  font-size: clamp(3rem, 5.5vw, 5.3rem);
+  font-size: clamp(2.3rem, 4vw, 3.85rem);
   font-weight: 750;
   line-height: 1.15;
   letter-spacing: -0.05em;
 }
 .drive-altitude-value > span {
-  color: #bad5f7;
+  color: #d9f4e8;
   font-size: 1.3rem;
 }
 .drive-altitude-summary {
@@ -2584,7 +2444,7 @@ img.leaflet-tile {
   display: block;
 }
 .drive-altitude-summary span {
-  color: #adc7e9;
+  color: #c2e2db;
   font-size: 0.72rem;
 }
 .drive-altitude-summary strong {
@@ -2592,24 +2452,9 @@ img.leaflet-tile {
   color: #fff;
   font-size: 1.1rem;
 }
-.drive-mountain {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 70%;
-  pointer-events: none;
-}
-.drive-mountain path:first-child {
-  fill: #5b9ad9;
-  opacity: 0.12;
-}
-.drive-mountain path:last-child {
-  fill: #8ac9f7;
-  opacity: 0.08;
-}
 .drive-primary-metric {
   display: flex;
+  padding: 22px;
   justify-content: center;
   flex-direction: column;
   gap: 15px;
@@ -2841,3 +2686,8 @@ img.leaflet-tile {
 @import "./account-security";
 
 @import "./portal";
+@import "./workspace";
+@import "./overview";
+@import "./sleep";
+@import "./history";
+@import "./analysis";

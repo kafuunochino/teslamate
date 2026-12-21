@@ -1,4 +1,4 @@
-<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")}>
+<nav class="breadcrumb" aria-label={gettext("Breadcrumbs")} data-keep-scroll>
   <ul>
     <li><.link navigate={~p"/dashboard"}><%= gettext("Home") %></.link></li>
     <li class="is-active">
@@ -245,6 +245,16 @@
     <div class="columns is-mobile is-centered settings-layout">
       <div class="column">
         <h2 class="title is-4"><%= gettext("Sleep Mode") %></h2>
+        <div class="sleep-settings-notice">
+          <i class="mdi mdi-weather-night" aria-hidden="true"></i>
+          <div>
+            <strong>
+              静置保护 · 在线确认 <%= TeslaMate.Vehicles.Vehicle.wake_confirmation_seconds() %> 秒
+            </strong>
+            <p>遇到短暂在线，先查轻量状态。收到有效实时功率或近期行驶、充电信号可提前确认。缺少信号时，行程开头可能延迟记录。</p>
+            <.link navigate={~p"/sleep?car=#{@car}"}>查看这辆车的休眠记录 →</.link>
+          </div>
+        </div>
 
         <%= unless Ecto.Changeset.get_field(f.source, :use_streaming_api) do %>
           <div class="field is-horizontal center-vertically">

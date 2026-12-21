@@ -1,7 +1,8 @@
 defmodule TeslaMateWeb.DashboardLive.Trip do
   use TeslaMateWeb, :live_view
 
-  alias TeslaMate.Fleet
+  alias TeslaMate.{Accounts, Fleet}
+  alias TeslaMateWeb.{HistoryComponents, SampleChart}
 
   @impl true
   def mount(%{"id" => id} = params, _session, socket) do
@@ -13,20 +14,35 @@ defmodule TeslaMateWeb.DashboardLive.Trip do
          |> redirect(to: Routes.dashboard_path(socket, :trips))}
 
       report ->
-        points = downsample(report.positions, 700)
+        points =
+          report.positions |> downsample(700) |> Enum.map(&Map.take(&1, [:latitude, :longitude]))
 
         {:ok,
          assign(socket,
            page_title: "行程详情",
-           report: report,
+           report: Map.drop(report, [:positions]),
            map_points: Jason.encode!(points),
+           sample_count: length(report.positions),
+           series: SampleChart.build(:trip, report.positions),
+           metric: nil,
            back_to_trips:
-             Routes.dashboard_path(socket, :trips,
-               car: report.drive.car_id,
-               days: params["days"] || 30,
-               page: params["page"] || 1
-             ) <> "#trip-list"
+             HistoryComponents.list_path(
+               :trips,
+               report.drive.car_id,
+               params["days"] || 30,
+               params["kind"],
+               params["page"] || 1
+             )
          )}
+    end
+  end
+
+  @impl true
+  def handle_event("metric", %{"key" => key}, socket) do
+    if Accounts.can_access_car?(socket.assigns.current_user, socket.assigns.report.drive.car_id) do
+      {:noreply, assign(socket, metric: key)}
+    else
+      {:noreply, redirect(socket, to: ~p"/trips")}
     end
   end
 

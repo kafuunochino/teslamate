@@ -3,7 +3,7 @@ defmodule TeslaMateWeb.DashboardLive.Charging do
 
   alias TeslaMate.{ChargeCosts, Fleet}
   alias TeslaMate.Log.ChargingProcess
-  alias TeslaMateWeb.BatteryRefresh
+  alias TeslaMateWeb.{BatteryRefresh, HistoryComponents}
   import TeslaMateWeb.BatteryComponents
 
   @impl true
@@ -21,36 +21,54 @@ defmodule TeslaMateWeb.DashboardLive.Charging do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    report = Fleet.charging(socket.assigns.current_user, params["car"], params["days"] || 90)
+    report =
+      Fleet.charging(
+        socket.assigns.current_user,
+        params["car"],
+        params["days"] || 90,
+        params["page"],
+        params["kind"]
+      )
 
     {:noreply,
      assign(socket,
-       report: report,
        editing_charge: nil,
        cost_changeset: nil,
-       cost_notice: nil,
-       battery_error: false
+       cost_notice: nil
      )
-     |> BatteryRefresh.schedule()}
+     |> BatteryRefresh.loaded(report)}
   end
 
   @impl true
   def handle_event("select_vehicle", %{"vehicle" => %{"id" => id}}, socket) do
+    report = socket.assigns.report
+
     {:noreply,
-     push_patch(socket,
-       to: Routes.dashboard_path(socket, :charging, car: id, days: socket.assigns.report.days)
-     )}
+     push_patch(socket, to: HistoryComponents.list_path(:charging, id, report.days, report.kind))}
   end
 
   def handle_event("select_range", %{"days" => days}, socket) do
-    car_id = socket.assigns.report.car && socket.assigns.report.car.id
+    report = socket.assigns.report
 
     {:noreply,
-     push_patch(socket, to: Routes.dashboard_path(socket, :charging, car: car_id, days: days))}
+     push_patch(socket,
+       to: HistoryComponents.list_path(:charging, report.car && report.car.id, days, report.kind)
+     )}
+  end
+
+  def handle_event("select_kind", %{"kind" => kind}, socket) do
+    report = socket.assigns.report
+
+    {:noreply,
+     push_patch(socket,
+       to: HistoryComponents.list_path(:charging, report.car && report.car.id, report.days, kind)
+     )}
   end
 
   def handle_event("edit_cost", %{"id" => id}, socket) do
-    selected = Enum.find(socket.assigns.report[:sessions] || [], &(to_string(&1.id) == id))
+    selected =
+      Enum.find(get_in(socket.assigns, [:report, :sessions]) || [], &(to_string(&1.id) == id))
+
     charge = selected && ChargeCosts.get(socket.assigns.current_user, selected.id)
 
     case charge do
@@ -107,7 +125,7 @@ defmodule TeslaMateWeb.DashboardLive.Charging do
 
         {:noreply,
          socket
-         |> reload_report()
+         |> BatteryRefresh.reload()
          |> assign(
            editing_charge: nil,
            cost_changeset: nil,
@@ -132,15 +150,9 @@ defmodule TeslaMateWeb.DashboardLive.Charging do
     {:noreply, cost_error(socket, "请先选择要修改的充电记录。")}
   end
 
-  defp reload_report(socket) do
-    report = socket.assigns.report
-    car_id = report.car && report.car.id
-    assign(socket, report: Fleet.charging(socket.assigns.current_user, car_id, report.days))
-  end
-
   defp cost_error(socket, message) do
     socket
-    |> reload_report()
+    |> BatteryRefresh.reload()
     |> assign(
       editing_charge: nil,
       cost_changeset: nil,

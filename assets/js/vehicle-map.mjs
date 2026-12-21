@@ -126,7 +126,7 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
   map.on("error", failed);
   if (AMap.Scale) map.addControl(new AMap.Scale());
   if (AMap.ToolBar) map.addControl(new AMap.ToolBar({ position: "LT" }));
-  let marker, route, start, end;
+  let marker, route, start, end, focus;
   return {
     render(points) {
       const coordinates = points.map(toGCJ02);
@@ -134,7 +134,7 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
         if (!route) {
           route = new AMap.Polyline({
             path: coordinates,
-            strokeColor: "#4f7cff",
+            strokeColor: "#078b78",
             strokeWeight: 5,
             strokeOpacity: 0.9,
           });
@@ -168,6 +168,20 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
         }
       }
     },
+    focus(point) {
+      if (!point) {
+        if (focus) map.remove(focus);
+        focus = null;
+        return;
+      }
+      const position = toGCJ02(point);
+      if (focus) focus.setPosition(position);
+      else {
+        focus = new AMap.Marker({position, title: "当前采样点", zIndex: 150,
+          content: '<span class="route-focus-marker"></span>', anchor: "center"});
+        map.add(focus);
+      }
+    },
     resize() {
       map.resize();
     },
@@ -175,6 +189,94 @@ export function createAMapAdapter(AMap, canvas, { mode, ready, failed }) {
       map.destroy();
     },
   };
+}
+
+// Local, approximate equirectangular projection for a route sketch when
+// the configured map provider cannot load. Coordinates never leave the page.
+function projectRoute(points) {
+  if (points.length < 2) return null;
+  const { latitude, longitude } = points[0];
+  const ratio = Math.cos((latitude * Math.PI) / 180);
+  const offset = (p) => [
+    (((p.longitude - longitude + 540) % 360) - 180) * ratio,
+    latitude - p.latitude,
+  ];
+  const offsets = points.map(offset);
+  const xs = offsets.map(([x]) => x);
+  const ys = offsets.map(([, y]) => y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const width = Math.max(...xs) - x0;
+  const height = Math.max(...ys) - y0;
+  if (!width && !height) return null;
+  const scale = Math.min(354 / width, 142 / height);
+  return (point) => {
+    const [x, y] = offset(point);
+    return [200 + (x - x0 - width / 2) * scale, 90 + (y - y0 - height / 2) * scale]
+      .map((value) => value.toFixed(1)).join(",");
+  };
+}
+
+export function routeSketch(points) {
+  const project = projectRoute(points);
+  return project ? points.map(project).join(" ") : "";
+}
+
+function localPreview(doc, points, mode) {
+  const project = mode === "route" && projectRoute(points);
+  const coordinates = project ? points.map(project).join(" ") : "";
+  const preview = doc.createElement("div");
+  preview.className = "vehicle-map__offline";
+  if (coordinates) {
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 400 180");
+    svg.setAttribute("aria-label", "行程轨迹示意图，无底图");
+    svg.setAttribute("role", "img");
+    const line = doc.createElementNS(svg.namespaceURI, "polyline");
+    line.setAttribute("points", coordinates);
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("stroke-linejoin", "round");
+    line.setAttribute("stroke-linecap", "round");
+    svg.append(line);
+    const path = coordinates.split(" ");
+    for (const [point, color] of [[path[0], "#058771"], [path.at(-1), "#ed8348"]]) {
+      const [x, y] = point.split(",");
+      const dot = doc.createElementNS(svg.namespaceURI, "circle");
+      dot.setAttribute("cx", x);
+      dot.setAttribute("cy", y);
+      dot.setAttribute("fill", color);
+      dot.setAttribute("stroke", "#ffffff");
+      dot.setAttribute("stroke-width", "2");
+      dot.setAttribute("r", "5");
+      svg.append(dot);
+    }
+    const current = doc.createElementNS(svg.namespaceURI, "circle");
+    current.setAttribute("fill", "#f5af42");
+    current.setAttribute("stroke", "#102e2a");
+    current.setAttribute("stroke-width", "2");
+    current.setAttribute("r", "6");
+    current.setAttribute("visibility", "hidden");
+    svg.append(current);
+    preview.focusPoint = (point) => {
+      current.setAttribute("visibility", point ? "visible" : "hidden");
+      if (point) {
+        const [x, y] = project(point).split(",");
+        current.setAttribute("cx", x);
+        current.setAttribute("cy", y);
+      }
+    };
+    preview.append(svg);
+  } else if (points.length) {
+    const pin = doc.createElement("i");
+    pin.className = "mdi mdi-map-marker-radius-outline";
+    const label = doc.createElement("span");
+    const {latitude, longitude} = points.at(-1);
+    label.textContent = latitude.toFixed(5) + "°, " + longitude.toFixed(5) + "°";
+    preview.append(pin, label);
+  }
+  return preview;
 }
 
 export function createVehicleMapHook(createLeaflet, dependencies = {}) {
@@ -199,6 +301,9 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
     mounted() {
       this.disposed = false;
       this.el.classList.add("vehicle-map");
+      this.fallback = doc.createElement("div");
+      this.fallback.className = "vehicle-map__fallback";
+      this.fallback.hidden = true;
       this.canvas = doc.createElement("div");
       this.canvas.className = "vehicle-map__canvas";
       this.canvas.setAttribute(
@@ -212,12 +317,10 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
       this.reload = doc.createElement("button");
       this.reload.type = "button";
       this.reload.className = "button is-small";
-      this.reload.textContent = "重新加载页面";
-      this.reload.onclick = () => win.location.reload();
+      this.reload.textContent = "重试地图";
+      this.reload.onclick = () => this.restart();
       this.status.append(this.statusText, this.reload);
-      this.el.replaceChildren(this.canvas, this.status);
-      this.showStatus("正在加载地图…");
-      this.abort = new AbortController();
+      this.el.replaceChildren(this.canvas, this.fallback, this.status);
       this.onTheme = () =>
         this.adapter?.setTheme?.(doc.documentElement.dataset.theme || "light");
       win.addEventListener("themechange", this.onTheme);
@@ -229,30 +332,58 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
         : null;
       if (this.resizeObserver) this.resizeObserver.observe(this.el);
       else win.addEventListener("resize", this.onResize);
-      this.loading = this.startMap(
-        fetchConfig,
-        loadSDK,
-        createLeaflet,
-        win,
-        doc,
-      );
+      if (this.el.dataset.mode === "route") {
+        this.routeFocus = ({detail}) => {
+          this.focusPoint = parseMapPoints(JSON.stringify([detail]))[0];
+          this.adapter?.focus?.(this.focusPoint);
+          this.fallback.firstChild?.focusPoint?.(this.focusPoint);
+        };
+        this.el.addEventListener?.("route-focus", this.routeFocus);
+      }
+      this.restart();
+    },
+
+    restart() {
+      if (this.disposed) return;
+      this.abort?.abort();
+      win.clearTimeout(this.timeout);
+      this.adapter?.destroy();
+      this.adapter = undefined;
+      this.canvas.replaceChildren();
+      this.lastPoints = null;
+      this.ready = false;
+      this.showStatus("正在加载地图…");
+      this.abort = new AbortController();
+      this.loading = this.startMap(this.abort);
+      return this.loading;
     },
 
     showStatus(message, error = false) {
+      this.failed = error;
+      const points = error ? parseMapPoints(this.el.dataset.points) : [];
+      this.fallback.hidden = !points.length;
+      if (points.length) {
+        const preview = localPreview(doc, points, this.el.dataset.mode);
+        preview.focusPoint?.(this.focusPoint);
+        this.fallback.replaceChildren(preview);
+      } else {
+        this.fallback.replaceChildren();
+      }
       this.status.hidden = !message;
       this.statusText.textContent = message;
       this.reload.hidden = !error;
     },
 
-    async startMap(fetchConfig, loadSDK, createLeaflet, win, doc) {
-      this.timeout = win.setTimeout(() => this.abort.abort(), 15000);
+    async startMap(controller) {
+      const current = () => !this.disposed && this.abort === controller;
+      this.timeout = win.setTimeout(() => controller.abort(), 15000);
       try {
-        const config = await fetchConfig(this.abort.signal);
+        const config = await fetchConfig(controller.signal);
+        if (!current()) return;
         win.clearTimeout(this.timeout);
-        if (this.disposed) return;
         const AMap =
           config.provider === "amap" ? await loadSDK(config, win, doc) : null;
-        if (this.disposed) return;
+        if (!current()) return;
         if (!["amap", "openstreetmap"].includes(config.provider))
           throw new Error("地图提供商配置无效");
         // LiveView refreshes data attributes on the hook element. Keep provider
@@ -262,16 +393,21 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
           theme: doc.documentElement.dataset.theme || "light",
           mode: this.el.dataset.mode,
           ready: () => {
-            if (!this.disposed) {
+            if (current()) {
               win.clearTimeout(this.timeout);
               this.ready = true;
               this.showStatus("");
             }
           },
           failed: () => {
-            if (!this.disposed) {
+            if (current() && !this.failed) {
+              win.clearTimeout(this.timeout);
               this.ready = false;
-              this.showStatus("地图加载失败，请检查网络或地图 Key 配置", true);
+              this.showStatus(
+                this.el.dataset.mode === "route" ? "底图未加载 · 轨迹示意" :
+                  this.el.dataset.mode === "point" ? "底图未加载 · 已保存坐标" : "底图加载失败",
+                true,
+              );
             }
           },
         };
@@ -281,31 +417,38 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
           : createLeaflet(this.canvas, options);
         this.updated();
       } catch (error) {
+        if (!current()) return;
         win.clearTimeout(this.timeout);
-        if (!this.disposed)
-          this.showStatus(
-            error.name === "AbortError"
-              ? "读取地图设置超时，请重新加载页面"
-              : error.message,
-            true,
-          );
+        this.showStatus(
+          error.name === "AbortError"
+            ? "读取地图设置超时，请重试"
+            : error.message,
+          true,
+        );
       }
     },
 
     updated() {
-      if (!this.adapter || this.lastPoints === this.el.dataset.points) return;
+      if (this.lastPoints === this.el.dataset.points) return;
       const points = parseMapPoints(this.el.dataset.points);
       if (!points.length) {
+        this.canvas.hidden = true;
+        this.lastPoints = null;
         this.showStatus("暂无有效的位置坐标");
         return;
       }
+      this.canvas.hidden = false;
+      if (this.failed) this.showStatus(this.statusText.textContent, true);
+      if (!this.adapter) return;
       this.lastPoints = this.el.dataset.points;
       this.adapter.render(points);
+      if (this.focusPoint) this.adapter.focus?.(this.focusPoint);
       if (this.ready) this.showStatus("");
     },
 
     destroyed() {
       this.disposed = true;
+      if (this.routeFocus) this.el.removeEventListener?.("route-focus", this.routeFocus);
       this.abort?.abort();
       win.clearTimeout(this.timeout);
       win.removeEventListener("themechange", this.onTheme);
@@ -313,6 +456,7 @@ export function createVehicleMapHook(createLeaflet, dependencies = {}) {
       win.removeEventListener("resize", this.onResize);
       this.adapter?.destroy();
       if (this.reload) this.reload.onclick = null;
+      this.fallback.replaceChildren();
     },
   };
 }

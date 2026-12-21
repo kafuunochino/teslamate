@@ -14,6 +14,8 @@ defmodule TeslaMateWeb.LineChart do
   attr :tone, :string, default: "blue"
   attr :empty, :string, default: "当前时间范围暂无数据"
   attr :note, :string, default: nil
+  attr :target, :string, default: nil
+  attr :playback, :boolean, default: false
 
   def chart(assigns) do
     chart = geometry(assigns.rows, assigns.max_gap, assigns.zero)
@@ -25,7 +27,17 @@ defmodule TeslaMateWeb.LineChart do
           short_label: short_label(point.period, assigns.period),
           formatted: format_number(point.value, assigns.precision) <> assigns.unit
         })
-        |> Map.delete(:period)
+        |> Map.take([
+          :x,
+          :y,
+          :value,
+          :time,
+          :label,
+          :short_label,
+          :formatted,
+          :latitude,
+          :longitude
+        ])
       end)
 
     assigns = assign(assigns, chart: chart, points: points, latest: List.last(points))
@@ -36,6 +48,7 @@ defmodule TeslaMateWeb.LineChart do
       class={["data-card", "line-chart", "line-chart--#{@tone}"]}
       phx-hook="LineChart"
       data-points={Jason.encode!(@points)}
+      data-map-target={@target}
     >
       <div class="data-card__header">
         <h2 id={@id <> "-title"}><%= @title %></h2>
@@ -94,6 +107,19 @@ defmodule TeslaMateWeb.LineChart do
             </span>
           </div>
         </div>
+        <div :if={@playback && length(@points) > 1} class="chart-playback">
+          <button data-chart-play type="button" aria-pressed="false">
+            <i class="mdi mdi-play"></i><span>回放</span>
+          </button>
+          <input
+            data-chart-seek
+            type="range"
+            aria-label="移动到采样点"
+            min="0"
+            max={length(@points) - 1}
+            value={length(@points) - 1}
+          />
+        </div>
         <p id={@id <> "-help"} class="line-chart__help">移动鼠标或触摸曲线查看数值 · 键盘 ← → 切换采样点</p>
       <% end %>
       <p :if={@note} class="line-chart__note"><%= @note %></p>
@@ -119,8 +145,8 @@ defmodule TeslaMateWeb.LineChart do
     low = if zero, do: min(minimum, 0), else: minimum
     high = if zero, do: max(maximum, 0), else: maximum
     padding = if high == low, do: max(abs(high) * 0.05, 1), else: (high - low) * 0.1
-    low = low - padding
-    high = high + padding
+    low = if zero && low == 0, do: 0.0, else: low - padding
+    high = if zero && high == 0 && low < 0, do: 0.0, else: high + padding
     start = if rows == [], do: 0, else: hd(rows).time
     finish = if rows == [], do: 0, else: List.last(rows).time
 
@@ -134,7 +160,8 @@ defmodule TeslaMateWeb.LineChart do
           point = Map.merge(row, %{x: Float.round(x, 2), y: Float.round(y, 2)})
 
           part =
-            if previous && row.time - previous.time <= max_gap do
+            if previous && row[:segment] == previous[:segment] &&
+                 row.time - previous.time <= max_gap do
               middle = Float.round((previous.x + point.x) / 2, 2)
               # Horizontal controls keep the curve inside the two measured values.
               "C#{middle} #{previous.y} #{middle} #{point.y} #{point.x} #{point.y}"

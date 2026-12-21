@@ -1,5 +1,6 @@
 defmodule TeslaMateWeb.ChargingHistory do
   use Phoenix.Component
+  alias TeslaMateWeb.HistoryComponents
   use PhoenixHTMLHelpers
   import TeslaMateWeb.ErrorHelpers
   import TeslaMateWeb.PlatformComponents
@@ -11,7 +12,7 @@ defmodule TeslaMateWeb.ChargingHistory do
 
   def history(assigns) do
     ~H"""
-    <.range_picker days={@report.days} />
+    <HistoryComponents.filters view={:charging} report={@report} />
 
     <p
       :if={@cost_notice}
@@ -22,11 +23,12 @@ defmodule TeslaMateWeb.ChargingHistory do
       <%= @cost_notice.message %>
     </p>
 
-    <% average_cost = divide(@report.stats.cost, @report.stats.priced_energy_added) %>
+    <% average_cost = divide(@report.stats.paired_cost, @report.stats.priced_energy_added) %>
     <section class="metrics-grid">
       <.metric_card
         title="充电次数"
         value={"#{@report.stats.count} 次"}
+        hint={"快充 #{@report.stats.fast_count} · 非快充 #{@report.stats.regular_count} · 未知 #{@report.stats.unknown_count}"}
         icon="ev-station"
         tone="blue"
       />
@@ -53,7 +55,7 @@ defmodule TeslaMateWeb.ChargingHistory do
       />
       <.metric_card
         title="平均每度成本"
-        hint="按有费用记录的充入电量计算"
+        hint={"按 #{@report.stats.paired_count} 次有费用记录且充入量为正的会话计算"}
         value={if average_cost, do: "#{money(average_cost)}/kWh", else: "—"}
         icon="cash-clock"
         tone="cyan"
@@ -64,37 +66,52 @@ defmodule TeslaMateWeb.ChargingHistory do
         icon="timer-outline"
         tone="slate"
       />
-    </section>
-
-    <section class="metrics-grid">
       <.metric_card
-        title="交流充电输入与入电池差额"
+        title="交流输入与入电池差额"
         value={energy(@report.stats.loss_kwh, 2)}
         icon="lightning-bolt-circle"
         tone="amber"
         hint={"仅统计 #{@report.stats.loss_count} 次两侧时间对齐的官方采样；包含充电转换与辅助耗电"}
       />
     </section>
-    <p class="trip-energy-note">
+    <details class="trip-energy-note">
+      <summary>关于遥测、估算和充电差额</summary>
       能量优先采用本次会话的官方遥测。两侧完整采样不足、计数器重置或时间不一致时不计算损耗；原有会话数据作为补充并注明来源。
       该差额不等同于电池容量衰减。
-    </p>
-    <TeslaMateWeb.LineChart.chart
-      id="charging-energy-chart"
-      title="充电日充入电量"
-      rows={@report.daily_energy}
-      max_gap={86_400}
-      note="按北京时间的充电开始日期汇总，与下方会话的充入电量一致；跨日会话归入开始日期。无记录日期留空，曲线只连接相邻的充电日。"
-      zero
-      unit=" kWh"
-    />
+    </details>
+    <div class="history-trends">
+      <TeslaMateWeb.LineChart.chart
+        id="charging-energy-chart"
+        title="充电日充入电量"
+        rows={@report.daily_energy}
+        max_gap={86_400}
+        note="按北京时间的充电开始日期汇总，与下方会话的充入电量一致；跨日会话归入开始日期。无记录日期留空，曲线只连接相邻的充电日。"
+        zero
+        unit=" kWh"
+      />
 
-    <div class="content-grid content-grid--wide">
-      <section class="data-card table-card">
+      <section class="data-card ranking-card">
+        <div class="data-card__header">
+          <h2>常用充电地点</h2>
+        </div>
+        <div :if={@report.stations == []} class="empty-inline">暂无站点统计</div>
+        <ol>
+          <li :for={{station, index} <- Enum.with_index(@report.stations, 1)}>
+            <span class="rank"><%= index %></span>
+            <span>
+              <strong><%= station.label %></strong><small><%= energy(station.energy) %> · <%= if station.cost_count > 0, do: money(station.cost), else: "费用待补充" %></small>
+            </span>
+            <b><%= station.count %> 次</b>
+          </li>
+        </ol>
+      </section>
+    </div>
+    <div class="history-table">
+      <section id="charge-list" class="data-card table-card">
         <div class="data-card__header">
           <h2>充电会话</h2>
           <span>
-            <%= length(@report.sessions) %> 条 · <%= @report.stats.count - @report.stats.cost_count %> 次费用待补充
+            共 <%= @report.stats.count %> 条 · <%= @report.stats.unpriced_count %> 次费用待补充
           </span>
         </div>
         <div :if={@report.sessions == []} class="empty-inline">该时间范围暂无充电记录</div>
@@ -119,10 +136,14 @@ defmodule TeslaMateWeb.ChargingHistory do
                   <td data-label="开始时间"><%= date_time(session.start_date) %></td>
                   <td data-label="位置">
                     <%= location_label(session.geofence || session.address) %>
+                    <small class="energy-source">
+                      <%= HistoryComponents.charge_type(session.fast_charger) %>
+                    </small>
                   </td>
                   <td data-label="电量变化">
-                    <%= session.start_battery_level || "—" %>% → <%= session.end_battery_level ||
-                      "—" %>%
+                    <%= HistoryComponents.level(session.start_battery_level) %> → <%= HistoryComponents.level(
+                      session.end_battery_level
+                    ) %>
                   </td>
                   <td data-label="充入">
                     <%= energy(session.charge_energy_added, 2) %>
@@ -155,6 +176,12 @@ defmodule TeslaMateWeb.ChargingHistory do
                     </span>
                   </td>
                   <td data-label="操作">
+                    <.link
+                      class="table-action"
+                      navigate={HistoryComponents.detail_path(:charging, session.id, @report)}
+                    >
+                      充电详情
+                    </.link>
                     <button
                       id={"charge-cost-edit-#{session.id}"}
                       class="charge-cost-edit"
@@ -223,22 +250,7 @@ defmodule TeslaMateWeb.ChargingHistory do
             </tbody>
           </table>
         </div>
-      </section>
-
-      <section class="data-card ranking-card">
-        <div class="data-card__header">
-          <h2>常用充电地点</h2>
-        </div>
-        <div :if={@report.stations == []} class="empty-inline">暂无站点统计</div>
-        <ol>
-          <li :for={{station, index} <- Enum.with_index(@report.stations, 1)}>
-            <span class="rank"><%= index %></span>
-            <span>
-              <strong><%= station.label %></strong><small><%= energy(station.energy) %> · <%= if station.cost_count > 0, do: money(station.cost), else: "费用待补充" %></small>
-            </span>
-            <b><%= station.count %> 次</b>
-          </li>
-        </ol>
+        <HistoryComponents.pagination view={:charging} report={@report} />
       </section>
     </div>
     """

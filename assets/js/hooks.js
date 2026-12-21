@@ -1,4 +1,5 @@
 export { LineChart } from "./line-chart.mjs";
+import { watchDashboard } from "./reading-position.mjs";
 import { createVehicleMapHook } from "./vehicle-map.mjs";
 import {
   createGeoFenceMapHook,
@@ -345,7 +346,7 @@ function createLeafletVehicleMap(canvas, { theme, mode, ready, failed }) {
     if (!loaded) failed();
   });
   tiles.addTo(map);
-  let marker, route, start, end;
+  let marker, route, start, end, focus;
   const setTheme = (value) =>
     canvas.classList.toggle("vehicle-map--osm-dark", value === "dark");
   setTheme(theme);
@@ -355,7 +356,7 @@ function createLeafletVehicleMap(canvas, { theme, mode, ready, failed }) {
       if (mode === "route" && coordinates.length > 1) {
         if (!route) {
           route = new Polyline(coordinates, {
-            color: "#4f7cff",
+            color: "#078b78",
             opacity: 0.9,
             weight: 5,
           }).addTo(map);
@@ -375,6 +376,19 @@ function createLeafletVehicleMap(canvas, { theme, mode, ready, failed }) {
         if (!map.getBounds().contains(coordinates[0]))
           map.panTo(coordinates[0], { animate: false });
       }
+    },
+    focus(point) {
+      if (!point) {
+        focus?.remove();
+        focus = null;
+        return;
+      }
+      const position = [point.latitude, point.longitude];
+      if (focus) focus.setLatLng(position);
+      else focus = new CircleMarker(position, {
+        radius: 8, color: "#102e2a", weight: 3, fillColor: "#f5af42", fillOpacity: 1,
+        interactive: false,
+      }).addTo(map);
     },
     setTheme,
     resize() {
@@ -477,13 +491,31 @@ export const ThemeSelector = {
   },
 };
 
+export const VehiclePicker = {
+  mounted() {
+    window.dispatchEvent(new Event("vehicle-selected"));
+  },
+  updated() {
+    window.dispatchEvent(new Event("vehicle-selected"));
+  },
+};
+
 export const DrivingDashboard = {
   mounted() {
+    this.position = watchDashboard(this, window);
     this.onVisibility = () => {
       this.pushEvent("visibility", { visible: !document.hidden });
     };
     document.addEventListener("visibilitychange", this.onVisibility);
     if (document.hidden) this.onVisibility();
+  },
+
+  beforeUpdate() {
+    this.position.beforeUpdate();
+  },
+
+  updated() {
+    this.position.updated();
   },
 
   disconnected() {
@@ -496,8 +528,50 @@ export const DrivingDashboard = {
   },
 
   destroyed() {
+    this.position.destroy();
     document.removeEventListener("visibilitychange", this.onVisibility);
   },
 };
 
 export const DrivingMap = createVehicleMapHook(createLeafletVehicleMap);
+
+// The readout is purely local. Pointer/keyboard exploration neither refreshes
+// the report nor changes the scroll position or navigation history.
+export const DistanceHistory = {
+  mounted() {
+    this.readout = this.el.querySelector("[data-bar-readout]");
+    this.defaultText = this.readout.textContent;
+    this.select = (event) => {
+      const bar = event.target.closest("[data-day]");
+      if (!bar || bar === this.active) return;
+      this.active?.classList.remove("is-selected");
+      this.active = bar;
+      bar.classList.add("is-selected");
+      this.readout.textContent = bar.getAttribute("aria-label");
+    };
+    this.reset = () => {
+      if (this.el.contains(document.activeElement)) return;
+      this.active?.classList.remove("is-selected");
+      this.active = null;
+      this.readout.textContent = this.defaultText;
+    };
+    for (const name of ["focusin", "pointerover", "click"])
+      this.el.addEventListener(name, this.select);
+    this.el.addEventListener("pointerleave", this.reset);
+  },
+  updated() {
+    const target = this.el.querySelector("[data-bar-readout]");
+    if (target !== this.readout || !this.active || target.textContent !== this.active.getAttribute("aria-label"))
+      this.defaultText = target.textContent;
+    this.readout = target;
+    if (this.active?.isConnected) {
+      this.active.classList.add("is-selected");
+      this.readout.textContent = this.active.getAttribute("aria-label");
+    }
+  },
+  destroyed() {
+    for (const name of ["focusin", "pointerover", "click"])
+      this.el.removeEventListener(name, this.select);
+    this.el.removeEventListener("pointerleave", this.reset);
+  },
+};

@@ -1,135 +1,301 @@
-<div class="platform-page">
+<div
+  id="analysis-dashboard"
+  data-keep-scroll
+  class="platform-page analysis-page"
+  phx-hook="DrivingDashboard"
+>
   <header class="page-heading">
     <div>
-      <p class="page-kicker">习惯与建议</p>
       <h1>综合分析</h1>
-      <p>根据已记录的行程和充电数据，生成透明、可解释的统计评分。</p>
+      <p>对比相邻两个时段，查看出行规律、能耗与补能成本。</p>
     </div>
     <.vehicle_picker :if={@report.cars != []} cars={@report.cars} current_car={@report.car} />
   </header>
-
+  <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
   <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
 
   <%= if @report.car do %>
-    <.range_picker days={@report.days} />
-
-    <section class="score-grid">
-      <.score_card
-        label="综合数据评分"
-        value={@report.scores.overall}
-        hint="由能效、用车与充电三个维度平均"
+    <% drive = @report.drive %>
+    <% charging = @report.charging %>
+    <% prior = @report.previous %>
+    <% car = @report.car.id %>
+    <% tariff = divide(charging.paired_cost, charging.priced_energy_added) %>
+    <div class="report-toolbar">
+      <.range_picker days={@report.days} />
+      <span class="analysis-basis">
+        <i class="mdi mdi-calendar-range"></i>
+        最近 <%= @report.days %> 天与此前 <%= @report.days %> 天 · 北京时间
+      </span>
+    </div>
+    <section class="metrics-grid" id="usage-comparison">
+      <.metric_card
+        title="行驶里程"
+        value={distance(drive.distance)}
+        icon="map-marker-distance"
+        tone="green"
+        hint={change(drive.distance, prior.drive.distance, prior.drive.count)}
       />
-      <.score_card
-        label="能效表现"
-        value={@report.scores.efficiency}
-        hint={"与行程轨迹相同口径：#{@report.drive.official_count} / #{@report.drive.energy_count} 程使用官方电池采样"}
+      <.metric_card
+        title="行程次数"
+        value={"#{drive.count} 次"}
+        icon="routes"
+        tone="blue"
+        hint={change(drive.count, prior.drive.count, prior.drive.count)}
       />
-      <.score_card
-        label="用车模式"
-        value={@report.scores.usage}
-        hint="关注短途与深夜出行比例"
+      <.metric_card
+        title="充入电量"
+        value={energy(charging.energy)}
+        icon="lightning-bolt"
+        tone="amber"
+        hint={change(charging.energy, prior.charging.energy_added, prior.charging.count)}
       />
-      <.score_card
-        label="充电习惯"
-        value={@report.scores.charging}
-        hint="关注结束电量与低电量补能比例"
+      <.metric_card
+        title="已记录费用"
+        value={if charging.cost_count > 0, do: money(charging.cost), else: "—"}
+        icon="wallet-outline"
+        tone="violet"
+        hint={"本期 #{charging.cost_count}/#{charging.count} 笔 · 上期 #{if prior.charging.cost_count > 0, do: money(prior.charging.cost), else: "未记账"}"}
       />
     </section>
 
-    <div class="analysis-disclaimer">
-      <i class="mdi mdi-information-outline"></i> 评分只用于帮助理解历史数据，不代表驾驶安全评级、车辆诊断或官方电池健康报告。
+    <div class="usage-grid">
+      <section class="data-card departures" id="departures" phx-hook="DistanceHistory">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">每格 2 小时</p>
+            <h2>出发时段</h2>
+          </div>
+          <span class="heat-legend">少 <i :for={i <- 0..5} class={"heat-#{i}"}></i> 多</span>
+        </div>
+        <div class="departure-grid" role="group" aria-label="每周出发次数分布">
+          <div class="departure-row departure-axis" aria-hidden="true">
+            <span></span><span :for={h <- 0..22//2}><%= hour(h) %></span>
+          </div>
+          <div :for={row <- drive.heatmap} class="departure-row">
+            <span><%= weekday(hd(row).weekday) %></span>
+            <button
+              :for={bin <- row}
+              type="button"
+              class={"heat-#{bin.intensity}"}
+              data-day={"#{bin.weekday}-#{bin.hour}"}
+              aria-label={time_label(bin)}
+              tabindex={if bin.count > 0, do: 0, else: -1}
+            >
+              <span :if={bin.count > 0}><%= bin.count %></span>
+            </button>
+          </div>
+        </div>
+        <div class="departure-readout" data-bar-readout aria-live="polite">
+          <%= if drive.busiest,
+            do: "里程最多的一天 · #{drive.busiest.date} · #{distance(drive.busiest.distance)}",
+            else: "此时段还没有行程记录" %>
+        </div>
+      </section>
+      <section class="data-card distribution" id="trip-distribution">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">每组平均能耗</p>
+            <h2>行程分布</h2>
+          </div>
+          <div class="series-options" role="group" aria-label="分组方式">
+            <button
+              :for={{key, label} <- [{"length", "里程"}, {"temperature", "气温"}]}
+              type="button"
+              phx-click="breakdown"
+              phx-value-by={key}
+              aria-pressed={to_string(key == @breakdown)}
+            >
+              <%= label %>
+            </button>
+          </div>
+        </div>
+        <% by_distance = @breakdown == "length" %>
+        <% rows = if by_distance, do: drive.lengths, else: drive.temperatures %>
+        <div class="distribution-list">
+          <div :for={bin <- rows} class="distribution-row">
+            <strong><%= bin.label %> <%= if by_distance, do: "km", else: "°C" %></strong>
+            <span><%= bin.count %> 次</span>
+            <b><%= consumption(bin.consumption) %></b>
+            <div><i style={"width: #{(bin.ratio || 0) * 100}%"}></i></div>
+          </div>
+        </div>
+        <p class="session-chart__note">
+          色条表示行程次数占比。<%= if by_distance, do: "按单程距离分组。", else: "按每程车外均温分组，未采集温度的行程不参与。" %>平均能耗按有效里程加权。
+        </p>
+      </section>
     </div>
 
     <section class="metrics-grid">
       <.metric_card
         title="活跃天数"
-        value={"#{@report.drive.active_days || 0} 天"}
+        value={"#{drive.active_days} 天"}
         icon="calendar-check"
-        tone="blue"
+        hint={"驾驶时长 · #{duration(drive.duration_min)}"}
       />
       <.metric_card
         title="平均单程"
-        value={distance(@report.drive.average_trip)}
+        value={distance(drive.average_trip)}
         icon="map-marker-distance"
         tone="green"
-      />
-      <.metric_card
-        title="平均速度"
-        value={
-          if @report.drive.average_speed,
-            do: "#{format_number(@report.drive.average_speed, 1)} km/h",
-            else: "—"
-        }
-        icon="speedometer"
-        tone="violet"
+        hint={"平均速度 · #{if drive.average_speed, do: format_number(drive.average_speed, 1) <> " km/h", else: "—"}"}
       />
       <.metric_card
         title="平均能耗"
-        hint={
-          TeslaMate.TripEnergy.summary_label(
-            @report.drive.official_count,
-            @report.drive.energy_count
-          )
-        }
-        value={
-          if @report.drive.consumption_wh_km,
-            do: "#{format_number(@report.drive.consumption_wh_km, 0)} Wh/km",
-            else: "—"
-        }
+        value={consumption(drive.consumption_wh_km)}
         icon="leaf"
         tone="amber"
+        hint={"有能量数据 · #{drive.energy_count}/#{drive.count} 程"}
       />
       <.metric_card
         title="净耗电量"
-        value={energy(@report.drive.energy_kwh, 2)}
-        hint={
-          TeslaMate.TripEnergy.summary_label(
-            @report.drive.official_count,
-            @report.drive.energy_count
-          )
-        }
+        value={energy(drive.energy_kwh, 2)}
         icon="battery-minus-outline"
         tone="cyan"
-      />
-      <.metric_card
-        title="短途占比"
-        value={ratio_percentage(@report.drive.short_trip_ratio)}
-        icon="map-marker-radius"
-        tone="cyan"
-      />
-      <.metric_card
-        title="夜间出行"
-        value={ratio_percentage(@report.drive.night_trip_ratio)}
-        icon="weather-night"
-        tone="slate"
+        hint={TeslaMate.TripEnergy.summary_label(drive.official_count, drive.energy_count)}
       />
     </section>
 
+    <div class="content-grid analysis-pair">
+      <section class="data-card" id="driving-patterns">
+        <div class="data-card__header">
+          <h2>出行习惯</h2>
+          <.link navigate={~p"/trips?car=#{car}&days=#{@report.days}"}>查看行程 ↗</.link>
+        </div>
+        <div class="pattern-list">
+          <.link
+            :for={
+              {key, label, value, hint} <- [
+                {"short", "短途", drive.short_trip_ratio, "不足 5 km"},
+                {"long", "长途", drive.long_trip_ratio, "至少 100 km"},
+                {"night", "夜间出发", drive.night_trip_ratio, "22–06 时"},
+                {"weekend", "周末出发", drive.weekend_ratio, "周六、周日"}
+              ]
+            }
+            navigate={~p"/trips?car=#{car}&days=#{@report.days}&kind=#{key}"}
+          >
+            <div><%= label %><small><%= hint %></small></div>
+            <strong><%= ratio_percentage(value) %> <i class="mdi mdi-chevron-right"></i></strong>
+          </.link>
+        </div>
+      </section>
+      <section class="data-card" id="charging-patterns">
+        <div class="data-card__header">
+          <h2>充电习惯</h2>
+          <.link navigate={~p"/charging?car=#{car}&days=#{@report.days}"}>查看充电 ↗</.link>
+        </div>
+        <dl class="session-rows">
+          <div>
+            <dt>平均起止电量</dt>
+            <dd>
+              <%= percentage(charging.average_start_level) %> → <%= percentage(
+                charging.average_end_level
+              ) %>
+            </dd>
+          </div>
+          <div>
+            <dt>低于 15% 开始</dt>
+            <dd>
+              <%= ratio_percentage(charging.low_start_ratio) %>
+              <small>· <%= charging.start_count %> 次有效</small>
+            </dd>
+          </div>
+          <div>
+            <dt>夜间开始</dt>
+            <dd>
+              <%= ratio_percentage(charging.night_ratio) %>
+              <small>· 快充共 <%= charging.fast_count %> 次</small>
+            </dd>
+          </div>
+          <div>
+            <dt>平均每度成本</dt>
+            <dd><%= money(tariff) %> <small>· <%= charging.paired_count %> 次可计算</small></dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+    <TeslaMateWeb.LineChart.chart
+      id="monthly-distance-chart"
+      title="月度行驶里程"
+      rows={@report.monthly_distance}
+      period="month"
+      max_gap={31 * 86_400}
+      note="只汇总所选时段内的里程。首尾两月可能只涵盖部分日期，没有记录的月份留空。"
+      zero
+      unit=" km"
+    />
+
+    <div class="content-grid analysis-pair">
+      <section
+        :for={{title, rows} <- [{"常去目的地", @report.destinations}, {"常用充电地点", @report.stations}]}
+        class="data-card ranking-card"
+      >
+        <div class="data-card__header">
+          <h2><%= title %></h2>
+          <span>按次数排名</span>
+        </div>
+        <div :if={rows == []} class="empty-inline">暂无可统计的地点</div>
+        <ol>
+          <li :for={{row, index} <- Enum.with_index(rows, 1)}>
+            <span class="rank"><%= index %></span>
+            <span>
+              <strong><%= row.label || "未知位置" %></strong>
+              <small>
+                <%= if Map.has_key?(row, :distance),
+                  do: distance(row.distance),
+                  else: energy(row.energy) %>
+              </small>
+            </span>
+            <b><%= row.count %> 次</b>
+          </li>
+        </ol>
+      </section>
+    </div>
     <section class="data-card recommendations-card">
       <div class="data-card__header">
-        <div>
-          <p class="section-kicker">基于规则生成</p>
-          <h2>用车建议</h2>
-        </div>
+        <h2>用车建议</h2>
+        <.link
+          :if={charging.unpriced_count > 0}
+          navigate={~p"/charging?car=#{car}&days=#{@report.days}&kind=unpriced"}
+        >
+          补充费用 ↗
+        </.link>
       </div>
-      <div :if={@report.recommendations == []} class="empty-inline">数据量暂不足以生成建议</div>
-      <ul>
+      <div :if={@report.recommendations == []} class="empty-inline">此时段暂无额外建议</div>
+      <ul :if={@report.recommendations != []}>
         <li :for={recommendation <- @report.recommendations}>
           <span><i class="mdi mdi-lightbulb-on-outline"></i></span>
           <p><%= recommendation %></p>
         </li>
       </ul>
     </section>
-
-    <TeslaMateWeb.LineChart.chart
-      id="monthly-distance-chart"
-      title="月度行驶里程"
-      rows={@report.monthly_distance}
-      period="month"
-      max_gap={366 * 86_400}
-      note="按有记录的月份连接趋势，选点数值为当月统计；未记录月份不补零。"
-      zero
-      unit=" km"
-    />
+    <section class="score-grid">
+      <.score_card
+        label="综合参考分"
+        value={@report.scores.overall}
+        hint="取有数据的维度平均值"
+      />
+      <.score_card
+        label="能效表现"
+        value={@report.scores.efficiency}
+        hint="按平均能耗计算，受车型与路况影响"
+      />
+      <.score_card
+        label="用车模式"
+        value={@report.scores.usage}
+        hint="考虑短途与夜间出发的比例"
+      />
+      <.score_card
+        label="补能习惯"
+        value={@report.scores.charging}
+        hint={if @report.car.settings.lfp_battery, do: "已标记 LFP，跳过此项", else: "只参考低电量开始充电的比例"}
+      />
+    </section>
+    <details class="analysis-method">
+      <summary>参考分如何计算</summary>
+      <p>
+        能效基准为 112 分，每超过 140 Wh/km 一单位扣 0.32 分，取 35 至 100 分。用车模式从 100 分扣除短途占比 × 18 和夜间占比 × 8。补能从 100 分扣除低于 15% 开始充电的占比 × 10。各项取整，缺失项跳过。
+      </p>
+      <p>仅供个人回顾，不代表驾驶安全评级、车辆诊断或官方电池健康结论。不同电池的充电要求以车辆提示为准。</p>
+    </details>
   <% end %>
 </div>

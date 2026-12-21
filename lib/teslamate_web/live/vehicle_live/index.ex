@@ -5,7 +5,8 @@ defmodule TeslaMateWeb.VehicleLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, load(socket, claim_error: nil)}
+    {:ok,
+     socket |> load(claim_error: nil) |> TeslaMateWeb.VisibleRefresh.attach(&load(&1, []), 15_000)}
   end
 
   @impl true
@@ -39,13 +40,7 @@ defmodule TeslaMateWeb.VehicleLive.Index do
   end
 
   defp load(socket, extra) do
-    cars = Accounts.list_accessible_cars(socket.assigns.current_user)
-
-    reports =
-      Map.new(cars, fn car ->
-        report = Fleet.home(socket.assigns.current_user, car.id)
-        {car.id, report}
-      end)
+    %{cars: cars, reports: reports} = Fleet.vehicles(socket.assigns.current_user)
 
     assign(
       socket,

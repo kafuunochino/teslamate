@@ -7,6 +7,19 @@ export function nearestPoint(points, x) {
   );
 }
 
+// Playback follows the measured timeline, including gaps, at a compressed
+// rate. Pointer, keyboard and scrubbing always take priority over playback.
+export function playbackIndex(points, time) {
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (points[mid].time <= time) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 export const LineChart = {
   mounted() {
     this.renderChart();
@@ -36,8 +49,30 @@ export const LineChart = {
     const tooltip = this.el.querySelector("[data-chart-tooltip]");
     const tooltipLabel = this.el.querySelector("[data-tooltip-label]");
     const tooltipValue = this.el.querySelector("[data-tooltip-value]");
+    const play = this.el.querySelector("[data-chart-play]");
+    const seek = this.el.querySelector("[data-chart-seek]");
+    const doc = this.el.ownerDocument;
+    const target = this.el.dataset.mapTarget;
+    const win = doc?.defaultView;
+    let frame = null;
     let selected = points.findIndex((point) => point.time === this.chartTime);
+    if (selected < 0 && seek && this.chartTime != null)
+      selected = playbackIndex(points, this.chartTime);
     if (selected < 0 || this.chartFollowLatest) selected = points.length - 1;
+
+    const playing = (active) => {
+      if (!play) return;
+      play.setAttribute("aria-pressed", String(active));
+      play.querySelector("span").textContent = active ? "暂停" : "回放";
+      play.querySelector("i").className = active ? "mdi mdi-pause" : "mdi mdi-play";
+      this.el.querySelector(".line-chart__readout").setAttribute("aria-live", active ? "off" : "polite");
+    };
+    const stop = () => {
+      if (frame === null) return;
+      win.cancelAnimationFrame(frame);
+      frame = null;
+      playing(false);
+    };
 
     const select = (index, showTooltip = true) => {
       selected = Math.max(0, Math.min(points.length - 1, index));
@@ -54,6 +89,34 @@ export const LineChart = {
       guide.setAttribute("x2", point.x);
       tooltip.style.left = `clamp(78px, ${(point.x / 720) * 100}%, calc(100% - 78px))`;
       tooltip.hidden = !showTooltip;
+      if (seek) {
+        seek.value = selected;
+        seek.setAttribute("aria-valuetext", point.label + " · " + point.formatted);
+      }
+      if (target) doc.getElementById(target)?.dispatchEvent(
+        new win.CustomEvent("route-focus", {detail: point}),
+      );
+    };
+    const toggle = () => {
+      if (frame !== null) return stop();
+      if (selected === points.length - 1) select(0, false);
+      const start = win.performance.now();
+      const from = points[selected].time;
+      const span = points.at(-1).time - points[0].time;
+      const duration = Math.max(5, Math.min(points.length / 4, 45));
+      const step = (time) => {
+        const targetTime = from + ((time - start) / 1000) * (span / duration);
+        const index = playbackIndex(points, targetTime);
+        if (index !== selected) select(index, false);
+        if (selected === points.length - 1) return stop();
+        frame = win.requestAnimationFrame(step);
+      };
+      playing(true);
+      frame = win.requestAnimationFrame(step);
+    };
+    const scrub = () => {
+      stop();
+      select(Number(seek.value), false);
     };
     const pointer = (event) => {
       // Let vertical touch gestures continue to scroll the page normally.
@@ -63,6 +126,7 @@ export const LineChart = {
         !event.buttons
       )
         return;
+      stop();
       const rect = plot.getBoundingClientRect();
       if (rect.width > 0)
         select(
@@ -84,6 +148,7 @@ export const LineChart = {
       }[event.key];
       if (next !== undefined) {
         event.preventDefault();
+        stop();
         select(next);
       } else if (event.key === "Escape") hide();
     };
@@ -97,7 +162,14 @@ export const LineChart = {
     };
     for (const [name, listener] of Object.entries(events))
       plot.addEventListener(name, listener);
+    play?.addEventListener("click", toggle);
+    seek?.addEventListener("input", scrub);
+    if (play) doc.addEventListener("visibilitychange", stop);
     this.removeChartListeners = () => {
+      stop();
+      play?.removeEventListener("click", toggle);
+      seek?.removeEventListener("input", scrub);
+      if (play) doc.removeEventListener("visibilitychange", stop);
       for (const [name, listener] of Object.entries(events))
         plot.removeEventListener(name, listener);
     };

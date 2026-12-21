@@ -271,13 +271,13 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
       if (sdk.CircleEditor && sdk.Geocoder) return sdk;
       await new Promise((resolve, reject) => {
         const timer = win.setTimeout(
-          () => reject(new Error("地图编辑工具加载超时，请重新加载页面")),
+          () => reject(new Error("地图编辑工具加载超时，请重试地图")),
           15000,
         );
         sdk.plugin(["AMap.CircleEditor", "AMap.Geocoder"], () => {
           win.clearTimeout(timer);
           if (sdk.CircleEditor && sdk.Geocoder) resolve();
-          else reject(new Error("地图编辑工具加载失败，请重新加载页面"));
+          else reject(new Error("地图编辑工具加载失败，请重试地图"));
         });
       });
       return sdk;
@@ -314,6 +314,18 @@ export function createGeoFenceMapHook(createLeaflet, dependencies = {}) {
       this.searchButton.disabled = true;
       this.searchSequence = 0;
       base.mounted.call(this);
+    },
+
+    restart() {
+      // Keep the form and its unsaved coordinates, discard the old map
+      // instance and any outstanding search callbacks.
+      this.searchSequence++;
+      this.searching = false;
+      this.searchButton.disabled = true;
+      this.lastGeometry = null;
+      this.results.replaceChildren();
+      this.searchStatus.textContent = "";
+      return base.restart.call(this);
     },
 
     geometry() {

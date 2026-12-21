@@ -1,87 +1,198 @@
-<div class="platform-page">
+<div
+  id="home-dashboard"
+  class="platform-page"
+  phx-hook="DrivingDashboard"
+  data-keep-scroll
+  data-read-error={@refresh_error}
+>
+  <div class="drive-disconnected" role="status">连接已中断，正在重连。下方为最近记录。</div>
+  <p :if={@refresh_error} class="drive-notice" role="status">数据暂时无法读取，正在重试。</p>
   <header class="page-heading">
     <div>
-      <p class="page-kicker">车辆数据中心</p>
       <h1>首页总览</h1>
-      <p>实时状态与最近 30 天关键数据集中呈现。</p>
+      <p>最近 30 天的行程、充电和车辆状态</p>
     </div>
-    <.vehicle_picker :if={@report.cars != []} cars={@report.cars} current_car={@report.car} />
+    <div class="drive-controls">
+      <.vehicle_picker :if={@report.cars != []} cars={@report.cars} current_car={@report.car} />
+      <button
+        id="home-refresh-now"
+        type="button"
+        class="button refresh-button"
+        phx-click="refresh"
+        aria-label="刷新已有数据"
+        title="刷新已有数据"
+      >
+        <i class="mdi mdi-refresh" aria-hidden="true"></i>
+      </button>
+    </div>
   </header>
 
-  <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
+  <.no_vehicle
+    :if={!@refresh_error && !@report.car}
+    admin={TeslaMate.Accounts.admin?(@current_user)}
+  />
 
   <%= if @report.car do %>
     <% live = @report.live %>
-    <% position = @report.position %>
-    <% battery = (live && live.battery_level) || (position && position.battery_level) %>
-    <% range =
-      (live && live.rated_battery_range_km) || (position && position.rated_battery_range_km) %>
-    <% odometer = (live && live.odometer) || (position && position.odometer) %>
-    <% elevation = (live && live.elevation) || (position && position.elevation) %>
-    <% latitude = (live && live.latitude) || (position && position.latitude) %>
-    <% longitude = (live && live.longitude) || (position && position.longitude) %>
-
-    <section class="vehicle-hero">
+    <% car = @report.car %>
+    <% battery = snapshot_value(@report, :battery_level) %>
+    <% range = snapshot_value(@report, :rated_battery_range_km) %>
+    <% latitude = snapshot_value(@report, :latitude) %>
+    <% longitude = snapshot_value(@report, :longitude) %>
+    <% fresh = snapshot_fresh?(@report, @refreshed_at) %>
+    <% trend = history(@report) %>
+    <% signals = switches(@report) %>
+    <% pressures = @report.pressures %>
+    <section class="vehicle-hero" aria-label="车辆概况">
+      <div class="alpine-road" aria-hidden="true"></div>
+      <div class="touring-car" aria-hidden="true"></div>
       <div class="vehicle-hero__identity">
-        <span class="vehicle-hero__icon"><i class="mdi mdi-car-electric"></i></span>
-        <div>
-          <p class="vehicle-hero__meta">VIN · <%= TeslaMate.Fleet.vin_suffix(@report.car) %></p>
-          <h2><%= TeslaMate.Fleet.vehicle_label(@report.car) %></h2>
-          <p>
-            <span class="status-dot"></span>
-            <%= state_label(live || @report.state) %>
-            <span :if={position}>· 最后数据 <%= date_time(position.date) %></span>
-          </p>
+        <div class="vehicle-hero__meta">
+          <span class={["status-pill", fresh && "is-fresh"]}>
+            <i></i><%= snapshot_label(@report) %>
+          </span>
+          <span>VIN · <%= Fleet.vin_suffix(car) %></span>
         </div>
-      </div>
-      <div class="vehicle-hero__battery">
-        <div class="battery-gauge" style={"--battery: #{battery || 0}"}>
-          <span><%= if battery, do: "#{battery}%", else: "—" %></span>
+        <h2><%= Fleet.vehicle_label(car) %></h2>
+        <div class="vehicle-hero__power">
+          <.link navigate={~p"/battery?car=#{car.id}"} aria-label="查看电池">
+            <small>电池电量</small>
+            <strong id="home-battery">
+              <%= if is_number(battery), do: "#{battery}%", else: "—" %>
+            </strong>
+            <span :if={is_number(battery)} class="battery-track">
+              <span style={"width: #{min(max(battery,0),100)}%"}></span>
+            </span>
+          </.link>
+          <div>
+            <small>额定续航</small>
+            <strong><%= format_number(range, 1) %><span :if={range}> km</span></strong>
+          </div>
         </div>
-        <div><strong><%= distance(range) %></strong><small>额定续航</small></div>
+        <p class="last-sample">
+          <i class="mdi mdi-clock-outline"></i>
+          <%= if telemetry_time(@report),
+            do: "采样于 " <> date_time(telemetry_time(@report)),
+            else: "等待车辆首次采样" %>
+        </p>
       </div>
+      <.link class="hero-open" navigate={~p"/driving?car=#{car.id}"}>
+        <i class="mdi mdi-gauge"></i> 行车仪表盘 <i class="mdi mdi-arrow-right"></i>
+      </.link>
     </section>
 
-    <section class="metrics-grid metrics-grid--six" aria-label="车辆实时指标">
+    <section class="metrics-grid home-metrics" aria-label="近 30 天统计">
       <.metric_card
-        title="当前电量"
-        value={if battery, do: "#{battery}%", else: "—"}
-        icon="battery-high"
+        title="行驶距离"
+        value={distance(@report.drive_stats.distance)}
+        hint={"#{@report.drive_stats.count} 次行程"}
+        icon="map-marker-distance"
         tone="green"
       />
       <.metric_card
-        title="额定续航"
-        value={distance(range)}
-        icon="map-marker-distance"
+        title="驾驶时长"
+        value={duration(@report.drive_stats.duration_min)}
+        hint={"单程平均 #{duration(divide(@report.drive_stats.duration_min, @report.drive_stats.count))}"}
+        icon="clock-outline"
         tone="blue"
       />
-      <.metric_card title="累计里程" value={distance(odometer)} icon="counter" tone="violet" />
       <.metric_card
-        title="当前海拔"
-        value={if elevation, do: "#{elevation} m", else: "—"}
-        icon="image-filter-hdr"
+        title="充入电量"
+        value={energy(@report.charge_stats.energy_added)}
+        hint={"#{@report.charge_stats.count} 次充电"}
+        icon="lightning-bolt-outline"
         tone="amber"
       />
       <.metric_card
-        title="车外温度"
-        value={temperature((live && live.outside_temp) || (position && position.outside_temp))}
-        icon="thermometer"
-        tone="cyan"
-      />
-      <.metric_card
-        title="软件版本"
-        value={(live && live.version) || (@report.update && @report.update.version) || "—"}
-        icon="update"
-        tone="slate"
+        title="已记录费用"
+        value={
+          if @report.charge_stats.cost_count > 0, do: money(@report.charge_stats.cost), else: "—"
+        }
+        hint={"已填写 #{@report.charge_stats.cost_count} / #{@report.charge_stats.count} 次充电费用"}
+        icon="wallet-outline"
+        tone="violet"
       />
     </section>
+
+    <div class="content-grid home-overview">
+      <section class="data-card travel-bars" id="home-distance" phx-hook="DistanceHistory">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">最近 14 天</p>
+            <h2>每日里程</h2>
+          </div>
+          <.link navigate={~p"/trips?car=#{car.id}"}>
+            行程轨迹 <i class="mdi mdi-arrow-top-right"></i>
+          </.link>
+        </div>
+        <div class="bar-readout">
+          <strong><%= distance(trend.total) %></strong>
+          <span data-bar-readout aria-live="polite">有行程记录的天数 · <%= trend.active %> 天</span>
+        </div>
+        <div class="day-bars" role="group" aria-label="每日行驶距离，点选查看数值">
+          <button
+            :for={d <- trend.days}
+            type="button"
+            aria-label={"#{Calendar.strftime(d.date, "%m 月 %d 日")} · #{if d.km, do: distance(d.km), else: "无里程记录"}"}
+            data-day={Date.to_iso8601(d.date)}
+            class={d.date == @report.today && "is-today"}
+          >
+            <span><i style={"height: #{d.percent}%"}></i></span>
+            <small>
+              <%= if d.date == @report.today, do: "今", else: Calendar.strftime(d.date, "%d") %>
+            </small>
+          </button>
+        </div>
+      </section>
+      <section class="data-card snapshot-card">
+        <div class="data-card__header">
+          <div>
+            <p class="section-kicker">最近采样</p>
+            <h2>车辆状态</h2>
+          </div>
+          <.link navigate={~p"/sleep?car=#{car.id}"}>
+            <i class="mdi mdi-weather-night"></i> 休眠记录
+          </.link>
+        </div>
+        <dl class="snapshot-grid">
+          <div>
+            <dt>累计里程</dt>
+            <dd><%= distance(snapshot_value(@report, :odometer)) %></dd>
+          </div>
+          <div>
+            <dt>海拔高度</dt>
+            <dd><%= if h = snapshot_value(@report, :elevation), do: "#{h} m", else: "—" %></dd>
+          </div>
+          <div>
+            <dt>车内温度</dt>
+            <dd><%= temperature(snapshot_value(@report, :inside_temp)) %></dd>
+          </div>
+          <div>
+            <dt>车外温度</dt>
+            <dd><%= temperature(snapshot_value(@report, :outside_temp)) %></dd>
+          </div>
+        </dl>
+        <div class="snapshot-version">
+          <i class="mdi mdi-update"></i>
+          软件版本
+          <strong>
+            <%= (live && live.version) || (@report.update && @report.update.version) || "—" %>
+          </strong>
+        </div>
+        <div :if={signals != []} class="signal-tags">
+          <span :for={signal <- signals}>
+            <i class={"mdi mdi-#{signal.icon}"}></i> <%= signal.name %> · <%= signal.value %>
+          </span>
+        </div>
+      </section>
+    </div>
 
     <div class="content-grid content-grid--map">
       <section class="data-card location-card">
         <div class="data-card__header">
           <div>
-            <p class="section-kicker">实时位置</p>
-            <h2><%= TeslaMate.Fleet.address_label(@report.location) %></h2>
+            <p class="section-kicker"><%= if fresh, do: "车辆位置", else: "上次记录位置" %></p>
+            <h2><%= Fleet.address_label((live && live.geofence) || @report.location) %></h2>
           </div>
           <span class="privacy-badge"><i class="mdi mdi-shield-lock-outline"></i> 仅授权账号可见</span>
         </div>
@@ -102,39 +213,26 @@
         </p>
       </section>
 
-      <section class="data-card quick-stats">
+      <section class="data-card tyre-card">
         <div class="data-card__header">
           <div>
-            <p class="section-kicker">最近 30 天</p>
-            <h2>使用概览</h2>
+            <p class="section-kicker">四轮监测</p>
+            <h2>轮胎压力</h2>
           </div>
+          <span>bar</span>
         </div>
-        <dl>
-          <div>
-            <dt>行程</dt>
-            <dd><%= @report.drive_stats.count %> 次</dd>
-          </div>
-          <div>
-            <dt>行驶距离</dt>
-            <dd><%= distance(@report.drive_stats.distance) %></dd>
-          </div>
-          <div>
-            <dt>驾驶时长</dt>
-            <dd><%= duration(@report.drive_stats.duration_min) %></dd>
-          </div>
-          <div>
-            <dt>充电</dt>
-            <dd><%= @report.charge_stats.count %> 次</dd>
-          </div>
-          <div>
-            <dt>充入电量</dt>
-            <dd><%= energy(@report.charge_stats.energy_added) %></dd>
-          </div>
-          <div>
-            <dt>充电费用</dt>
-            <dd><%= money(@report.charge_stats.cost) %></dd>
-          </div>
-        </dl>
+        <div class="tyre-layout">
+          <span><small>左前</small><strong><%= format_number(pressures[:fl], 2) %></strong></span>
+          <span><small>右前</small><strong><%= format_number(pressures[:fr], 2) %></strong></span>
+          <span><small>左后</small><strong><%= format_number(pressures[:rl], 2) %></strong></span>
+          <span><small>右后</small><strong><%= format_number(pressures[:rr], 2) %></strong></span>
+          <div class="tyre-car" aria-hidden="true"></div>
+        </div>
+        <p>
+          <%= if pressures[:measured_at],
+            do: "最近胎压采样 · #{date_time(pressures.measured_at)}",
+            else: "暂无可用的胎压记录" %>
+        </p>
       </section>
     </div>
 

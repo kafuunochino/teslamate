@@ -1,4 +1,10 @@
-<div id="battery-dashboard" class="platform-page battery-dashboard" phx-hook="DrivingDashboard">
+<div
+  data-keep-scroll
+  data-read-error={@battery_error}
+  id="battery-dashboard"
+  class="platform-page battery-dashboard"
+  phx-hook="DrivingDashboard"
+>
   <header class="page-heading">
     <div>
       <p class="page-kicker">电池状态与长期变化</p>
@@ -22,8 +28,10 @@
         <i class="mdi mdi-refresh" aria-hidden="true"></i> 刷新
       </button>
     </div>
+    <TeslaMateWeb.EnergyOverview.summary report={@report} mode={:battery} />
     <.battery_panel data={@report.battery_data} />
     <.range_picker days={@report.days} />
+    <TeslaMateWeb.EnergyOverview.bands levels={@report.levels} page={@level_page} />
     <% capacity? = @report.history_source != :range_estimate %>
     <% basis =
       case @report.history_source do
@@ -31,7 +39,18 @@
         :fleet_normalized -> "官方剩余能量 / SOC 归一化估算"
         _ -> "额定续航归一化估算"
       end %>
-    <section class="metrics-grid">
+    <section class="metrics-grid capacity-metrics">
+      <.metric_card
+        title="有效趋势天数"
+        value={"#{length(@report.history)} 天"}
+        icon="calendar-check-outline"
+        tone="green"
+        hint={
+          if @report.degradation,
+            do: "初期和近期各取 #{@report.degradation.sample_days} 天均值",
+            else: "至少 7 个有效采样日可比较"
+        }
+      />
       <.metric_card
         title={
           if @report.history_source == :fleet_capacity, do: "所选时期的满电能量变化", else: "所选时期的容量变化估算"

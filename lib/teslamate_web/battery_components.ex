@@ -32,6 +32,10 @@ defmodule TeslaMateWeb.BatteryComponents do
   def render(assigns) do
     ~H"""
     <div class="battery-panels" id={"#{@mode}-readings"}>
+      <% reported =
+        Enum.count(Enum.flat_map(@normal ++ @advanced, & &1.fields), fn {key, _, _} ->
+          not is_nil(BatteryData.value(@data, key))
+        end) %>
       <.reading_group :for={group <- @normal} group={group} mode={@mode} data={@data} />
       <section :if={@advanced != []} class="battery-extra">
         <button
@@ -44,7 +48,7 @@ defmodule TeslaMateWeb.BatteryComponents do
           aria-controls={"#{@mode}-advanced"}
         >
           <i class={"mdi mdi-chevron-#{if @expanded, do: "up", else: "down"}"} aria-hidden="true"></i>
-          高级数据与未上报项目
+          高级数据与未上报项目 <small class="signals-reported">已记录 <%= reported %> 项</small>
         </button>
         <div :if={@expanded} id={"#{@mode}-advanced"} class="battery-panels battery-details-content">
           <.reading_group :for={group <- @advanced} group={group} mode={@mode} data={@data} />
@@ -334,9 +338,9 @@ defmodule TeslaMateWeb.BatteryComponents do
     [
       group(
         "session",
-        "本次充电",
+        "最近充电状态",
         "ev-station",
-        "充电器侧与电池侧分开显示，DCChargingEnergyIn 同时适用于交流和直流充电。",
+        "每项数据标明采集时间。车辆停止充电后仍会显示上次采样的功率。",
         [
           {:charging_state, "充电状态", :state},
           {:charge_limit_soc, "充电上限", :percent},
@@ -436,6 +440,10 @@ defmodule TeslaMateWeb.BatteryComponents do
   defp display("BMSStateSupport", :state), do: "辅助供电"
   defp display("BMSStateCharge", :state), do: "充电"
   defp display("BMSStateFault", :state), do: "故障状态"
+  defp display("BMSStateFEIM", :state), do: "FEIM 模式"
+  defp display("BMSStateClearFault", :state), do: "清除故障"
+  defp display("BMSStateWeld", :state), do: "接触器粘连检测"
+  defp display("BMSStateTest", :state), do: "测试"
   defp display("HvilStatusOK", :state), do: "正常"
   defp display("HvilStatusFault", :state), do: "故障状态"
   defp display("Charging", :state), do: "充电中"

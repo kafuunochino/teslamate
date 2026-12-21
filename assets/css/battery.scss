@@ -139,3 +139,206 @@
 .battery-details-toggle {
   overflow-wrap: anywhere;
 }
+
+.energy-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  gap: var(--platform-gap);
+  min-width: 0;
+}
+.pack-panel {
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: var(--platform-radius);
+  color: #edf9f5;
+  background: radial-gradient(ellipse at 76% 54%, #326e67, #123e3d 60%, #103332);
+  &::before {
+    content: "";
+    position: absolute;
+    width: 180%;
+    height: 200%;
+    background-image: linear-gradient(#8bcabd32 1px, transparent 1px), linear-gradient(90deg, #8bcabd32 1px, transparent 1px);
+    background-size: 35px 35px;
+    transform: rotate(-21deg) skewX(32deg);
+    mask-image: radial-gradient(ellipse 39% 40% at center, #000, transparent);
+  }
+}
+.pack-status {
+  position: relative;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  z-index: 1;
+  font-size: .88rem;
+  gap: 8px;
+  > span { color: #aff4d8; display: inline-flex; align-items: center; gap: 6px; }
+  i { font-size: 1.22rem; }
+  strong { color: white; font-size: clamp(2.5rem, 3.4vw, 3.6rem); letter-spacing: -.045em; line-height: 1.15; }
+  strong small { font-size: .68em; margin-left: 3px; }
+  > small { color: #c4dfd8; font-size: .75rem; }
+  > small time { white-space: nowrap; }
+}
+.battery-pack {
+  position: absolute;
+  inset: 0 2% 0 auto;
+  width: 60%;
+  height: 100%;
+  filter: drop-shadow(0 12px 12px rgba(0,0,0,.19));
+}
+.energy-side {
+  min-width: 0;
+  > p { padding: 12px 20px 16px; color: var(--platform-muted); font-size: .75rem; }
+}
+.energy-ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 20px;
+  > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(80px,auto);
+    gap: 14px;
+    align-items: center;
+  }
+  span { font-size: .8rem; color: var(--platform-muted); }
+  strong { font-size: .88rem; font-variant-numeric: tabular-nums; color: var(--platform-text); text-align: right; }
+  div div { background: var(--platform-border); height: 8px; border-radius: 8px; overflow: hidden; }
+  i { display: block; background: var(--platform-primary); height: 100%; border-radius: inherit; }
+  > div:nth-child(2) i { background: #4999b1; }
+  > div:nth-child(3) i { background: #c58e3d; }
+}
+.energy-ledger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 20px;
+  span { display: block; font-size: .8rem; color: var(--platform-muted); }
+  strong { display: block; font-size: 1.45rem; color: var(--platform-text); font-variant-numeric: tabular-nums; }
+}
+.signals-reported {
+  margin-left: auto;
+  font-size: .78rem;
+  font-weight: 450;
+  color: var(--platform-muted);
+  flex-shrink: 0;
+}
+@media (min-width: 831px) {
+  .platform-content .battery-panels .battery-readings {
+    display: flex;
+    flex-wrap: wrap;
+    .battery-reading { flex: 1 1 min(210px, 100%); }
+    .battery-reading:only-child {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+      dd { margin: 0; }
+      small:last-child { margin-left: auto; }
+      time { display: inline; margin-left: 4px; }
+    }
+  }
+  .platform-content #battery-state .battery-reading { flex-basis: 22%; }
+  .platform-content #battery-state .battery-reading:nth-child(-n+3) { flex-basis: 30%; }
+}
+.platform-content .battery-reading {
+  border-color: transparent;
+  small { font-size: .73rem; }
+  small.is-current { color: var(--platform-primary); }
+  dt { font-size: .82rem; }
+  .is-current::before { content: "● "; }
+}
+.platform-content .battery-panel .data-card__header p { font-size: .8rem; max-width: none; }
+.level-bands {
+  .data-card__header { align-items: center; }
+  .band-actions { display: flex; gap: 6px; }
+  .band-actions button { padding: 0; min-width: 38px; height: 38px; font-size: 1.2rem; }
+}
+.level-readout {
+  margin: 0 20px;
+  color: var(--platform-primary);
+  font-size: .94rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.level-plot {
+  margin: 24px 32px 36px 18px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 16px;
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--platform-muted);
+  height: 166px;
+}
+.level-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-block: -8px;
+  text-align: right;
+}
+.level-columns {
+  display: flex;
+  border-bottom: 1px solid var(--platform-border);
+  background: linear-gradient(var(--platform-border) 1px, transparent 1px) 0 0 / 100% 25%;
+  button {
+    flex: 1;
+    position: relative;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    color: inherit;
+    font-size: inherit;
+  }
+  i {
+    position: absolute;
+    display: block;
+    left: 50%;
+    width: 56%;
+    max-width: 23px;
+    min-height: 3px;
+    transform: translateX(-50%);
+    border-radius: 5px;
+    background: linear-gradient(#49c3a2, var(--platform-primary));
+  }
+  small { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 7px); font-size: .7rem; }
+  .is-selected { background-color: var(--platform-primary-soft); }
+  .is-selected i { background: var(--platform-primary); }
+}
+@media (min-width: 981px) {
+  .platform-content .capacity-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .energy-overview { gap: 14px; }
+  .pack-status { padding: 18px; }
+  .battery-pack { width: 56%; }
+  .pack-status > small time { display: block; }
+}
+@media (max-width: 830px) {
+  .energy-overview { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .battery-pack { width: 60%; }
+  .platform-content .capacity-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signals-reported { font-size: .7rem; }
+  .energy-ledger { padding-inline: 14px; }
+  .energy-ledger strong { font-size: 1.16rem; }
+  .energy-ledger .button { font-size: .8rem; padding-inline: 8px; }
+  .energy-ranges { padding-inline: 14px; }
+  .energy-side > p { padding-inline: 14px; }
+  .platform-content .battery-panels .battery-readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .platform-content .battery-panels .battery-reading:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .level-plot { margin-inline: 10px 24px; gap: 6px; }
+  .level-readout { margin-inline: 14px; }
+  .battery-extra { padding: 12px; }
+  .battery-details-toggle { font-size: .86rem; }
+}
+@media (max-width: 350px) {
+  .platform-content .battery-panels .battery-readings { grid-template-columns: minmax(0, 1fr); }
+}

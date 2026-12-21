@@ -1,9 +1,15 @@
-<div id="driving-dashboard" class="platform-page driving-dashboard" phx-hook="DrivingDashboard">
+<div
+  data-keep-scroll
+  data-read-error={@refresh_error}
+  id="driving-dashboard"
+  class="platform-page driving-dashboard"
+  phx-hook="DrivingDashboard"
+>
   <header class="page-heading drive-heading">
     <div>
       <p class="page-kicker">路况 · 地形 · 能效</p>
       <h1>行车仪表盘</h1>
-      <p>把原车之外的行程细节放在眼前。</p>
+      <p>实时数据来自采集器，页面刷新只读取已有采样。</p>
     </div>
     <div class="drive-controls">
       <.vehicle_picker
@@ -42,7 +48,11 @@
   <.no_vehicle :if={@report && !@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
 
   <%= if @report && @report.car do %>
-    <% fresh = fresh?(@report, @refreshed_at) %>
+    <% fresh = snapshot_fresh?(@report, @refreshed_at) %>
+    <% speed = current_reading(@report, :speed, @refreshed_at) %>
+    <% power = current_reading(@report, :power, @refreshed_at) %>
+    <% soc = snapshot_value(@report, :battery_level) %>
+    <% gear = fresh && snapshot_value(@report, :shift_state) %>
     <% metrics = @report.metrics %>
     <% stats = @report.driving_stats %>
     <% active_drive = @report.drive && is_nil(@report.drive.end_date) %>
@@ -50,8 +60,8 @@
       if fresh && active_drive && stats.last &&
            DateTime.diff(@refreshed_at, stats.last.date) in -5..30,
          do: metrics.grade %>
-    <% latitude = reading(@report, :latitude) %>
-    <% longitude = reading(@report, :longitude) %>
+    <% latitude = snapshot_value(@report, :latitude) %>
+    <% longitude = snapshot_value(@report, :longitude) %>
 
     <div class="drive-status-bar">
       <div>
@@ -66,7 +76,7 @@
           <% end %>
         </span>
         <strong><%= Fleet.vehicle_label(@report.car) %></strong>
-        <span><%= state_label(@report.live || @report.state) %></span>
+        <span><%= snapshot_label(@report) %></span>
       </div>
       <div class="drive-timestamps">
         <span>
@@ -90,14 +100,57 @@
 
     <p :if={!fresh} class="drive-notice">车辆休眠、离线或数据超过 30 秒时，仅展示最近记录；即时指标显示为“—”。</p>
 
-    <section class="drive-primary-grid" aria-label="地形与即时能效">
+    <section class="drive-primary-grid" aria-label="车速、地形与即时能效">
+      <article class="drive-cluster">
+        <div class="cluster-top">
+          <span><i class="mdi mdi-speedometer"></i> 当前速度</span>
+          <span>
+            <i class="mdi mdi-battery-high"></i> <%= if soc, do: "#{soc}%", else: "—" %>
+          </span>
+        </div>
+        <div class="cluster-gauge">
+          <svg viewBox="0 0 240 145" aria-hidden="true">
+            <path pathLength="200" d="M24 130 A97 97 0 1 1 216 130" />
+            <path
+              class="gauge-ticks"
+              pathLength="200"
+              d="M24 130 A97 97 0 1 1 216 130"
+              stroke-dasharray="1 9"
+            />
+            <path
+              :if={is_number(speed)}
+              class="gauge-speed"
+              pathLength="200"
+              d="M24 130 A97 97 0 1 1 216 130"
+              stroke-dasharray={"#{min(200,max(0,speed))} 200"}
+            />
+          </svg>
+          <div class="cluster-speed">
+            <strong class="drive-current-value" id="drive-speed">
+              <%= format_number(speed, 0) %>
+            </strong>
+            <span>km/h</span>
+          </div>
+        </div>
+        <div class="cluster-bottom">
+          <span
+            class="cluster-gears"
+            aria-label={if gear in ~w(P R N D), do: "当前挡位 #{gear}", else: "暂无挡位数据"}
+          >
+            <b :for={letter <- ~w(P R N D)} class={if letter == gear, do: "is-gear"}>
+              <%= letter %>
+            </b>
+          </span>
+          <span><%= distance(snapshot_value(@report, :rated_battery_range_km)) %></span>
+        </div>
+      </article>
       <article class="drive-altitude-card">
         <div class="drive-altitude-card__header">
           <span><i class="mdi mdi-image-filter-hdr"></i> 当前海拔</span>
-          <span>地形高程</span>
+          <span><%= if fresh, do: "地形高程", else: "最近记录" %></span>
         </div>
         <div id="drive-altitude" class="drive-altitude-value">
-          <strong><%= format_number(reading(@report, :elevation), 0) %></strong><span>m</span>
+          <strong><%= format_number(snapshot_value(@report, :elevation), 0) %></strong><span>m</span>
         </div>
         <div class="drive-altitude-summary">
           <div>
@@ -107,33 +160,23 @@
             <span>行程高程范围</span><strong><%= scalar(metrics.altitude_min, "", 0) %> ～ <%= scalar(metrics.altitude_max, " m", 0) %></strong>
           </div>
         </div>
-        <svg
-          viewBox="0 0 600 180"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          class="drive-mountain"
-        >
-          <path d="M0 180 L0 135 L80 82 L135 119 L236 20 L306 91 L363 47 L445 115 L520 76 L600 138 L600 180Z" />
-          <path d="M0 180 L105 125 L181 146 L277 79 L368 134 L450 88 L600 166 L600 180Z" />
-        </svg>
-      </article>
-      <article class="data-card drive-primary-metric">
-        <span class="section-kicker">坡度估算</span>
-        <strong class="drive-current-value">
-          <%= if grade, do: signed(grade.percent, "%"), else: "—" %>
-        </strong>
-        <span>
-          <%= if grade, do: "最近 #{grade.meters} 米 · 正值上坡 / 负值下坡", else: "需要连续海拔与至少 50 米的行驶采样" %>
-        </span>
+        <div class="grade-summary">
+          <div>
+            <span>坡度估算</span><strong class="drive-current-value"><%= if grade, do: signed(grade.percent, "%"), else: "—" %></strong>
+          </div>
+          <small>
+            <%= if grade, do: "最近 #{grade.meters} 米 · 正值上坡 / 负值下坡", else: "需要连续海拔与至少 50 米的行驶采样" %>
+          </small>
+        </div>
       </article>
       <article class="data-card drive-primary-metric">
         <span class="section-kicker">瞬时功率</span>
         <strong id="drive-instant-power" class="drive-current-value">
-          <%= scalar(current_reading(@report, :power, fresh), " kW", 0) %>
+          <%= scalar(power, " kW", 0) %>
         </strong>
         <span>正值耗电 · 负值能量回收</span>
         <div class="drive-inline-stat">
-          <span>瞬时能耗</span><b><%= scalar(instant_consumption(@report, fresh), " Wh/km", 0) %></b>
+          <span>瞬时能耗</span><b><%= scalar(instant_consumption(speed, power), " Wh/km", 0) %></b>
         </div>
         <small>低于 10 km/h 时不计算瞬时能耗。</small>
       </article>
@@ -246,11 +289,12 @@
       <section class="data-card">
         <div class="data-card__header">
           <h2>位置与行驶方向</h2>
-          <span><%= heading(reading(@report, :heading)) %></span>
+          <span><%= heading(snapshot_value(@report, :heading)) %></span>
         </div>
         <div
           :if={latitude && longitude}
           id="driving-position-map"
+          data-mode="point"
           class="platform-map drive-map"
           phx-hook="DrivingMap"
           phx-update="ignore"

@@ -1,5 +1,5 @@
 .line-chart {
-  --chart-color: #547df5;
+  --chart-color: var(--platform-primary);
   min-width: 0;
   padding-bottom: 16px;
 
@@ -171,7 +171,7 @@
 }
 
 [data-theme="dark"] .line-chart {
-  --chart-color: #82a3ff;
+  --chart-color: var(--platform-primary);
 }
 [data-theme="dark"] .line-chart--green {
   --chart-color: #50d8ad;

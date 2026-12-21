@@ -7,18 +7,29 @@ defmodule TeslaMateWeb.DashboardLive.Battery do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(page_title: "电池", report: nil) |> BatteryRefresh.attach(:battery)}
+    {:ok,
+     socket
+     |> assign(page_title: "电池", report: nil, level_page: 0)
+     |> BatteryRefresh.attach(:battery)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
     report = Fleet.battery(socket.assigns.current_user, params["car"], params["days"] || 90)
 
-    {:noreply,
-     socket |> assign(report: report, battery_error: false) |> BatteryRefresh.schedule()}
+    {:noreply, BatteryRefresh.loaded(assign(socket, level_page: 0), report)}
   end
 
   @impl true
+  def handle_event("previous_levels", _, socket) do
+    days = socket.assigns.report && socket.assigns.report[:levels]
+    last = if days, do: div(length(days) - 1, 28), else: 0
+    {:noreply, update(socket, :level_page, &min(&1 + 1, last))}
+  end
+
+  def handle_event("next_levels", _, socket),
+    do: {:noreply, update(socket, :level_page, &max(&1 - 1, 0))}
+
   def handle_event("select_vehicle", %{"vehicle" => %{"id" => id}}, socket) do
     {:noreply,
      push_patch(socket,

@@ -43,7 +43,7 @@ defmodule TeslaMateWeb.SettingsLive.Index do
     %{car_settings: settings, car: car} = socket.assigns
 
     car =
-      with id when not is_nil(id) <- Map.get(params, "car"),
+      with id when is_binary(id) <- Map.get(params, "car"),
            {id, ""} <- Integer.parse(id),
            true <- Map.has_key?(settings, id) do
         id
@@ -383,7 +383,12 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   end
 
   defp add_params(socket, params) do
-    push_navigate(socket, to: Routes.live_path(socket, __MODULE__, params), replace: true)
+    path =
+      if socket.assigns.live_action == :admin,
+        do: ~p"/admin/settings?#{params}",
+        else: ~p"/settings?#{params}"
+
+    push_patch(socket, to: path, replace: true)
   end
 
   defp prepare(%GlobalSettings{} = settings) do

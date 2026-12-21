@@ -1,1 +1,7 @@
+<div :for={{key, message} <- @flash} class={"platform-flash platform-flash--#{key}"} role="status">
+  <span><%= message %></span>
+  <button type="button" phx-click="lv:clear-flash" phx-value-key={key} aria-label="关闭消息">
+    <i class="mdi mdi-close"></i>
+  </button>
+</div>
 <%= @inner_content %>

@@ -1,4 +1,4 @@
-<div class="platform-page">
+<div data-keep-scroll data-current-car={@report.drive.car_id} class="platform-page session-page">
   <% drive = @report.drive %>
   <% trip_energy = @report.energy %>
   <header class="page-heading">
@@ -52,7 +52,7 @@
     />
     <.metric_card
       title="上升 / 下降"
-      value={"+#{drive.ascent || 0} / -#{drive.descent || 0} m"}
+      value={HistoryComponents.slope(drive)}
       icon="elevation-rise"
       tone="amber"
     />
@@ -83,25 +83,35 @@
     </span>
   </p>
 
-  <section class="data-card">
-    <div class="data-card__header">
-      <h2>行驶轨迹</h2>
-      <span><%= length(@report.positions) %> 个采样点</span>
-    </div>
-    <div
-      id={"trip-map-#{drive.id}"}
-      class="platform-map platform-map--large"
-      phx-hook="PlatformMap"
-      phx-update="ignore"
-      data-points={@map_points}
-      data-mode="route"
-    >
-      <%= assigns[:map_preview] %>
-    </div>
-    <p class="privacy-note">
-      <i class="mdi mdi-shield-lock-outline"></i> 轨迹仅发送到当前已认证浏览器，不会提供公开分享链接。
-    </p>
-  </section>
+  <div class="session-grid">
+    <section class="data-card session-route">
+      <div class="data-card__header">
+        <h2>行驶轨迹</h2>
+        <span><i class="mdi mdi-map-marker-outline"></i> 起点 → 终点</span>
+      </div>
+      <div
+        id={"trip-map-#{drive.id}"}
+        class="platform-map platform-map--large"
+        phx-hook="PlatformMap"
+        phx-update="ignore"
+        data-points={@map_points}
+        data-mode="route"
+        data-map-label="行驶轨迹"
+      >
+        <%= assigns[:map_preview] %>
+      </div>
+      <p class="privacy-note">
+        <i class="mdi mdi-shield-lock-outline"></i> 轨迹仅发送到当前已认证浏览器，不会提供公开分享链接。
+      </p>
+    </section>
+    <SampleChart.chart
+      id="trip-series"
+      series={@series}
+      selected={@metric}
+      target={"trip-map-#{drive.id}"}
+      count={@sample_count}
+    />
+  </div>
 
   <section class="data-card table-card">
     <div class="data-card__header">
@@ -116,7 +126,7 @@
         <span>最大功率</span><strong><%= if drive.power_max, do: "#{drive.power_max} kW", else: "—" %></strong>
       </div>
       <div>
-        <span>最大回收功率</span><strong><%= if drive.power_min, do: "#{abs(drive.power_min)} kW", else: "—" %></strong>
+        <span>最大回收功率</span><strong><%= if drive.power_min, do: "#{max(-drive.power_min, 0)} kW", else: "—" %></strong>
       </div>
     </div>
   </section>

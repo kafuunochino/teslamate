@@ -18,6 +18,7 @@ defmodule TeslaMateWeb.DriveController do
     filename = "#{drive.start_date}.gpx"
 
     conn
+    |> put_resp_header("cache-control", "private, no-store")
     |> put_resp_content_type("application/xml")
     |> put_resp_header("content-disposition", ~s(attachment; filename="#{filename}"))
     |> render("gpx.xml", drive: drive)

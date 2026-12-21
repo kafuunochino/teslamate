@@ -1,17 +1,23 @@
-<div class="platform-page">
+<div
+  id="trips-dashboard"
+  data-keep-scroll
+  class="platform-page history-page"
+  phx-hook="DrivingDashboard"
+>
   <header class="page-heading">
     <div>
       <p class="page-kicker">出行记录</p>
       <h1>行程轨迹</h1>
-      <p>查看详细路线、每程能耗与耗电、里程、时长和海拔变化。</p>
+      <p>按时间和出行类型筛选，查看每程的轨迹、能耗与海拔。</p>
     </div>
     <.vehicle_picker :if={@report.cars != []} cars={@report.cars} current_car={@report.car} />
   </header>
 
+  <div class="drive-disconnected" role="status">连接中断，以下为最近一次读取的记录。</div>
   <.no_vehicle :if={!@report.car} admin={TeslaMate.Accounts.admin?(@current_user)} />
 
   <%= if @report.car do %>
-    <.range_picker days={@report.days} />
+    <HistoryComponents.filters view={:trips} report={@report} />
 
     <section class="metrics-grid">
       <.metric_card
@@ -46,25 +52,43 @@
       />
     </section>
 
-    <TeslaMateWeb.LineChart.chart
-      id="trips-distance-chart"
-      title="每日行驶里程"
-      rows={@report.daily_distance}
-      max_gap={366 * 86_400}
-      note="按有记录的日期连接趋势，选点数值为当天统计；未记录日期不补零。"
-      zero
-      unit=" km"
-    />
+    <div class="history-trends">
+      <TeslaMateWeb.LineChart.chart
+        id="trips-distance-chart"
+        title="每日行驶里程"
+        rows={@report.daily_distance}
+        max_gap={366 * 86_400}
+        note="按有记录的日期连接趋势，选点数值为当天统计；未记录日期不补零。"
+        zero
+        unit=" km"
+      />
 
-    <div class="content-grid content-grid--wide">
+      <section class="data-card ranking-card">
+        <div class="data-card__header">
+          <h2>常去目的地</h2>
+        </div>
+        <div :if={@report.destinations == []} class="empty-inline">暂无目的地统计</div>
+        <ol>
+          <li :for={{destination, index} <- Enum.with_index(@report.destinations, 1)}>
+            <span class="rank"><%= index %></span>
+            <span>
+              <strong><%= destination.label || "未知位置" %></strong><small>累计 <%= distance(destination.distance) %></small>
+            </span>
+            <b><%= destination.count %> 次</b>
+          </li>
+        </ol>
+      </section>
+    </div>
+    <div class="history-table">
       <section id="trip-list" class="data-card table-card">
         <div class="data-card__header">
           <h2>行程明细</h2>
           <span>共 <%= @report.pagination.total_count %> 条</span>
         </div>
-        <p class="trip-energy-note">
+        <details class="trip-energy-note">
+          <summary>每程能耗的计算方法</summary>
           优先按本程起止的电池包读数计算 kWh 与 Wh/km。Tesla 按数值变化上报，系统按时间还原电池状态；历史读数不足时使用续航估算，每程注明来源。
-        </p>
+        </details>
         <div :if={@report.drives == []} class="empty-inline">该时间范围没有行程</div>
         <div :if={@report.drives != []} class="responsive-table">
           <table>
@@ -105,16 +129,11 @@
                   <%= if drive.speed_max, do: "#{drive.speed_max} km/h", else: "—" %>
                 </td>
                 <td data-label="海拔变化">
-                  +<%= drive.ascent || 0 %> / -<%= drive.descent || 0 %> m
+                  <%= HistoryComponents.slope(drive) %>
                 </td>
                 <td data-label="详情">
                   <.link
-                    navigate={
-                      Routes.dashboard_path(@socket, :trip, drive.id,
-                        days: @report.days,
-                        page: @report.pagination.page
-                      )
-                    }
+                    navigate={HistoryComponents.detail_path(:trips, drive.id, @report)}
                     class="table-action"
                   >
                     查看轨迹
@@ -124,45 +143,7 @@
             </tbody>
           </table>
         </div>
-        <nav id="trip-pagination" class="trip-pagination" aria-label="行程明细分页">
-          <p class="trip-pagination__summary" aria-live="polite">
-            第 <%= @report.pagination.from %>–<%= @report.pagination.to %> 条，共 <%= @report.pagination.total_count %> 条
-            <span>每页 <%= @report.pagination.page_size %> 条</span>
-          </p>
-          <div class="trip-pagination__controls">
-            <span class="trip-pagination__page" aria-live="polite">
-              第 <%= @report.pagination.page %> / <%= @report.pagination.total_pages %> 页
-            </span>
-            <div class="trip-pagination__actions">
-              <%= for {key, label, page, disabled} <- pagination_links(@report.pagination) do %>
-                <span :if={disabled} id={"trips-#{key}"} aria-disabled="true"><%= label %></span>
-                <.link
-                  :if={!disabled}
-                  id={"trips-#{key}"}
-                  patch={page_path(@socket, @report, page)}
-                >
-                  <%= label %>
-                </.link>
-              <% end %>
-            </div>
-          </div>
-        </nav>
-      </section>
-
-      <section class="data-card ranking-card">
-        <div class="data-card__header">
-          <h2>常去目的地</h2>
-        </div>
-        <div :if={@report.destinations == []} class="empty-inline">暂无目的地统计</div>
-        <ol>
-          <li :for={{destination, index} <- Enum.with_index(@report.destinations, 1)}>
-            <span class="rank"><%= index %></span>
-            <span>
-              <strong><%= destination.label || "未知位置" %></strong><small>累计 <%= distance(destination.distance) %></small>
-            </span>
-            <b><%= destination.count %> 次</b>
-          </li>
-        </ol>
+        <HistoryComponents.pagination view={:trips} report={@report} />
       </section>
     </div>
   <% end %>

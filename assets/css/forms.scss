@@ -1,19 +1,19 @@
 // Shared form controls follow the platform theme on every screen size.
 :root {
-  --platform-control-bg: #f8faff;
-  --platform-control-border: #ccd6e6;
-  --platform-control-hover: #94a5bf;
-  --platform-control-focus: #3867f4;
-  --platform-control-ring: rgba(56, 103, 244, 0.16);
+  --platform-control-bg: #fbfcfb;
+  --platform-control-border: #cbdcd6;
+  --platform-control-hover: #81aaa1;
+  --platform-control-focus: #087667;
+  --platform-control-ring: rgba(14, 145, 120, .15);
   --platform-field-danger: #c33f56;
 }
 
 [data-theme="dark"] {
-  --platform-control-bg: #0e1523;
-  --platform-control-border: #334057;
-  --platform-control-hover: #61728f;
-  --platform-control-focus: #7b9cff;
-  --platform-control-ring: rgba(123, 156, 255, 0.2);
+  --platform-control-bg: #102522;
+  --platform-control-border: #3d5b54;
+  --platform-control-hover: #688a80;
+  --platform-control-focus: #71d1b1;
+  --platform-control-ring: rgba(109, 207, 177, .2);
   --platform-field-danger: #ff94a9;
 }
 

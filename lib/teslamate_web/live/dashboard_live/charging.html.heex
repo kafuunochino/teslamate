@@ -1,9 +1,15 @@
-<div id="charging-dashboard" class="platform-page battery-dashboard" phx-hook="DrivingDashboard">
+<div
+  data-keep-scroll
+  data-read-error={@battery_error}
+  id="charging-dashboard"
+  class="platform-page battery-dashboard history-page"
+  phx-hook="DrivingDashboard"
+>
   <header class="page-heading">
     <div>
       <p class="page-kicker">补能与成本</p>
       <h1>充电</h1>
-      <p>充电会话、能量、成本与常用站点统一管理。</p>
+      <p>查看补能曲线，核对每笔充电费用与每度电成本。</p>
     </div>
     <.vehicle_picker
       :if={@report && @report.cars != []}
@@ -24,6 +30,7 @@
         <i class="mdi mdi-refresh" aria-hidden="true"></i> 刷新
       </button>
     </div>
+    <TeslaMateWeb.EnergyOverview.summary report={@report} mode={:charging} />
     <.battery_panel data={@report.battery_data} mode="charging" />
     <TeslaMateWeb.ChargingHistory.history
       report={@report}
