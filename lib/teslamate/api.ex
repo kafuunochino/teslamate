@@ -241,10 +241,13 @@ defmodule TeslaMate.Api do
   end
 
   defp schedule_refresh(%Auth{} = auth, %State{} = state) do
+    # Keep malformed or very short expiries from creating a refresh loop.
     ms =
       auth.expires_in
+      |> min(div(4_294_967_295, 1000))
       |> Kernel.*(0.75)
       |> round()
+      |> max(1)
       |> :timer.seconds()
 
     duration =

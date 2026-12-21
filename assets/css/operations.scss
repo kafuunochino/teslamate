@@ -178,3 +178,35 @@
     .bill-editor { order: -1; }
   }
 }
+
+.operations-page {
+  .connection-choice, .connection-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    .text-link { font-size: .87rem; }
+  }
+  .connection-choice {
+    padding: clamp(18px,2.2vw,29px);
+    > div { flex: 1 1 min(100%, 21rem); }
+    h2 { font-size: 1.12rem; font-weight: 640; }
+    p { font-size: .88rem; line-height: 1.65; color: var(--platform-muted); margin-top: 5px; }
+  }
+  .operation-icon {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    place-items: center;
+    border-radius: 16px;
+    background: var(--platform-primary-soft);
+    color: var(--platform-primary);
+    font-size: 1.65rem;
+  }
+  .collector-login form {
+    max-width: 44rem;
+    grid-template-columns: minmax(0,1fr);
+    .input { min-height: 46px; }
+    .connection-actions { margin-top: 8px; }
+  }
+}

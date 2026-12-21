@@ -223,8 +223,13 @@ defmodule TeslaMateWeb.SettingsLive.Index do
   end
 
   def handle_event("sign_out", _params, socket) do
-    :ok = Api.sign_out()
-    {:noreply, redirect(socket, to: Routes.dashboard_path(socket, :home))}
+    case Api.sign_out() do
+      result when result in [:ok, {:error, :not_signed_in}] ->
+        {:noreply, redirect(socket, to: Routes.dashboard_path(socket, :home))}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "暂时无法断开采集器连接，请重试。")}
+    end
   end
 
   def handle_event("check_repository_update", _params, socket) do

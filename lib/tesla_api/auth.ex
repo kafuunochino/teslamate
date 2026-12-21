@@ -1,6 +1,4 @@
 defmodule TeslaApi.Auth do
-  alias TeslaApi.Error
-
   @web_client_id "ownerapi"
   @redirect_uri "https://auth.tesla.com/void/callback"
 
@@ -16,12 +14,14 @@ defmodule TeslaApi.Auth do
   def client do
     Tesla.client(
       [
-        {TeslaApi.Middleware.FollowRedirects, except: [@redirect_uri]},
+        # Refresh requests contain credentials. Never replay one at a
+        # Location supplied by the remote service.
         {Tesla.Middleware.BaseUrl, System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com")},
         {Tesla.Middleware.Headers, @default_headers},
         Tesla.Middleware.JSON,
         TeslaApi.Middleware.FleetAuth,
-        {Tesla.Middleware.Logger, debug: true, level: &log_level/1}
+        {Tesla.Middleware.Logger,
+         debug: false, format: &TeslaApi.format_log/3, level: &log_level/1}
       ],
       {Tesla.Adapter.Finch, name: TeslaMate.HTTP, receive_timeout: 60_000}
     )
@@ -31,73 +31,49 @@ defmodule TeslaApi.Auth do
     Tesla.post(client(), url, body)
   end
 
+  @derive {Inspect, except: [:token, :refresh_token]}
   defstruct [:token, :type, :expires_in, :refresh_token, :created_at]
 
   defdelegate refresh(auth), to: __MODULE__.Refresh
 
-  def issuer_url(%__MODULE__{token: access_token}) do
-    case derive_issuer_url_from_oat(access_token) do
-      {:ok, issuer_url} ->
-        issuer_url
+  @global_issuer "https://auth.tesla.com/oauth2/v3"
+  @china_issuer "https://auth.tesla.cn/oauth2/v3"
 
-      :error ->
-        case decode_jwt_payload(access_token) do
-          {:ok, %{"iss" => issuer_url}} -> issuer_url
-          _ -> "https://auth.tesla.com/oauth2/v3"
-        end
+  # An access token is an untrusted hint about the region, never an arbitrary
+  # destination for a refresh token. Custom providers use TESLA_AUTH_HOST.
+  def issuer_url(%__MODULE__{token: token}) do
+    case System.get_env("TESLA_AUTH_HOST", "") do
+      "" -> official_issuer(token)
+      host -> String.trim_trailing(host, "/") <> System.get_env("TESLA_AUTH_PATH", "")
     end
   end
+
+  defp official_issuer("cn-" <> _), do: @china_issuer
+
+  defp official_issuer(token) when is_binary(token) do
+    with [_, encoded, _] <- String.split(token, ".", parts: 3),
+         {:ok, data} <- Base.url_decode64(encoded, padding: false),
+         {:ok, %{"iss" => issuer}} when issuer in [@china_issuer, @china_issuer <> "/"] <-
+           Jason.decode(data) do
+      @china_issuer
+    else
+      _ -> @global_issuer
+    end
+  end
+
+  defp official_issuer(_), do: @global_issuer
 
   def region(%__MODULE__{} = auth) do
-    tld =
-      auth
-      |> issuer_url()
-      |> URI.parse()
-      |> Map.fetch!(:host)
-      |> String.split(".")
-      |> List.last()
+    case URI.parse(issuer_url(auth)).host do
+      host when is_binary(host) ->
+        cond do
+          String.ends_with?(host, ".cn") -> :chinese
+          String.ends_with?(host, ".com") -> :global
+          true -> :other
+        end
 
-    case tld do
-      "cn" -> :chinese
-      "com" -> :global
-      _other -> :other
-    end
-  end
-
-  defp derive_issuer_url_from_oat("qts-" <> _),
-    do:
-      {:ok,
-       System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com") <>
-         System.get_env("TESLA_AUTH_PATH", "/oauth2/v3")}
-
-  defp derive_issuer_url_from_oat("eu-" <> _),
-    do:
-      {:ok,
-       System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com") <>
-         System.get_env("TESLA_AUTH_PATH", "/oauth2/v3")}
-
-  defp derive_issuer_url_from_oat("cn-" <> _),
-    do:
-      {:ok,
-       System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com") <>
-         System.get_env("TESLA_AUTH_PATH", "/oauth2/v3")}
-
-  defp derive_issuer_url_from_oat(_), do: :error
-
-  defp decode_jwt_payload(jwt) do
-    with [_algo, payload, _signature] <- String.split(jwt, "."),
-         {:ok, payload} <- Base.decode64(payload, padding: false),
-         {:ok, payload} <- Jason.decode(payload) do
-      {:ok, payload}
-    else
-      l when is_list(l) ->
-        Error.into({:error, :invalid_jwt}, :invalid_access_token)
-
-      {:error, reason} ->
-        Error.into({:error, reason}, :invalid_access_token)
-
-      _error ->
-        Error.into({:error, "Invalid access token"}, :invalid_access_token)
+      _ ->
+        :other
     end
   end
 

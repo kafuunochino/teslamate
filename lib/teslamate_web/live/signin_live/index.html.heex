@@ -1,122 +1,95 @@
-<section class="data-card mb-5">
-  <div class="data-card__header">
+<div class="platform-page operations-page" id="legacy-connection">
+  <header class="page-heading">
     <div>
-      <h2><i class="mdi mdi-cloud-check-outline"></i> Tesla 官方接入</h2>
-      <p>通过官网登录绑定车辆，并接入 Fleet Telemetry 电池数据。</p>
+      <h1>兼容采集器连接</h1>
+      <p>管理此实例原有的 Tesla 采集凭据。车辆归属由用户与权限页单独管理。</p>
     </div>
-  </div>
-  <div class="p-4">
-    <a class="button is-link" href="/admin/tesla-account/fleet">管理官方授权与电池遥测</a>
-  </div>
-</section>
-<details class="data-card">
-  <summary class="p-4">原有采集连接 / 手动令牌</summary>
-  <div class="mfa columns is-tablet is-centered">
-    <div class="column is-half">
-      <.form
-        :let={f}
-        for={@changeset}
-        phx-change="validate"
-        phx-submit="sign_in"
-        class="box"
-        as={:tokens}
-      >
-        <%= if @error do %>
-          <div class="notification is-danger">
-            <%= gettext("Error") %>: <%= @error %>
-          </div>
-        <% end %>
+    <.link navigate={~p"/admin/settings#collector"} class="button">
+      <i class="mdi mdi-tune-variant"></i>采集与休眠
+    </.link>
+  </header>
 
-        <%= if @token == "" do %>
-          <div class="field">
-            <%= label(f, :access, gettext("Access Token"), class: "label") %>
-            <div class="control has-icons-left">
-              <%= text_input(f, :access,
-                class: "input is-rounded",
-                autocorrect: "off",
-                autocapitalize: "none",
-                spellcheck: "false",
-                disabled: !!@task
-              ) %>
-              <span class="icon is-small is-left">
-                <i class="mdi mdi-api"></i>
-              </span>
-            </div>
-          </div>
-
-          <div class="field">
-            <%= label(f, :refresh, gettext("Refresh Token"), class: "label") %>
-            <div class="control has-icons-left">
-              <%= text_input(f, :refresh,
-                class: "input is-rounded",
-                autocorrect: "off",
-                autocapitalize: "none",
-                spellcheck: "false",
-                disabled: !!@task
-              ) %>
-              <span class="icon is-small is-left">
-                <i class="mdi mdi-cloud-refresh"></i>
-              </span>
-            </div>
-          </div>
-        <% else %>
-          <p class="is-size-7 has-text-centered is-italic has-text-weight-light">
-            <% provider_link =
-              link(@provider,
-                to: @provider,
-                target: "_blank",
-                rel: "noopener noreferrer"
-              ) %>
-
-            <%= raw(
-              gettext(
-                "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming.",
-                token: @token,
-                url: safe_to_string(provider_link)
-              )
-            ) %>
-          </p>
-        <% end %>
-
-        <div class="field mt-5">
-          <div class="control">
-            <%= submit(gettext("Sign in"),
-              class: [
-                "button",
-                "is-rounded",
-                "is-fullwidth",
-                "is-link",
-                if(!!@task, do: "is-loading")
-              ],
-              disabled:
-                if @token == "" do
-                  !@changeset.valid?
-                else
-                  false
-                end,
-              phx_disable_with: gettext("Saving...")
-            ) %>
-          </div>
+  <section class="data-card connection-choice">
+    <span class="operation-icon"><i class="mdi mdi-cloud-check-outline"></i></span>
+    <div>
+      <h2>Tesla 官方接入</h2>
+      <p>使用 Tesla 官网授权个人账号，管理 Fleet API 和电池遥测。</p>
+    </div>
+    <a class="button is-primary" href="/tesla-account">
+      管理官方授权<i class="mdi mdi-arrow-right"></i>
+    </a>
+  </section>
+  <section class="data-card operation-form collector-login">
+    <h2>原有采集连接</h2>
+    <%= cond do %>
+      <% @importing -> %>
+        <p>导入模式下常规采集暂停。请先完成导入并重启服务。</p>
+        <.link class="button" navigate={~p"/admin/import"}>查看导入进度</.link>
+      <% @connected -> %>
+        <p>已连接兼容采集器。你可以查看各车采集状态，或在系统设置中退出连接。</p>
+        <div class="table-buttons">
+          <a class="button is-primary" href="/admin/collector">采集器状态</a>
+          <.link class="button" navigate={~p"/admin/settings#about"}>管理连接</.link>
         </div>
-
-        <%= if @token == "" do %>
-          <p class="is-size-7 has-text-centered is-italic has-text-weight-light">
-            <% here_link =
-              link(gettext("here"),
-                to: "https://docs.teslamate.org/docs/faq#how-to-generate-your-own-tokens",
-                target: "_blank",
-                rel: "noopener noreferrer"
-              ) %>
-
-            <%= raw(
-              gettext(
-                "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}.",
-                here: safe_to_string(here_link)
-              )
+      <% true -> %>
+        <p :if={@proxy?}>已在服务端配置第三方代理令牌，连接时将使用此令牌。密钥不会显示在页面上。</p>
+        <p :if={!@proxy?}>继续使用原有令牌时，请同时提供 Access Token 和 Refresh Token。连接成功后凭据将加密保存。</p>
+        <.form
+          :let={f}
+          for={@changeset}
+          as={:tokens}
+          phx-change="validate"
+          phx-submit="sign_in"
+          id="collector-auth"
+          phx-auto-recover="ignore"
+          autocomplete="off"
+        >
+          <p :if={@error} class="operation-note is-error" role="alert"><%= @error %></p>
+          <div :if={!@proxy?} class="field">
+            <%= label(f, :access, gettext("Access Token"), class: "label") %>
+            <%= password_input(f, :access,
+              class: "input",
+              autocomplete: "off",
+              required: true,
+              placeholder: "Access Token",
+              maxlength: 32768,
+              disabled: @busy?
             ) %>
-          </p>
-        <% end %>
-      </.form>
-    </div>
-  </div>
-</details>
+          </div>
+          <div :if={!@proxy?} class="field">
+            <%= label(f, :refresh, gettext("Refresh Token"), class: "label") %>
+            <%= password_input(f, :refresh,
+              class: "input",
+              autocomplete: "off",
+              required: true,
+              placeholder: "Refresh Token",
+              maxlength: 32768,
+              disabled: @busy?
+            ) %>
+          </div>
+          <div class="connection-actions">
+            <button
+              type="submit"
+              class="button is-primary"
+              disabled={@busy?}
+              phx-disable-with="连接中…"
+            >
+              <i class="mdi mdi-connection"></i>连接采集器
+            </button>
+            <a
+              :if={!@proxy?}
+              class="text-link"
+              href="https://docs.teslamate.org/docs/faq#how-to-generate-your-own-tokens"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              如何获取令牌 <i class="mdi mdi-open-in-new"></i>
+            </a>
+          </div>
+        </.form>
+    <% end %>
+  </section>
+  <aside class="operation-note">
+    <i class="mdi mdi-shield-lock-outline"></i>请只在可信设备上管理连接。不要将令牌、登录链接或验证码发送给他人。
+  </aside>
+</div>

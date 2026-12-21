@@ -2,131 +2,119 @@ defmodule TeslaMateWeb.SignInLive.Index do
   use TeslaMateWeb, :live_view
 
   import Core.Dependency, only: [call: 3]
-  alias TeslaMate.{Auth, Api}
+  alias TeslaMate.{Auth, Api, Import}
   alias TeslaMate.Auth.LoginAudit
   alias TeslaMateWeb.Plugs.LoginRateLimit
 
   on_mount {TeslaMateWeb.InitAssigns, :locale}
 
   @impl true
-  def mount(_params, %{"client_ip" => ip} = _session, socket) do
-    assigns = %{
-      api: get_api(socket),
-      page_title: gettext("Sign in"),
-      error: nil,
-      task: nil,
-      client_ip: ip,
-      changeset: Auth.change_tokens(),
-      token: System.get_env("TOKEN", ""),
-      provider: System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com")
-    }
-
-    {:ok, assign(socket, assigns)}
-  end
-
-  def mount(_params, _session, socket) do
-    assigns = %{
-      api: get_api(socket),
-      page_title: gettext("Sign in"),
-      error: nil,
-      task: nil,
-      client_ip: "unknown",
-      changeset: Auth.change_tokens(),
-      token: System.get_env("TOKEN", ""),
-      provider: System.get_env("TESLA_AUTH_HOST", "https://auth.tesla.com")
-    }
-
-    {:ok, assign(socket, assigns)}
+  def mount(_params, session, socket) do
+    {:ok,
+     assign(socket,
+       api: get_api(socket),
+       page_title: "兼容采集器连接",
+       error: nil,
+       busy?: false,
+       connected: Api.signed_in?(),
+       importing: Import.enabled?(),
+       client_ip: session["client_ip"] || "unknown",
+       changeset: Auth.change_tokens(),
+       proxy?: not is_nil(TeslaApi.Middleware.FleetAuth.token())
+     )}
   end
 
   @impl true
-  def handle_event("validate", %{"tokens" => tokens}, socket) do
+  def handle_event(_, _, %{assigns: %{busy?: true}} = socket), do: {:noreply, socket}
+
+  def handle_event("validate", %{"tokens" => params}, socket) when is_map(params) do
+    {:noreply, assign(socket, changeset: Auth.change_tokens(params), error: nil)}
+  end
+
+  def handle_event("sign_in", params, socket) do
+    %{client_ip: ip, api: api, proxy?: proxy?} = socket.assigns
+
+    # The submitted values take precedence over any preceding change event.
     changeset =
-      tokens
-      |> Auth.change_tokens()
-      |> Map.put(:action, :update)
+      case params["tokens"] do
+        values when is_map(values) and not proxy? -> Auth.change_tokens(values)
+        _ when proxy? -> Auth.change_tokens()
+        _ -> socket.assigns.changeset
+      end
 
-    {:noreply, assign(socket, changeset: changeset, error: nil)}
-  end
+    cond do
+      Import.enabled?() ->
+        {:noreply, assign(socket, importing: true)}
 
-  def handle_event("sign_in", _, socket) do
-    ip = socket.assigns.client_ip
-    email = socket.assigns.changeset |> Ecto.Changeset.apply_changes() |> Map.get(:email)
+      Api.signed_in?() ->
+        {:noreply, assign(socket, connected: true)}
 
-    case LoginRateLimit.check(ip, email) do
-      {:error, :rate_limited, retry_after} ->
-        LoginAudit.record(%{ip: ip, email: email, outcome: :blocked, reason: "rate-limit"})
+      not proxy? and not changeset.valid? ->
+        {:noreply, assign(socket, changeset: changeset, error: "请同时填写访问令牌和刷新令牌。")}
 
-        {:noreply,
-         assign(socket,
-           error: gettext("Too many failed attempts. Try again in %{n}s.", n: retry_after),
-           task: nil
-         )}
+      true ->
+        case LoginRateLimit.check(ip, nil) do
+          {:error, :rate_limited, retry_after} ->
+            LoginAudit.record(%{ip: ip, email: nil, outcome: :blocked, reason: "rate-limit"})
 
-      :ok ->
-        tokens = Ecto.Changeset.apply_changes(socket.assigns.changeset)
+            {:noreply,
+             assign(socket,
+               error: gettext("Too many failed attempts. Try again in %{n}s.", n: retry_after)
+             )}
 
-        task =
-          Task.async(fn ->
-            call(socket.assigns.api, :sign_in, [tokens])
-          end)
+          :ok ->
+            tokens = Ecto.Changeset.apply_changes(changeset)
 
-        audit_meta = %{ip: ip, email: email}
-
-        {:noreply, assign(socket, task: task, audit_meta: audit_meta)}
+            {:noreply,
+             socket
+             |> assign(busy?: true, error: nil, changeset: Auth.change_tokens())
+             |> start_async(:authorize, fn -> call(api, :sign_in, [tokens]) end)}
+        end
     end
   end
+
+  def handle_event(_, _, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_info({ref, result}, %{assigns: %{task: %Task{ref: ref}}} = socket) do
-    Process.demonitor(ref, [:flush])
+  def handle_async(:authorize, {:ok, :ok}, socket) do
+    LoginAudit.record(%{ip: socket.assigns.client_ip, email: nil, outcome: :success})
 
-    case result do
-      :ok ->
-        meta = socket.assigns.audit_meta
-        LoginAudit.record(Map.put(meta, :outcome, :success))
-        # Reset the per-email bucket so a successful login is not penalised
-        # by an earlier typo.
-        LoginRateLimit.record_success(meta.ip, meta.email)
-        Process.sleep(250)
-        {:noreply, redirect_to_carlive(socket)}
-
-      {:error, %TeslaApi.Error{} = e} ->
-        meta = socket.assigns.audit_meta
-        LoginAudit.record(Map.merge(meta, %{outcome: :failure, reason: e.reason}))
-
-        # Increment the failure counter so brute-force is throttled.
-        LoginRateLimit.record_failure(meta.ip, meta.email)
-
-        message =
-          case e.reason do
-            :token_refresh ->
-              gettext("Tokens are invalid")
-
-            :account_locked ->
-              gettext(
-                "Your Tesla account is locked due to too many failed sign in attempts. " <>
-                  "To unlock your account, reset your password"
-              )
-
-            _ ->
-              Exception.message(e)
-          end
-
-        {:noreply, assign(socket, error: message, task: nil)}
-    end
+    {:noreply,
+     socket
+     |> put_flash(:success, gettext("Signed in successfully"))
+     |> redirect(to: ~p"/dashboard")}
   end
 
-  defp get_api(socket) do
-    case get_connect_params(socket) do
-      %{api: api} -> api
-      _ -> Api
-    end
+  def handle_async(:authorize, {:ok, {:error, :already_signed_in}}, socket),
+    do: {:noreply, assign(socket, connected: true, busy?: false)}
+
+  def handle_async(:authorize, result, socket) do
+    ip = socket.assigns.client_ip
+
+    {category, message} =
+      case result do
+        {:ok, {:error, %TeslaApi.Error{reason: reason}}}
+        when reason in [:token_refresh, :unauthorized] ->
+          {:token_refresh, gettext("Tokens are invalid")}
+
+        {:ok, {:error, %TeslaApi.Error{reason: :account_locked}}} ->
+          {:account_locked,
+           gettext(
+             "Your Tesla account is locked due to too many failed sign in attempts. To unlock your account, reset your password"
+           )}
+
+        _ ->
+          {:connection_failed, "无法连接认证服务。请确认服务配置和网络连接后重试。"}
+      end
+
+    LoginAudit.record(%{ip: ip, email: nil, outcome: :failure, reason: category})
+    LoginRateLimit.record_failure(ip, nil)
+    {:noreply, assign(socket, error: message, busy?: false)}
   end
 
-  defp redirect_to_carlive(socket) do
-    socket
-    |> put_flash(:success, gettext("Signed in successfully"))
-    |> redirect(to: Routes.dashboard_path(socket, :home))
+  if Mix.env() == :test do
+    defp get_api(socket), do: (get_connect_params(socket) || %{})[:api] || Api
+  else
+    defp get_api(_socket), do: Api
   end
 end

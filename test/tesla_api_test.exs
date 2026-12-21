@@ -2,6 +2,56 @@ defmodule TeslaApiTest do
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
+  import Mock
+  alias TeslaApi.Auth
+
+  describe "authentication provider" do
+    setup do
+      for name <- ~w(TESLA_AUTH_HOST TESLA_AUTH_PATH) do
+        before = System.get_env(name)
+        System.delete_env(name)
+
+        on_exit(fn ->
+          if before, do: System.put_env(name, before), else: System.delete_env(name)
+        end)
+      end
+
+      :ok
+    end
+
+    test "selects a known region or uses the server-configured provider" do
+      token = fn issuer ->
+        payload = Jason.encode!(%{"iss" => issuer}) |> Base.url_encode64(padding: false)
+        %Auth{token: "header.#{payload}.signature", refresh_token: "private-refresh"}
+      end
+
+      assert Auth.region(token.("https://auth.tesla.cn/oauth2/v3")) == :chinese
+      assert Auth.region(%Auth{token: "cn-example"}) == :chinese
+      auth = token.("https://unconfigured.example.com")
+      assert Auth.issuer_url(auth) == "https://auth.tesla.com/oauth2/v3"
+      refute inspect(auth) =~ "private-refresh"
+      refute inspect(auth) =~ "signature"
+      System.put_env("TESLA_AUTH_HOST", "https://provider.example.com/")
+      System.put_env("TESLA_AUTH_PATH", "/auth")
+      assert Auth.issuer_url(auth) == "https://provider.example.com/auth"
+    end
+
+    test "refresh requires usable credentials and keeps a non-rotated refresh token" do
+      auth = %Auth{token: "access", refresh_token: "original"}
+
+      with_mock Auth, [:passthrough],
+        post: fn _, _ ->
+          {:ok, %Tesla.Env{status: 200, body: %{"access_token" => "new", "expires_in" => 3600}}}
+        end do
+        assert {:ok, %Auth{token: "new", refresh_token: "original"}} = Auth.refresh(auth)
+      end
+
+      with_mock Auth, [:passthrough],
+        post: fn _, _ -> {:ok, %Tesla.Env{status: 200, body: %{}}} end do
+        assert {:error, %TeslaApi.Error{reason: :token_refresh}} = Auth.refresh(auth)
+      end
+    end
+  end
 
   test "redacts token query params from request logs" do
     secret = "secret-query-token"
