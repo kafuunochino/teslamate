@@ -132,8 +132,7 @@
     <span class={["manage-status", @security.enabled? && "is-good"]}>
       <i class={
         if @security.enabled?, do: "mdi mdi-shield-check-outline", else: "mdi mdi-shield-outline"
-      }>
-      </i>
+      }></i>
       <%= if @security.enabled?, do: "已启用", else: "未启用" %>
     </span>
 

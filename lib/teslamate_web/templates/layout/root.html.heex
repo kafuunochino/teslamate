@@ -178,7 +178,9 @@
                 <%= current_user.name |> String.first() |> String.upcase() %>
               </div>
               <div>
-                <strong><%= current_user.name %></strong><small><%= if TeslaMate.Accounts.admin?(current_user), do: "管理员", else: "普通用户" %></small>
+                <strong><%= current_user.name %></strong><small><%= if TeslaMate.Accounts.admin?(
+                                                                         current_user
+                                                                       ), do: "管理员", else: "普通用户" %></small>
               </div>
               <.link href={Routes.user_settings_path(@conn, :edit)} aria-label="账号设置">
                 <i class="mdi mdi-cog-outline"></i>

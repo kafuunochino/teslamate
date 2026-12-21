@@ -32,8 +32,7 @@ defmodule TeslaMateWeb.PortalPreview do
           tabindex="-1"
           inert
           loading="lazy"
-        >
-        </iframe>
+        ></iframe>
         <button
           type="button"
           class="portal-preview-open"

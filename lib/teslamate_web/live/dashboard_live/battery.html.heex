@@ -100,11 +100,15 @@
       </div>
       <div class="degradation-comparison">
         <div>
-          <span>时间范围初期</span><strong><%= if capacity?, do: energy(@report.degradation.baseline, 2), else: distance(@report.degradation.baseline) %></strong>
+          <span>时间范围初期</span><strong><%= if capacity?,
+            do: energy(@report.degradation.baseline, 2),
+            else: distance(@report.degradation.baseline) %></strong>
         </div>
         <i class="mdi mdi-arrow-right" aria-hidden="true"></i>
         <div>
-          <span>时间范围近期</span><strong><%= if capacity?, do: energy(@report.degradation.current, 2), else: distance(@report.degradation.current) %></strong>
+          <span>时间范围近期</span><strong><%= if capacity?,
+            do: energy(@report.degradation.current, 2),
+            else: distance(@report.degradation.current) %></strong>
         </div>
       </div>
     </section>

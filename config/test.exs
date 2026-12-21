@@ -8,3 +8,6 @@ config :teslamate, TeslaMateWeb.Endpoint, server: false
 config :teslamate, TeslaMate.Repo, pool: Ecto.Adapters.SQL.Sandbox
 
 config :phoenix, :plug_init_mode, :runtime
+
+# Live form recovery needs a stable destination after a reconnect.
+config :phoenix_live_view, :test_warnings, missing_form_id: :raise

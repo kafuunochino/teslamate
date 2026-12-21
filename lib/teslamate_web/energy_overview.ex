@@ -64,7 +64,9 @@ defmodule TeslaMateWeb.EnergyOverview do
         <% else %>
           <div class="energy-ledger">
             <div>
-              <span>已记费用</span><strong><%= if @report.stats.cost_count > 0, do: money(@report.stats.cost), else: "—" %></strong>
+              <span>已记费用</span><strong><%= if @report.stats.cost_count > 0,
+                do: money(@report.stats.cost),
+                else: "—" %></strong>
             </div>
             <div><span>待补费用</span><strong><%= @report.stats.unpriced_count %> 次</strong></div>
             <a href="#charge-list" class="button">查看明细 <i class="mdi mdi-arrow-down"></i></a>

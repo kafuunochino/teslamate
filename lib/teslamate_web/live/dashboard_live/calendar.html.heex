@@ -20,7 +20,12 @@
     <% following = month_target(@report, :next) %>
     <section id="calendar-year" class="year-overview" aria-label="年度用车概览">
       <div class="year-heading">
-        <form phx-change="year" phx-submit="year">
+        <form
+          id="calendar-year-filter"
+          phx-change="year"
+          phx-auto-recover="ignore"
+          phx-submit="year"
+        >
           <select name="year" aria-label="选择年份" id="calendar-year-choice">
             <option
               :for={year <- @report.today.year..@report.first.year//-1}
@@ -130,7 +135,12 @@
             <p class="section-kicker">当天活动 · <%= length(@report.events) %> 条</p>
             <h2><%= day_label(day) %></h2>
           </div>
-          <form phx-change="date" phx-submit="date">
+          <form
+            id="calendar-date-filter"
+            phx-change="date"
+            phx-auto-recover="ignore"
+            phx-submit="date"
+          >
             <input
               type="date"
               aria-label="跳转至日期"

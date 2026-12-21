@@ -154,15 +154,24 @@
         </div>
         <div class="drive-altitude-summary">
           <div>
-            <span><%= if active_drive, do: "本程", else: "上次行程" %>海拔净变化</span><strong><%= signed(metrics.altitude_change, " m") %></strong>
+            <span><%= if active_drive, do: "本程", else: "上次行程" %>海拔净变化</span><strong><%= signed(
+              metrics.altitude_change,
+              " m"
+            ) %></strong>
           </div>
           <div>
-            <span>行程高程范围</span><strong><%= scalar(metrics.altitude_min, "", 0) %> ～ <%= scalar(metrics.altitude_max, " m", 0) %></strong>
+            <span>行程高程范围</span><strong><%= scalar(metrics.altitude_min, "", 0) %> ～ <%= scalar(
+              metrics.altitude_max,
+              " m",
+              0
+            ) %></strong>
           </div>
         </div>
         <div class="grade-summary">
           <div>
-            <span>坡度估算</span><strong class="drive-current-value"><%= if grade, do: signed(grade.percent, "%"), else: "—" %></strong>
+            <span>坡度估算</span><strong class="drive-current-value"><%= if grade,
+              do: signed(grade.percent, "%"),
+              else: "—" %></strong>
           </div>
           <small>
             <%= if grade, do: "最近 #{grade.meters} 米 · 正值上坡 / 负值下坡", else: "需要连续海拔与至少 50 米的行驶采样" %>

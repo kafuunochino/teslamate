@@ -72,7 +72,9 @@
           <li :for={{destination, index} <- Enum.with_index(@report.destinations, 1)}>
             <span class="rank"><%= index %></span>
             <span>
-              <strong><%= destination.label || "未知位置" %></strong><small>累计 <%= distance(destination.distance) %></small>
+              <strong><%= destination.label || "未知位置" %></strong><small>累计 <%= distance(
+                destination.distance
+              ) %></small>
             </span>
             <b><%= destination.count %> 次</b>
           </li>

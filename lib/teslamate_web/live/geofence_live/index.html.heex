@@ -40,7 +40,13 @@
     </section>
   <% end %>
   <section class="data-card places-list" hidden={@geofences == []}>
-    <form class="manage-search" role="search" phx-change="filter" phx-submit="filter">
+    <form
+      id="geofence-search"
+      class="manage-search"
+      role="search"
+      phx-change="filter"
+      phx-submit="filter"
+    >
       <i class="mdi mdi-magnify" aria-hidden="true"></i>
       <input
         type="search"

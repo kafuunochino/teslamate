@@ -126,7 +126,9 @@
         <span>最大功率</span><strong><%= if drive.power_max, do: "#{drive.power_max} kW", else: "—" %></strong>
       </div>
       <div>
-        <span>最大回收功率</span><strong><%= if drive.power_min, do: "#{max(-drive.power_min, 0)} kW", else: "—" %></strong>
+        <span>最大回收功率</span><strong><%= if drive.power_min,
+          do: "#{max(-drive.power_min, 0)} kW",
+          else: "—" %></strong>
       </div>
     </div>
   </section>

@@ -64,8 +64,7 @@
           <i class="mdi mdi-refresh"></i>重新扫描
         </button>
       </div>
-      <progress max={max(length(@status.files), 1)} value={complete} aria-label="已完成文件">
-      </progress>
+      <progress max={max(length(@status.files), 1)} value={complete} aria-label="已完成文件"></progress>
       <p :if={@status.state == :complete} class="operation-note">
         请核对行程和跳过的记录，然后把 CSV 移出导入目录并重启服务，恢复正常采集。
       </p>

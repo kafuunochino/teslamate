@@ -42,6 +42,7 @@
   <% cars = matching_cars(@cars, @search) %>
   <form
     :if={length(@cars) > 2 or @search != ""}
+    id="vehicle-search"
     class="manage-search"
     phx-change="search"
     phx-submit="search"
@@ -88,8 +89,7 @@
             <strong><%= distance(snapshot_value(report, :odometer)) %></strong>
           </div>
         </div>
-        <progress :if={is_number(battery)} max="100" value={battery} aria-label="剩余电量">
-        </progress>
+        <progress :if={is_number(battery)} max="100" value={battery} aria-label="剩余电量"></progress>
         <dl>
           <div>
             <dt>数据采集</dt>

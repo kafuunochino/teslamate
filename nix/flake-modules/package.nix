@@ -13,14 +13,14 @@
       rebar3 = beamPackages.rebar3;
 
       src = ../..;
-      version = builtins.readFile "${src}/VERSION";
+      version = lib.trim (builtins.readFile "${src}/VERSION");
       pname = "teslamate";
 
       mixFodDeps = beamPackages.fetchMixDeps {
         TOP_SRC = src;
         pname = "${pname}-mix-deps";
         inherit src version;
-        hash = "sha256-e0zCPOAoNO4MnUiVA3QM/UlcHHZYUCn6ZaGPYFSbZoI="; # if you change the mix deps, you need to update this hash
+        hash = "sha256-C+VVRxQvtxRfXzWiDGgVns3OvssKSkVAgQktH5EpGGk="; # if you change the mix deps, you need to update this hash
         # hash = pkgs.lib.fakeHash;
       };
 
@@ -28,7 +28,7 @@
       nodePackages = pkgs.buildNpmPackage {
         name = "${pname}-assets";
         src = "${src}/assets";
-        npmDepsHash = "sha256-x0/2/j1nsWhJHo1f+7KDdI2ks4rB3th1Ty/ad76cRts="; # if you change the npm deps, you need to update this hash
+        npmDepsHash = "sha256-ShJzRb8MMjTQfLQz9zHLE7sPEToHOHYVJfzXvoi6ONY="; # if you change the npm deps, you need to update this hash
         # npmDepsHash = pkgs.lib.fakeHash;
         dontNpmBuild = true;
         inherit nodejs;
@@ -52,8 +52,8 @@
       cldr = pkgs.fetchFromGitHub {
         owner = "elixir-cldr";
         repo = "cldr";
-        rev = "v2.47.4"; # this must match the version in the mix file
-        sha256 = "sha256-LIQK6pZRAW1T3Ej2XAjnuPo82hPJ2KiMPWYmHWgx008="; # if you change the cldr version in the mix file, you need to update this hash
+        rev = "v2.47.5"; # this must match the version in the mix file
+        sha256 = "sha256-nGVuv8jyGCMZS63ga2iObjl+ldIZmM/xDfpQbB/ZRjE="; # if you change the cldr version in the mix file, you need to update this hash
         # sha256 = pkgs.lib.fakeHash;
       };
 

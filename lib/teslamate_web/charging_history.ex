@@ -99,7 +99,14 @@ defmodule TeslaMateWeb.ChargingHistory do
           <li :for={{station, index} <- Enum.with_index(@report.stations, 1)}>
             <span class="rank"><%= index %></span>
             <span>
-              <strong><%= station.label %></strong><small><%= energy(station.energy) %> · <%= if station.cost_count > 0, do: money(station.cost), else: "费用待补充" %></small>
+              <strong><%= station.label %></strong><small><%= energy(station.energy) %> · <%= if station.cost_count >
+                                                                                                   0,
+                                                                                                 do:
+                                                                                                   money(
+                                                                                                     station.cost
+                                                                                                   ),
+                                                                                                 else:
+                                                                                                   "费用待补充" %></small>
             </span>
             <b><%= station.count %> 次</b>
           </li>

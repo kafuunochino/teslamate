@@ -95,8 +95,7 @@ defmodule TeslaMateWeb.LineChart do
               data-chart-marker
               class="line-chart__marker"
               style={"left: #{@latest.x / 720 * 100}%; top: #{@latest.y / 200 * 100}%"}
-            >
-            </span>
+            ></span>
             <div data-chart-tooltip class="line-chart__tooltip" hidden aria-hidden="true">
               <span data-tooltip-label></span><strong data-tooltip-value></strong>
             </div>
