@@ -116,7 +116,10 @@ COPY --from=fleet-commands --chmod=555 /tesla-http-proxy /usr/local/bin/
 COPY --from=fleet-telemetry --chmod=555 /fleet-telemetry /usr/local/bin/
 COPY --chmod=444 deployment/single/mosquitto.conf /etc/teslamate-mqtt.conf
 COPY --chmod=555 deployment/single/*.sh /usr/local/bin/
-RUN mkdir -p /mosquitto/data && chown 1883:1883 /mosquitto/data
+# Mosquitto resolves the broker UID while checking mounted file ownership.
+RUN groupadd --gid 1883 mosquitto \
+    && useradd --system --uid 1883 --gid 1883 --home-dir /mosquitto --shell /sbin/nologin mosquitto \
+    && mkdir -p /mosquitto/data && chown 1883:1883 /mosquitto/data
 ENV DISABLE_MQTT=true TESLAMATE_DEFAULT_PASSIVE=true TESLAMATE_ACTIVITY_ONLY=true
 EXPOSE 8444
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 CMD ["/usr/local/bin/health.sh"]
