@@ -26,6 +26,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
               task: nil,
               import?: false,
               window: nil,
+              snapshot_retries: 0,
               stream_pid: nil,
               # pre_online_check tracks whether an apparent online event is a real wakeup or a brief
               # subsystem check. Some vehicles (especially MCU2-upgraded cars) wake briefly (~2-3 min)
@@ -478,7 +479,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       if updated.activity == :tail and window.activity != :tail,
         do: Activity.record(data.car.id, "capture_tail", "collector")
 
-      {:keep_state, %{data | window: updated, last_response: vehicle},
+      {:keep_state, %{data | window: updated, last_response: vehicle, snapshot_retries: 0},
        [
          broadcast_fetch(false),
          deadline_timer(updated),
@@ -487,7 +488,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
     else
       {:error, :resting} -> stop_activity(state, data, :resting)
       {:error, :rate_limited} -> stop_activity(state, data, :rate_limited)
-      :stop -> stop_activity(state, data, :finished)
+      {:error, :authorization_expired} -> stop_activity(state, data, :auth)
+      {:error, :permission_denied} -> stop_activity(state, data, :scope)
+      {:error, {:http, 408}} -> stop_activity(state, data, :unavailable)
+      {:error, {:http, code}} when code in 500..599 -> retry_activity(state, data, :network)
+      {:error, :network_error} -> retry_activity(state, data, :network)
+      {:error, :incomplete_vehicle_data} -> retry_activity(state, data, :missing)
+      :stop -> stop_activity(state, data, :missing)
       _ -> stop_activity(state, data, :failed)
     end
   end
@@ -2392,6 +2399,18 @@ defmodule TeslaMate.Vehicles.Vehicle do
       {{:timeout, :fleet_deadline},
        max(0, DateTime.diff(window.deadline, DateTime.utc_now(), :millisecond)), :close_window}
 
+  defp retry_activity(state, data, reason) do
+    # Only one transient retry, with the original deadline and online check.
+    # Never retry a resting car, a denied grant or a parked tail.
+    if data.snapshot_retries == 0 and data.window.activity in [:drive, :charge] and
+         ActivityWindow.open?(data.window, DateTime.add(DateTime.utc_now(), 5)) do
+      {:keep_state, %{data | snapshot_retries: 1},
+       [broadcast_fetch(false), {:state_timeout, 5_000, :fetch}]}
+    else
+      stop_activity(state, data, reason)
+    end
+  end
+
   defp stop_activity(state, data, reason) do
     if data.task, do: Task.shutdown(data.task, :brutal_kill)
 
@@ -2408,6 +2427,12 @@ defmodule TeslaMate.Vehicles.Vehicle do
         case reason do
           :resting -> "capture_offline"
           :finished -> "capture_end"
+          :auth -> "capture_auth"
+          :scope -> "capture_scope"
+          :rate_limited -> "capture_limited"
+          :network -> "capture_network"
+          :missing -> "capture_missing"
+          :unavailable -> "capture_unavailable"
           _ -> "capture_blocked"
         end
 
@@ -2417,13 +2442,15 @@ defmodule TeslaMate.Vehicles.Vehicle do
     delay =
       case reason do
         :rate_limited -> 300
-        :failed -> 60
+        reason when reason in [:failed, :auth, :scope, :unavailable] -> 60
+        reason when reason in [:network, :missing] -> 15
         _ -> 0
       end
 
     cleared = %{
       data
       | window: ActivityWindow.halt(data.window, delay),
+        snapshot_retries: 0,
         task: nil,
         last_response: nil,
         last_state_change: DateTime.utc_now(),
@@ -2444,7 +2471,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
          _default,
          %Data{window: %ActivityWindow{}, car: %{settings: settings}} = data
        ) do
-    schedule_fetch(ActivityWindow.interval(settings), data)
+    {:state_timeout, :timer.seconds(ActivityWindow.interval(settings, data.window.activity)),
+     :fetch}
   end
 
   defp schedule_collection(default, %Data{car: %Car{settings: settings}} = data) do

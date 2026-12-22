@@ -20,6 +20,10 @@
     <% live = @report.live %>
     <% settings = @report.car.settings %>
     <% focus = Enum.find(profile.episodes, &(to_string(&1.start) == @selected_period)) %>
+    <% picked =
+      Enum.find_value(@report.observations, fn {_, parts} ->
+        Enum.find(parts, &("obs-#{&1.start}" == @selected_period))
+      end) %>
     <% rows = filter(profile.episodes, @filter) %>
     <div class="report-toolbar">
       <.range_picker
@@ -30,6 +34,7 @@
         <i class="mdi mdi-refresh"></i> 刷新记录
       </button>
     </div>
+    <.collection_alert reconnect={@report.reconnect} />
     <section id="sleep-metrics" class="metrics-grid">
       <.metric_card
         title="休眠时长"
@@ -65,7 +70,7 @@
           <p class="section-kicker">北京时间 · 操作与车辆上报</p><h2>唤醒线索</h2>
         </div>
         <span class="privacy-badge"><i class="mdi mdi-shield-check-outline"></i><%= if settings.enabled,
-          do: "已开启主动采集",
+          do: if(gated, do: "随车自动记录", else: "已开启主动采集"),
           else: "仅被动接收" %></span>
       </div>
       <p class="field-note">本站发出的唤醒请求会单独列出。遥测重连、旧版功率探测和上线记录只能说明当时发生了什么，无法识别其他应用或车钥匙的操作。</p>
@@ -143,7 +148,13 @@
       <div class="sleep-legend">
         <span :for={state <- [:asleep, :online, :offline, :unknown]}>
           <i class={"state-#{state}"}></i><%= period_state(state) %>
-          <b><%= elapsed(profile.totals[state]) %></b>
+          <b><%= if profile.coverage == 0 and state != :unknown,
+            do: "—",
+            else: elapsed(profile.totals[state]) %></b>
+        </span>
+        <span :if={@report.latest_observation} class="last-observation">
+          <i class="state-telemetry"></i>
+          车辆上报 <b>最近 <%= clock(@report.latest_observation.finish) %></b>
         </span>
       </div>
       <div class="sleep-axis">
@@ -154,29 +165,56 @@
         <time datetime={Date.to_iso8601(day.date)}>
           <%= Calendar.strftime(day.date, "%m/%d") %>
         </time>
-        <div class="sleep-lane">
-          <button
-            :for={part <- day.segments}
-            type="button"
-            phx-click="inspect"
-            phx-value-start={part.period.start}
-            class={"state-#{part.period.state}"}
-            aria-pressed={to_string(focus == part.period)}
-            aria-label={period_label(part.period)}
-            title={period_label(part.period)}
-            style={"left: #{part.left}%; width: #{part.width}%"}
-          ></button>
+        <div>
+          <div class="sleep-lane">
+            <button
+              :for={part <- day.segments}
+              type="button"
+              phx-click="inspect"
+              phx-value-start={part.period.start}
+              class={"state-#{part.period.state}"}
+              aria-pressed={to_string(focus == part.period)}
+              aria-label={period_label(part.period)}
+              title={period_label(part.period)}
+              style={"left: #{part.left}%; width: #{part.width}%"}
+            ></button>
+          </div>
+          <div :if={@report.latest_observation} class="sleep-lane observation-lane">
+            <button
+              :for={part <- Map.get(@report.observations, day.date, [])}
+              type="button"
+              phx-click="inspect"
+              phx-value-start={"obs-#{part.start}"}
+              class="state-telemetry"
+              aria-pressed={to_string(picked == part)}
+              aria-label={observation_label(part)}
+              title={observation_label(part)}
+              style={"left: min(#{part.left}%, calc(100% - 4px)); width: #{part.width}%"}
+            ></button>
+          </div>
         </div>
       </div>
       <p class="sleep-inspector" aria-live="polite">
         <i class="mdi mdi-timeline-clock-outline"></i>
         <%= cond do %>
+          <% picked -> %>
+            <%= observation_label(picked) %>
           <% focus -> %>
             <%= period_label(focus) %>
+          <% profile.coverage == 0 && @report.latest_observation -> %>
+            收到了车辆上报，但缺少明确的休眠状态。点选上方细带查看采样时间。
           <% profile.coverage == 0 -> %>
             这段时间没有状态记录，无法判断车辆是否休眠。
           <% true -> %>
             点选色带查看时间和持续时长。留空区域在统计时段之外。
+        <% end %>
+      </p>
+      <p :if={@report.latest_observation || (gated && settings.enabled)} class="sleep-method">
+        <%= if @report.latest_observation do %>
+          细带标出车辆上报，间隔不超过 2 分钟的采样合并显示，不计入在线时长。
+        <% end %>
+        <%= if TeslaMate.Vehicles.ActivityWindow.smart?() && settings.enabled do %>
+          <%= if @report.reconnect, do: "重新授权后，系统将", else: "系统" %>每 3 分钟读取 Tesla 云端车辆列表，状态切换时间为估算。未收到状态时保留空缺。
         <% end %>
       </p>
     </section>
@@ -326,15 +364,19 @@
               <dt>数据接入</dt><dd>Fleet Telemetry · 官方 API</dd>
             </div>
             <div>
-              <dt>触发条件</dt><dd>驾驶员在座、行驶或充电</dd>
+              <dt>触发条件</dt><dd>
+                <%= if TeslaMate.Vehicles.ActivityWindow.smart?(),
+                  do: "驱动、行驶或充电",
+                  else: "驾驶员在座、行驶或充电" %>
+              </dd>
             </div>
             <div>
-              <dt>静置与休眠</dt><dd>不轮询，不唤醒</dd>
+              <dt>静置与休眠</dt><dd>不读实时详情，不唤醒</dd>
             </div>
             <div>
-              <dt>运行中</dt><dd>
+              <dt>行驶采样</dt><dd>
                 <%= if settings.enabled,
-                  do: "每 #{TeslaMate.Vehicles.ActivityWindow.interval(settings)} 秒",
+                  do: "每 #{TeslaMate.Vehicles.ActivityWindow.interval(settings, :drive)} 秒",
                   else: "仅被动接收" %>
               </dd>
             </div>

@@ -189,6 +189,7 @@ defmodule TeslaMateWeb.TeslaFleetController do
       page_title: "Tesla 连接",
       configured: c != %{},
       connected: connected,
+      reconnect: TeslaFleet.reconnect_required?(conn.assigns.current_user),
       scope_choices: Scopes.choices(),
       granted: Scopes.effective(TeslaFleet.connection(conn.assigns.current_user)),
       cars: cars,

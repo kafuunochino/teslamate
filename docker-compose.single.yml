@@ -2,7 +2,7 @@ name: teslamate-cn
 
 services:
   teslamate:
-    image: ${TESLAMATE_IMAGE:-teslamate-cn:5.0.2}
+    image: ${TESLAMATE_IMAGE:-teslamate-cn:5.0.3}
     pull_policy: never
     restart: unless-stopped
     stop_grace_period: 60s
@@ -23,6 +23,7 @@ services:
       DATABASE_PORT: ${DATABASE_PORT:-5432}
       DISABLE_MQTT: "true"
       TESLAMATE_ACTIVITY_ONLY: "true"
+      TESLAMATE_SMART_CAPTURE: ${TESLAMATE_SMART_CAPTURE:-true}
       TESLAMATE_DEFAULT_PASSIVE: "true"
       TESLAMATE_PASSIVE_ON_UPGRADE: ${TESLAMATE_PASSIVE_ON_UPGRADE:-true}
       TESLAMATE_BUNDLED_FLEET: "true"

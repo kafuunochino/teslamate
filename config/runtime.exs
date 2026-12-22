@@ -188,6 +188,13 @@ config :teslamate, TeslaMateWeb.Endpoint,
 # A passive installation already knows its vehicles through OAuth or the
 # existing database. Starting the app must not probe the legacy vehicle API.
 config :teslamate, :activity_only, System.get_env("TESLAMATE_ACTIVITY_ONLY") == "true"
+# The bundled appliance only starts detailed reads from fresh telemetry.
+config :teslamate,
+       :smart_capture,
+       System.get_env("TESLAMATE_BUNDLED_FLEET") == "true" and
+         System.get_env("TESLAMATE_ACTIVITY_ONLY") == "true" and
+         System.get_env("TESLAMATE_SMART_CAPTURE", "true") == "true"
+
 config :teslamate, :passive_default, System.get_env("TESLAMATE_DEFAULT_PASSIVE") == "true"
 
 if System.get_env("DISABLE_MQTT") != "true" or config_env() == :test do

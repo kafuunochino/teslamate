@@ -4,7 +4,7 @@ defmodule TeslaMate.TeslaFleet do
   alias TeslaMate.{Accounts, Repo}
   alias TeslaMate.Accounts.{User, UserCar}
   alias TeslaMate.Log.Car
-  alias TeslaMate.TeslaFleet.{Client, Config, Connection, Readings, Scopes}
+  alias TeslaMate.TeslaFleet.{Client, CloudStatus, Config, Connection, Readings, Scopes}
 
   # Compatibility for trusted maintenance callers; request handlers must pass a user.
   def connection, do: Repo.one(from c in Connection, order_by: c.id, limit: 1)
@@ -196,6 +196,9 @@ defmodule TeslaMate.TeslaFleet do
 
   def connect(_, _, _), do: {:error, :invalid_response}
 
+  @doc false
+  def inventory(%Connection{access: token}), do: list_vehicles(token, 1, [])
+
   # Follow only page numbers on the configured regional Fleet API. A failed
   # or partial listing must never detach vehicles from the previous grant.
   defp list_vehicles(access, page, acc) when page <= 100 do
@@ -233,12 +236,16 @@ defmodule TeslaMate.TeslaFleet do
 
   defp insert_vehicle!(%{"id" => eid, "vehicle_id" => vid, "vin" => vin} = vehicle)
        when is_integer(eid) and is_integer(vid) and eid > 0 and vid > 0 do
+    smart = TeslaMate.Vehicles.ActivityWindow.smart?()
+    defaults = TeslaMate.Settings.CarSettings.defaults()
+
     %Car{
       fleet_api: true,
       settings: %{
-        TeslaMate.Settings.CarSettings.defaults()
+        defaults
         | use_streaming_api: false,
-          polling_interval: 30
+          enabled: smart or defaults.enabled,
+          polling_interval: if(smart, do: 0, else: 30)
       }
     }
     |> Car.changeset(%{eid: eid, vid: vid, vin: vin, name: vehicle["display_name"]})
@@ -299,6 +306,9 @@ defmodule TeslaMate.TeslaFleet do
           nil ->
             Repo.rollback(:not_connected)
 
+          %Connection{reconnect_at: %DateTime{}} ->
+            :reconnect
+
           c ->
             if DateTime.diff(c.expires_at, DateTime.utc_now()) > 300 do
               c
@@ -308,7 +318,14 @@ defmodule TeslaMate.TeslaFleet do
                    {:ok, c} <- Repo.update(Ecto.Changeset.change(c, attrs)) do
                 c
               else
-                {:error, reason} -> Repo.rollback(reason)
+                # Only a failed refresh (not an API or network error) marks
+                # the grant. Commit the flag to suppress repeated OAuth calls.
+                {:error, :authorization_expired} ->
+                  c |> Ecto.Changeset.change(reconnect_at: DateTime.utc_now()) |> Repo.update!()
+                  :reconnect
+
+                {:error, reason} ->
+                  Repo.rollback(reason)
               end
             end
         end
@@ -323,13 +340,21 @@ defmodule TeslaMate.TeslaFleet do
 
   def with_grant(_, _), do: {:error, :permission_denied}
 
+  def reconnect_required?(%User{} = user) do
+    Repo.exists?(
+      from c in Connection, where: c.authorized_by_id == ^user.id and not is_nil(c.reconnect_at)
+    )
+  end
+
   def refresh_if_needed do
     users =
       Repo.all(
         from c in Connection,
           join: u in User,
           on: u.id == c.authorized_by_id,
-          where: u.status == :active and c.expires_at < ^DateTime.add(DateTime.utc_now(), 600),
+          where:
+            u.status == :active and is_nil(c.reconnect_at) and
+              c.expires_at < ^DateTime.add(DateTime.utc_now(), 600),
           select: u
       )
 
@@ -493,6 +518,7 @@ defmodule TeslaMate.TeslaFleet do
       )
 
     with %User{} = user <- owner,
+         true <- DateTime.before?(DateTime.utc_now(), deadline),
          :ok <- known_vehicle(user, vin) do
       with_grant(user, fn grant ->
         path = "/api/1/vehicles/" <> vin
@@ -502,11 +528,12 @@ defmodule TeslaMate.TeslaFleet do
         with true <-
                "vehicle_device_data" in scopes and Scopes.location?(scopes, grant.vehicles[vin]),
              true <- DateTime.before?(DateTime.utc_now(), deadline),
+             true <- CloudStatus.current?(user, grant, id, vin),
              {:ok, %{"response" => %{"vin" => ^vin, "state" => "online"} = status}} <-
                Client.request(:get, path, grant.access),
              true <-
                status["in_service"] != true and Scopes.location?(scopes, status),
-             :ok <- known_vehicle(user, vin),
+             true <- CloudStatus.current?(user, grant, id, vin),
              true <- DateTime.before?(DateTime.utc_now(), deadline),
              {:ok, %{"response" => %{"vin" => ^vin} = body}} <-
                Client.request(
@@ -514,13 +541,19 @@ defmodule TeslaMate.TeslaFleet do
                  path <>
                    "/vehicle_data?endpoints=charge_state%3Bclimate_state%3Bdrive_state%3Bvehicle_config%3Bvehicle_state%3Blocation_data",
                  grant.access
-               ) do
+               ),
+             true <- CloudStatus.current?(user, grant, id, vin),
+             true <- DateTime.before?(DateTime.utc_now(), deadline) do
           TeslaMate.Api.validate_snapshot({:ok, TeslaApi.Vehicle.result(body)})
         else
           {:error, _} = error ->
             error
 
-          {:ok, %{"response" => %{"state" => state}}} when state in ["offline", "asleep"] ->
+          {:ok, %{"response" => %{"vin" => ^vin, "state" => state}}}
+          when state in ["offline", "asleep"] ->
+            if CloudStatus.current?(user, grant, id, vin),
+              do: CloudStatus.record(id, state, DateTime.utc_now())
+
             {:error, :resting}
 
           _ ->
@@ -616,6 +649,7 @@ defmodule TeslaMate.TeslaFleet do
        %{
          access: access,
          refresh: refresh,
+         reconnect_at: nil,
          expires_at: DateTime.add(DateTime.utc_now(), expires),
          scopes: scopes
        }}

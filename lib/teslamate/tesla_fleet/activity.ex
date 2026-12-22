@@ -65,11 +65,21 @@ defmodule TeslaMate.TeslaFleet.Activity do
     "stream_offline" => "流连接报告离线",
     "idle_suspend" => "静置，暂停采集",
     "suspend_extend" => "继续等待休眠",
-    "capture_start" => "驾驶员在座、行驶或充电信号触发采集",
+    "capture_start" => "车辆活动信号触发采集",
     "capture_end" => "主动采集已停止",
     "capture_tail" => "车辆已停止，进入 60 秒收尾",
     "capture_offline" => "车辆已休眠或离线，停止读取",
+    "capture_auth" => "Tesla 授权已失效，请重新授权",
+    "capture_scope" => "缺少车辆数据或位置权限",
+    "capture_limited" => "Tesla 请求限流，暂停 5 分钟",
+    "capture_missing" => "车辆详情缺失或已过期",
+    "capture_network" => "Tesla 服务暂时不可用，稍后重试",
+    "capture_unavailable" => "车辆暂时无法连接，已停止读取",
     "capture_blocked" => "权限、限流或连接异常，停止读取",
+    "motion_pending" => "已安排同步车速与挡位订阅",
+    "motion_ready" => "云端已有车速与挡位订阅",
+    "motion_sent" => "已提交车速与挡位订阅，等待车辆同步",
+    "motion_check" => "车速订阅未确认，请到 Tesla 连接检查接收器与钥匙",
     "collector_on" => "已开启主动采集",
     "collector_off" => "已切换为仅接收遥测"
   }
@@ -88,6 +98,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
         do: TeslaMate.Vehicles.ActivityWindow.notify(id, :disconnected, date)
 
       record(id, kind, "telemetry", date)
+      TeslaMate.TeslaFleet.Motion.notify(id, kind)
+      :ok
     else
       _ -> :ignored
     end

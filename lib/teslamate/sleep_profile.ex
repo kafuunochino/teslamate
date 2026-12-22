@@ -7,7 +7,7 @@ defmodule TeslaMate.SleepProfile do
   @day 86_400
   @zone "Asia/Shanghai"
 
-  def build(states, activities, days, now) when days in [1, 3, 7, 30] do
+  def build(states, activities, days, now, samples \\ []) when days in [1, 3, 7, 30] do
     finish = DateTime.to_unix(now)
     start = finish - days * @day
 
@@ -44,7 +44,7 @@ defmodule TeslaMate.SleepProfile do
       end)
 
     periods = if cursor < finish, do: [period(cursor, finish, :unknown) | periods], else: periods
-    episodes = periods |> Enum.reverse() |> annotate(activities)
+    episodes = periods |> Enum.reverse() |> fill_gaps(samples, finish) |> annotate(activities)
 
     totals =
       Enum.reduce(episodes, %{online: 0, asleep: 0, offline: 0, unknown: 0}, fn p, sums ->
@@ -138,8 +138,82 @@ defmodule TeslaMate.SleepProfile do
       wake?: false,
       open?: false,
       clipped?: false,
+      cloud?: false,
       activity: []
     }
+  end
+
+  # Collector records are primary. Cloud observations may only occupy
+  # uncovered spans. Never bridge an outage or count a source change as
+  # a second wake-up. Both inputs are ordered and non-overlapping.
+  defp fill_gaps(periods, [], _), do: periods
+
+  defp fill_gaps(periods, samples, finish) do
+    samples =
+      Enum.map(samples, fn row ->
+        period(DateTime.to_unix(row.start_date), DateTime.to_unix(row.end_date), row.state)
+      end)
+
+    {result, _} =
+      Enum.flat_map_reduce(periods, samples, fn
+        %{state: :unknown} = gap, remaining ->
+          remaining = Enum.drop_while(remaining, &(&1.finish <= gap.start))
+          spans = Enum.take_while(remaining, &(&1.start < gap.finish))
+
+          {parts, cursor} =
+            Enum.reduce(spans, {[], gap.start}, fn span, {parts, cursor} ->
+              left = max(cursor, span.start)
+              right = min(gap.finish, span.finish)
+
+              if right > left do
+                parts =
+                  if left > cursor, do: [period(cursor, left, :unknown) | parts], else: parts
+
+                part = %{
+                  period(left, right, span.state)
+                  | cloud?: true,
+                    open?: right == finish,
+                    clipped?: left > span.start
+                }
+
+                {[part | parts], right}
+              else
+                {parts, cursor}
+              end
+            end)
+
+          parts =
+            if cursor < gap.finish,
+              do: [period(cursor, gap.finish, :unknown) | parts],
+              else: parts
+
+          {Enum.reverse(parts), remaining}
+
+        row, remaining ->
+          {[row], remaining}
+      end)
+
+    result
+    |> Enum.reduce([], fn
+      %{state: state} = row, [%{state: state} = last | rest] ->
+        [
+          %{
+            last
+            | finish: row.finish,
+              seconds: last.seconds + row.seconds,
+              open?: row.open?,
+              cloud?: row.cloud? or last.cloud?
+          }
+          | rest
+        ]
+
+      %{state: :online} = row, [%{state: :asleep} | _] = acc ->
+        [%{row | wake?: true} | acc]
+
+      row, acc ->
+        [row | acc]
+    end)
+    |> Enum.reverse()
   end
 
   # Compare half-open intervals. Only record that an event overlaps, never

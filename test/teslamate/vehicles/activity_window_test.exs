@@ -82,6 +82,16 @@ defmodule TeslaMate.Vehicles.ActivityWindowTest do
     assert Window.interval(%{polling_interval: 0}) == 15
   end
 
+  test "automatic driving, charging and tail cadence uses seconds and honors slower settings" do
+    auto = %{polling_interval: 0}
+    assert Window.interval(auto, :drive) == 5
+    assert Window.interval(auto, :charge) == 15
+    assert Window.interval(auto, :tail) == 15
+    assert Window.interval(%{polling_interval: 5}, :charge) == 15
+    assert Window.interval(%{polling_interval: 30}, :drive) == 30
+    assert Window.interval(%{polling_interval: 120}, :tail) == 45
+  end
+
   test "only fresh, complete snapshots can continue an already open window" do
     fresh = fn s ->
       ts = DateTime.to_unix(at(s), :millisecond)

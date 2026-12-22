@@ -289,6 +289,9 @@
     grid-template-columns: 1fr 1fr;
     gap: 9px;
     font-size: 0.72rem;
+    .last-observation {
+      grid-column: 1 / -1;
+    }
   }
   .sleep-inspector {
     margin-inline: 14px;
@@ -395,4 +398,24 @@
       }
     }
   }
+}
+
+.sleep-page .state-telemetry {
+  --state-color: var(--platform-primary);
+}
+.sleep-lane.observation-lane {
+  margin-top: 3px;
+  height: 18px;
+  border-radius: 3px;
+  button {
+    min-width: 4px;
+    border-radius: 3px;
+    border-block: 4px solid var(--platform-surface-soft);
+  }
+}
+.sleep-page .sleep-method {
+  margin: 10px 20px 0;
+  font-size: 0.77rem;
+  color: var(--platform-muted);
+  line-height: 1.65;
 }

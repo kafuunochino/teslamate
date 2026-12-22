@@ -5,7 +5,9 @@
       <p class="page-kicker">权限与归属</p>
       <h1>车辆中心</h1>
       <p>
-        可查看 <%= length(@cars) %> 辆车 · 已开启主动采集 <%= Enum.count(@cars, &collecting?/1) %> 辆。查看本页仅使用已有数据。
+        可查看 <%= length(@cars) %> 辆车 · <%= if TeslaMate.Vehicles.ActivityWindow.configured?(),
+          do: "随车自动记录",
+          else: "已开启主动采集" %> <%= Enum.count(@cars, &collecting?/1) %> 辆。查看本页仅使用已有数据。
       </p>
     </div>
     <a class="button is-primary" href="/tesla-account">
@@ -101,7 +103,7 @@
                   <% !collecting?(car) -> %>
                     仅被动接收
                   <% TeslaMate.Vehicles.ActivityWindow.configured?() -> %>
-                    随车采集 · Fleet API
+                    随车自动记录 · Fleet API
                   <% car.fleet_api -> %>
                     Fleet API
                   <% true -> %>

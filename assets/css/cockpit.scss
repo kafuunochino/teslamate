@@ -2333,9 +2333,18 @@ body:is(.auth-body, .platform-body) {
     color: #ebf3ff;
   }
   .drive-cluster .cluster-top span:last-child,
-  .drive-cluster .cluster-gears .is-gear,
   .cluster-top i {
     color: #a9daff;
+  }
+  .drive-cluster .cluster-gears .is-gear {
+    color: #102745;
+    background: #a9daff;
+  }
+  #speed-sample-time {
+    color: #dae7fd;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.79rem;
   }
   .cluster-gauge path.gauge-speed {
     stroke: #7ec7ff;
@@ -2515,4 +2524,24 @@ body.portal-body .portal-experience {
   gap: 6px;
   padding-top: 10px;
   font-variant-numeric: tabular-nums;
+}
+
+.cockpit-hero.vehicle-hero .studio-speed {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  strong {
+    color: inherit;
+    font-size: clamp(1.65rem, 3vw, 2.35rem);
+    font-weight: 690;
+    letter-spacing: -0.03em;
+  }
+  @media (max-width: 640px) {
+    gap: 3px;
+    font-size: 0.7rem;
+  }
 }

@@ -39,6 +39,8 @@
     <% latitude = snapshot_value(@report, :latitude) %>
     <% longitude = snapshot_value(@report, :longitude) %>
     <% fresh = snapshot_fresh?(@report, @refreshed_at) %>
+    <% speed = speed_sample(@report, @refreshed_at) %>
+    <.collection_alert reconnect={@report.reconnect} />
     <% trend = history(@report) %>
     <% signals = switches(@report) %>
     <% pressures = tyre_readings(@report) %>
@@ -50,14 +52,21 @@
             <small>VIN · <%= Fleet.vin_suffix(car) %></small>
             <h2><%= Fleet.vehicle_label(car) %></h2>
           </div>
-          <.link navigate={~p"/driving?car=#{car.id}"} class="instrument-link">
-            <i class="mdi mdi-gauge"></i> 行车仪表盘
+          <.link
+            navigate={~p"/driving?car=#{car.id}"}
+            class="studio-speed"
+            title={speed_caption(speed)}
+          >
+            <span><i class="mdi mdi-gauge"></i> 行车仪表盘 <i class="mdi mdi-chevron-right"></i></span>
+            <span><strong id="home-speed"><%= format_number(speed && speed.value, 0) %></strong>
+            km/h</span>
           </.link>
         </div>
         <div class="studio-car" aria-hidden="true"></div>
         <div class="studio-stamp">
-          <.link navigate={~p"/sleep?car=#{car.id}"}><i class="mdi mdi-weather-night"></i><%= snapshot_label(
-            @report
+          <.link navigate={~p"/sleep?car=#{car.id}"}><i class="mdi mdi-weather-night"></i><%= motion_label(
+            @report,
+            speed
           ) %></.link>
           <.link navigate={~p"/signals?car=#{car.id}"}>
             <i class="mdi mdi-access-point"></i>

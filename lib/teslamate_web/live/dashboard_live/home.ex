@@ -2,8 +2,8 @@ defmodule TeslaMateWeb.DashboardLive.Home do
   use TeslaMateWeb, :live_view
 
   require Logger
-  alias TeslaMate.{Fleet, Vehicles}
-  alias TeslaMate.Vehicles.Vehicle.Summary
+  alias TeslaMate.Fleet
+  alias TeslaMateWeb.MotionUpdates
 
   @impl true
   def mount(_params, _session, socket) do
@@ -12,13 +12,13 @@ defmodule TeslaMateWeb.DashboardLive.Home do
        page_title: "首页",
        report: nil,
        visible?: true,
-       subscription: nil,
        refresh_timer: nil,
        refresh_token: nil,
        refresh_error: false,
        aggregate_at: nil,
        refreshed_at: nil
-     )}
+     )
+     |> MotionUpdates.attach(&refresh/1)}
   end
 
   @impl true
@@ -36,7 +36,7 @@ defmodule TeslaMateWeb.DashboardLive.Home do
 
   def handle_event("visibility", %{"visible" => visible}, socket) when is_boolean(visible) do
     socket = assign(socket, visible?: visible)
-    socket = if visible, do: refresh(socket), else: subscribe(socket, nil)
+    socket = if visible, do: refresh(socket), else: MotionUpdates.sync(socket)
     {:noreply, schedule(socket)}
   end
 
@@ -44,19 +44,6 @@ defmodule TeslaMateWeb.DashboardLive.Home do
   def handle_info({:refresh, token}, %{assigns: %{refresh_token: token}} = socket)
       when not is_nil(token) do
     {:noreply, socket |> refresh() |> schedule()}
-  end
-
-  def handle_info(
-        %Summary{car: %{id: id}},
-        %{assigns: %{subscription: id, visible?: true}} = socket
-      ) do
-    # The message is only an invalidation hint. Never trust a queued frame
-    # after switching cars, changing account permissions or editing a fence.
-    if DateTime.diff(DateTime.utc_now(), socket.assigns.refreshed_at, :millisecond) >= 1000 do
-      {:noreply, refresh(socket)}
-    else
-      {:noreply, socket}
-    end
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -81,26 +68,14 @@ defmodule TeslaMateWeb.DashboardLive.Home do
       refreshed_at: now,
       aggregate_at: if(full?, do: now, else: at)
     )
-    |> subscribe(id)
+    |> MotionUpdates.sync()
   rescue
     error ->
       Logger.warning("Dashboard refresh failed (#{inspect(error.__struct__)})")
 
       socket
       |> assign(report: %{cars: [], car: nil}, refresh_error: true, aggregate_at: nil)
-      |> subscribe(nil)
-  end
-
-  defp subscribe(socket, id) do
-    id = if connected?(socket) and socket.assigns.visible?, do: id
-    previous = socket.assigns.subscription
-
-    if id != previous do
-      if previous, do: Vehicles.unsubscribe_from_summary(previous)
-      if id, do: Vehicles.subscribe_to_summary(id)
-    end
-
-    assign(socket, subscription: id)
+      |> MotionUpdates.sync()
   end
 
   defp schedule(socket) do

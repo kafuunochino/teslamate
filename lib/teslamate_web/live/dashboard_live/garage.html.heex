@@ -141,7 +141,14 @@
           </div>
           <div class="record-row">
             <div>
-              <b>采集模式</b><small><%= if car.settings.enabled, do: "已开启主动采集", else: "仅接收车辆上报" %></small>
+              <b>采集模式</b><small><%= cond do %>
+                <% !car.settings.enabled -> %>
+                  仅接收车辆上报
+                <% TeslaMate.Vehicles.ActivityWindow.configured?() -> %>
+                  随车自动记录
+                <% true -> %>
+                  已开启主动采集
+              <% end %></small>
             </div>
             <.link navigate={~p"/sleep?car=#{car.id}"}>唤醒线索</.link>
           </div>

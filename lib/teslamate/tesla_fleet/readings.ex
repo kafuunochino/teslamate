@@ -160,12 +160,14 @@ defmodule TeslaMate.TeslaFleet.Readings do
 
           TeslaMate.TeslaFleet.Cells.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
+          TeslaMate.TeslaFleet.Motion.record(car_id, field, value, date)
           changed
         end)
 
       if changed == 1 do
         alias TeslaMate.Vehicles.ActivityWindow
         ActivityWindow.notify(car_id, ActivityWindow.event(field, value), date)
+        TeslaMate.TeslaFleet.Motion.notify(car_id, field)
       end
 
       if changed == 1 and field == "BMSState" and value in ["BMSStateDrive", "BMSStateCharge"] and

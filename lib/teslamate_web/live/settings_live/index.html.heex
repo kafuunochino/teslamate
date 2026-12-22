@@ -71,14 +71,18 @@
             </h3>
             <div class="field is-horizontal center-vertically">
               <div class="field-label is-normal is-paddingless">
-                <%= label(f, :enabled, "主动采集", class: "label") %>
+                <%= label(f, :enabled, if(gated, do: "随车自动记录", else: "主动采集"), class: "label") %>
               </div>
               <div class="field-body">
                 <div class="field">
                   <div class="control">
                     <%= checkbox(f, :enabled, class: "switch is-rounded is-success") %>
                     <%= label(f, :enabled, nil) %>
-                    <p class="help">关闭后只接收车辆已配置的遥测，保留全部历史。开启后才会查询车辆、记录完整行程，可能增加耗电和 API 费用。</p>
+                    <p class="help">
+                      关闭后只接收车辆已配置的遥测，保留全部历史。<%= if gated,
+                        do: "启用时根据车辆上报自动记录，行驶前无需操作。",
+                        else: "启用时会查询车辆并记录行程。" %>可能增加耗电和 API 费用。
+                    </p>
                   </div>
                 </div>
               </div>
@@ -96,7 +100,7 @@
                         :polling_interval,
                         Enum.map(CarSettings.polling_intervals(), fn
                           0 ->
-                            {if(gated, do: "自动（每 15 秒）", else: "自动（按车辆状态调整）"), 0}
+                            {if(gated, do: "自动（行驶 5 秒，充电或收尾 15 秒）", else: "自动（按车辆状态调整）"), 0}
 
                           seconds when gated and seconds > 45 ->
                             {"每 #{seconds} 秒（主动采集时按 45 秒）", seconds}
@@ -110,7 +114,7 @@
                   </div>
                   <p class="help" id="collection-interval-help">
                     <%= if gated do %>
-                      仅在采集期间生效。每次读取详情前先检查车辆在线状态，超过 45 秒的旧设置按 45 秒执行。
+                      车速和挡位由车辆在变化时上报，最快 1 秒。完整快照先检查在线状态。充电和收尾最短间隔 15 秒，超过 45 秒的旧设置按 45 秒执行。
                     <% else %>
                       在线采集间隔从下一轮起生效。间隔越短，请求越多。静置、离线或接口限流时会延长等待，实时推送照常接收。
                     <% end %>
@@ -133,8 +137,15 @@
                 <i class="mdi mdi-power-sleep"></i>
                 <div>
                   <strong>随车采集 · 停止后最多保留 60 秒</strong>
-                  <p>开启后等待车辆主动上报驾驶员在座、行驶或充电。网页打开、遥测重连、静置在线和零功率不会触发采集。</p>
-                  <p>停车或充电结束后最多再采集 1 分钟。待机、休眠、断连或离线立即停止。不会自动唤醒，也不会为了查找车辆而定时轮询。</p>
+                  <p>
+                    等待车辆上报<%= if TeslaMate.Vehicles.ActivityWindow.smart?(),
+                      do: "驱动、行驶或充电",
+                      else: "驾驶员在座、行驶或充电" %>。网页打开、遥测重连、静置在线和零功率不会触发采集。
+                  </p>
+                  <p>停车或充电结束后最多再采集 1 分钟。待机、休眠、断连或离线立即停止。不会自动唤醒。</p>
+                  <p :if={TeslaMate.Vehicles.ActivityWindow.smart?()}>
+                    休眠图使用每 3 分钟一次的 Tesla 云端车辆列表。静置时不读取车辆实时详情。
+                  </p>
                   <p>完整行程需要官方车辆数据、位置权限和有效的遥测配置。未上报活动时仅显示已有记录。</p>
                   <.link navigate={~p"/sleep?car=#{@car}"}>查看采集和唤醒线索 →</.link>
                 </div>

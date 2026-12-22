@@ -8,6 +8,7 @@ defmodule TeslaMate.TeslaFleet.Connection do
     field :access, Encrypted.Binary, redact: true
     field :refresh, Encrypted.Binary, redact: true
     field :expires_at, :utc_datetime_usec
+    field :reconnect_at, :utc_datetime_usec
     field :scopes, {:array, :string}, default: []
     field :vehicles, :map, default: %{}, redact: true
     field :authorized_by_id, :id

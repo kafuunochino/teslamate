@@ -9,15 +9,30 @@ defmodule TeslaMate.Vehicles.ActivityWindow do
   defstruct [:since, :seen, :deadline, :activity, :blocked_until]
 
   def configured?, do: Application.get_env(:teslamate, :activity_only, false)
+  def smart?, do: configured?() and Application.get_env(:teslamate, :smart_capture, false)
+
   def new(now \\ DateTime.utc_now()), do: %__MODULE__{since: now, seen: now}
 
   def interval(%{polling_interval: seconds}) when seconds in 1..45, do: seconds
   def interval(%{polling_interval: seconds}) when is_integer(seconds) and seconds > 45, do: 45
   def interval(_), do: 15
 
+  # Frequency of full snapshots. The one-second speed stream is push-only.
+  def interval(settings, activity) do
+    base = interval(settings)
+
+    case activity do
+      :drive when settings.polling_interval == 0 -> 5
+      :drive -> max(5, base)
+      :charge -> max(15, base)
+      :tail -> max(15, base)
+      _ -> base
+    end
+  end
+
   # The driver's seat is evidence of use. Connectivity, an unlocked door,
   # auxiliary power and a cloud status of "online" alone are not.
-  def event("DriverSeatOccupied", true), do: :occupied
+  def event("DriverSeatOccupied", true), do: if(not smart?(), do: :occupied)
   def event("DriverSeatOccupied", false), do: :vacated
   def event("BMSState", "BMSStateDrive"), do: :drive
   def event("BMSState", "BMSStateCharge"), do: :charge
@@ -25,7 +40,10 @@ defmodule TeslaMate.Vehicles.ActivityWindow do
   def event("BMSState", _), do: :stopped
   def event("Gear", gear) when gear in ~w(ShiftStateD ShiftStateR ShiftStateN D R N), do: :drive
   def event("Gear", gear) when gear in ~w(ShiftStateP P), do: :park
-  def event("VehicleSpeed", speed) when is_number(speed) and speed > 0, do: :drive
+
+  def event("VehicleSpeed", speed) when is_number(speed) and speed > 0 and speed <= 250,
+    do: :drive
+
   def event("DetailedChargeState", "DetailedChargeStateCharging"), do: :charge
 
   def event("DetailedChargeState", state)

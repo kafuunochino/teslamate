@@ -209,7 +209,8 @@ defmodule TeslaMateWeb.PortalPreview do
       today: DateTime.to_date(time()),
       daily_distance:
         bars([40.5, 14, 56, 20.1, 13.8, 17.1, 78.2, 48, 13, 0, 35.2, 18.8, 28.4, 42.6]),
-      signals: %{},
+      reconnect: false,
+      signals: %{speed: %{at: time(), value: 56.0}},
       pressures: %{fl: 2.9, fr: 2.9, rl: 2.9, rr: 2.9, measured_at: time()},
       update: %{version: "2026.26"},
       position: %{

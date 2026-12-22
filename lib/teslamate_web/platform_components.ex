@@ -216,6 +216,88 @@ defmodule TeslaMateWeb.PlatformComponents do
     )
   end
 
+  attr :reconnect, :boolean, required: true
+
+  def collection_alert(assigns) do
+    ~H"""
+    <p :if={@reconnect} class="drive-notice" role="alert">
+      Tesla 官方授权已失效，行程和休眠状态记录已中断。车辆直接上报和已有历史仍可查看。 <a href="/tesla-account#permissions">重新授权</a>
+    </p>
+    """
+  end
+
+  @doc "Compare speed by measurement time. A parked or resting observation wins ties."
+  def speed_sample(report, now) do
+    live = report.live
+    position = report.position
+
+    snapshots =
+      if snapshot_fresh?(report, now) do
+        [
+          {live.data_updated_at, live.speed, :collector},
+          {position && position.date, position && position.speed, :position}
+        ]
+      else
+        []
+      end
+
+    signal = get_in(report, [:signals, :speed])
+    rows = if signal, do: [{signal.at, signal.value, :telemetry} | snapshots], else: snapshots
+
+    rows
+    |> Enum.filter(fn {at, value, _} ->
+      match?(%DateTime{}, at) and is_number(value) and value >= 0 and value <= 403 and
+        DateTime.diff(now, at, :millisecond) in -5000..14999
+    end)
+    |> Enum.max_by(fn {at, _, _} -> at end, DateTime, fn -> nil end)
+    |> case do
+      {at, value, source} ->
+        unless superseded?(report, at, value), do: %{at: at, value: value, source: source}
+
+      nil ->
+        nil
+    end
+  end
+
+  defp superseded?(report, at, value) do
+    cloud = get_in(report, [:motion, :cloud])
+    disconnected = get_in(report, [:motion, :disconnected])
+    bms = get_in(report, [:signals, :bms_state])
+    gear = get_in(report, [:signals, :shift_state])
+    live = report.live
+
+    cond do
+      disconnected && DateTime.to_unix(disconnected) >= DateTime.to_unix(at) ->
+        true
+
+      cloud && cloud.state in ["asleep", "offline"] && not DateTime.before?(cloud.at, at) ->
+        true
+
+      bms && bms.value == "BMSStateStandby" && not DateTime.before?(bms.at, at) ->
+        true
+
+      value == 0 ->
+        false
+
+      gear && gear.value == "P" && not DateTime.before?(gear.at, at) ->
+        true
+
+      live && live.shift_state == "P" && live.data_updated_at &&
+          not DateTime.before?(live.data_updated_at, at) ->
+        true
+
+      true ->
+        false
+    end
+  end
+
+  def speed_caption(%{source: source, at: at}) do
+    name = if source == :telemetry, do: "车辆上报", else: "行程采样"
+    "#{name} · #{at |> DateTime.shift_zone!("Asia/Shanghai") |> Calendar.strftime("%H:%M:%S")}"
+  end
+
+  def speed_caption(_), do: "等待新车速"
+
   def signal_current?(report, key, now) do
     case get_in(report, [:signals, key]) do
       %{at: %DateTime{} = at} -> DateTime.diff(now, at) in -5..30
@@ -263,10 +345,26 @@ defmodule TeslaMateWeb.PlatformComponents do
     end
   end
 
+  def motion_label(_report, %{value: speed}) when speed > 0, do: "行驶中"
+  def motion_label(_report, %{value: speed}) when speed == 0, do: "车辆静止"
+  def motion_label(report, _), do: snapshot_label(report)
+
   def snapshot_label(%{live: %{checking_activity: true}}), do: "正在确认在线"
 
   def snapshot_label(%{live: %{healthy: true, state: state}})
       when state not in [:start, :unavailable], do: state_label(state)
+
+  def snapshot_label(%{motion: %{cloud: %{state: state, at: at}}} = report) do
+    if report.state && DateTime.after?(report.state.start_date, at) do
+      snapshot_label(Map.delete(report, :motion))
+    else
+      label = %{"online" => "在线", "asleep" => "休眠", "offline" => "离线"}[state]
+
+      if DateTime.diff(DateTime.utc_now(), at) in 0..210,
+        do: "云端 · " <> label,
+        else: "上次记录 · " <> label
+    end
+  end
 
   def snapshot_label(%{state: %{state: state}}), do: "上次记录 · " <> state_label(state)
   def snapshot_label(_), do: "暂无实时状态"

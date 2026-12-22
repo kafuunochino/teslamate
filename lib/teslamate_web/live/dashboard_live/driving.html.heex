@@ -9,7 +9,7 @@
     <div>
       <p class="page-kicker">路况 · 地形 · 能效</p>
       <h1>行车仪表盘</h1>
-      <p>实时数据来自车辆上报或已开启的采集器，页面只读取已有采样。</p>
+      <p>车速随车辆上报更新，统计图表按所选间隔刷新。</p>
     </div>
     <div class="drive-controls">
       <.vehicle_picker
@@ -18,7 +18,7 @@
         current_car={@report.car}
       />
       <form id="drive-refresh-form" class="drive-refresh" phx-change="set_refresh_interval">
-        <label for="drive-refresh-interval">刷新间隔</label>
+        <label for="drive-refresh-interval">统计刷新</label>
         <div class="select">
           <select id="drive-refresh-interval" name="refresh[seconds]" aria-label="刷新间隔">
             <option
@@ -49,7 +49,8 @@
 
   <%= if @report && @report.car do %>
     <% fresh = snapshot_fresh?(@report, @refreshed_at) %>
-    <% speed = current_reading(@report, :speed, @refreshed_at) %>
+    <% velocity = speed_sample(@report, @refreshed_at) %>
+    <% speed = velocity && velocity.value %>
     <% power = current_reading(@report, :power, @refreshed_at) %>
     <% soc = snapshot_value(@report, :battery_level) %>
     <% gear =
@@ -57,7 +58,7 @@
         snapshot_value(@report, :shift_state) %>
     <% pressures = tyre_readings(@report) %>
     <% incoming =
-      fresh || signal_current?(@report, :speed, @refreshed_at) ||
+      fresh || is_number(speed) ||
         signal_current?(@report, :shift_state, @refreshed_at) %>
     <% metrics = @report.metrics %>
     <% stats = @report.driving_stats %>
@@ -82,7 +83,7 @@
           <% end %>
         </span>
         <strong><%= Fleet.vehicle_label(@report.car) %></strong>
-        <span><%= snapshot_label(@report) %></span>
+        <span><%= motion_label(@report, velocity) %></span>
       </div>
       <div class="drive-timestamps">
         <span>
@@ -104,7 +105,8 @@
       </div>
     </div>
 
-    <p :if={!fresh} class="drive-notice">车辆休眠、离线或数据超过 30 秒时，仅展示最近记录；即时指标显示为“—”。</p>
+    <.collection_alert reconnect={@report.reconnect} />
+    <p :if={!incoming} class="drive-notice">等待车辆上报。车速随新数据更新，超过 15 秒未收到车速时显示“—”。打开仪表盘不会唤醒车辆。</p>
 
     <section class="drive-primary-grid" aria-label="车速、地形与即时能效">
       <article class="drive-cluster">
@@ -147,7 +149,7 @@
               <%= letter %>
             </b>
           </span>
-          <span><%= distance(snapshot_value(@report, :rated_battery_range_km)) %></span>
+          <span id="speed-sample-time"><%= speed_caption(velocity) %></span>
         </div>
       </article>
       <article class="drive-altitude-card">
@@ -287,6 +289,18 @@
       </p>
     </section>
 
+    <TeslaMateWeb.LineChart.chart
+      :if={@report.speed_history != []}
+      id="driving-speed-history"
+      title="车速变化"
+      rows={@report.speed_history}
+      unit=" km/h"
+      precision={1}
+      period="time"
+      max_gap={15}
+      zero={true}
+      note="最近一次车速上报前 20 分钟。按采样时间显示，超过 15 秒的间隔留空。"
+    />
     <div class="content-grid">
       <.trend_chart title="海拔变化" trail={stats.trail} field={:elevation} unit=" m" />
       <.trend_chart

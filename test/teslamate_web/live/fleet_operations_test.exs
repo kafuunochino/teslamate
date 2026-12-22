@@ -26,7 +26,13 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     start_supervised!(TeslaMate.Vault)
 
     prev =
-      for key <- [:tesla_fleet_config, :tesla_fleet_http, :activity_only, :passive_default],
+      for key <- [
+            :tesla_fleet_config,
+            :tesla_fleet_http,
+            :activity_only,
+            :passive_default,
+            :smart_capture
+          ],
           do: {key, Application.fetch_env(:teslamate, key)}
 
     on_exit(fn ->
@@ -862,5 +868,394 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     assert length(report.voltage.points) == 60
     assert hd(report.voltage.points).at == DateTime.add(at, 441)
     assert report.voltage.latest.at == DateTime.add(at, 500)
+  end
+
+  describe "smart capture" do
+    setup do
+      Application.put_env(:teslamate, :smart_capture, true)
+      :ok
+    end
+
+    test "records the first trip position immediately and the next one five seconds later", ctx do
+      owner = self()
+      settings = TeslaMate.Settings.get_car_settings!(ctx.car)
+
+      {:ok, _} =
+        TeslaMate.Settings.update_car_settings(settings, %{enabled: true, polling_interval: 0})
+
+      car = Repo.preload(ctx.car, :settings, force: true)
+      counter = :atomics.new(1, [])
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn
+        :get, @api <> @vin, _, nil ->
+          {:ok, %{"response" => %{"vin" => @vin, "state" => "online"}}}
+
+        :get, @api <> @vin <> "/vehicle_data?" <> _, _, nil ->
+          n = :atomics.add_get(counter, 1, 1)
+          ts = System.system_time(:millisecond)
+          send(owner, {:detail, n, ts})
+
+          {:ok,
+           %{
+             "response" => %{
+               "id" => 300,
+               "vehicle_id" => 301,
+               "vin" => @vin,
+               "state" => "online",
+               "vehicle_config" => %{"car_type" => "model3", "timestamp" => ts},
+               "vehicle_state" => %{
+                 "timestamp" => ts,
+                 "car_version" => "2026.32 0000",
+                 "odometer" => 2000 + n / 10
+               },
+               "charge_state" => %{
+                 "timestamp" => ts,
+                 "charging_state" => "Disconnected",
+                 "battery_level" => 51
+               },
+               "drive_state" => %{
+                 "timestamp" => ts,
+                 "latitude" => 32.01 + n / 10000,
+                 "longitude" => 111.2,
+                 "shift_state" => "D",
+                 "speed" => 25,
+                 "power" => 10
+               },
+               "climate_state" => %{"timestamp" => ts, "is_preconditioning" => false}
+             }
+           }}
+
+        _, url, _, _ ->
+          flunk("Unexpected vehicle call " <> url)
+      end)
+
+      pid = start_supervised!({TeslaMate.Vehicles.Vehicle, car: car, name: :moving_window_test})
+      assert :ok = ingest("VehicleSpeed", 25)
+      assert_receive {:detail, 1, start}, 1500
+      assert eventually(fn -> match?({{:driving, :available, _}, _}, :sys.get_state(pid)) end)
+      assert :ok = ingest("Gear", "ShiftStateD")
+      assert :ok = ingest("VehicleSpeed", 26)
+      assert_receive {:detail, 2, next}, 6800
+      assert (next - start) in 4950..6800
+
+      assert eventually(fn ->
+               Repo.aggregate(TeslaMate.Log.Position, :count) >= 3
+             end)
+
+      assert %{state: :driving, speed: 40} = TeslaMate.Vehicles.Vehicle.summary(pid)
+      assert :ok = ingest("Gear", "ShiftStateP")
+      assert {{:driving, :available, _}, %{window: %{activity: :tail}}} = :sys.get_state(pid)
+      assert :ok = ingest("BMSState", "BMSStateStandby")
+      assert {:start, %{window: %{deadline: nil}}} = :sys.get_state(pid)
+      refute_receive {:detail, _, _}, 100
+      assert Repo.one!(TeslaMate.Log.State).end_date != nil
+    end
+
+    test "passive, canceled or already-upgraded subscriptions are not overwritten", ctx do
+      alias TeslaMate.TeslaFleet.MotionSubscription
+      :ok = MotionSubscription.request(ctx.car.id)
+      grant = TeslaFleet.connection(ctx.user)
+      request = Repo.get_by!(TeslaMate.Accounts.UserCar, car_id: ctx.car.id).motion_requested_at
+      assert request != nil
+      :ok = MotionSubscription.cancel(ctx.car.id)
+      update_enabled(ctx.car)
+      assert :check = MotionSubscription.sync(ctx.user, grant, ctx.car.id, @vin, request)
+      refute_received {:outgoing, _, _, _}
+      fields = Signals.motion_fields(%{"PackVoltage" => %{"interval_seconds" => 5}})
+      config = %{"hostname" => "rx.example.com", "port" => 8444, "fields" => fields}
+
+      local = %{
+        "telemetry_host" => "rx.example.com",
+        "telemetry_port" => 8444,
+        "telemetry_ca" => "-----BEGIN CERTIFICATE-----\nmock"
+      }
+
+      assert {:ok, ^config} = MotionSubscription.merge(config, local)
+    end
+
+    test "failed status probes are gaps; rate limits apply per grant and do not imply sleep",
+         ctx do
+      car = update_enabled(ctx.car)
+      owner = self()
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn :get, _, _, _ ->
+        send(owner, :limited)
+        {:error, :rate_limited}
+      end)
+
+      delays = TeslaFleet.CloudStatus.sample()
+      assert_received :limited
+      assert TeslaFleet.CloudStatus.sample(delays) == delays
+      refute_received :limited
+      assert is_nil(TeslaFleet.Motion.status(car.id).cloud)
+      now = DateTime.utc_now()
+      TeslaFleet.CloudStatus.record(car.id, "asleep", DateTime.add(now, -900))
+      TeslaFleet.CloudStatus.record(car.id, "online", DateTime.add(now, -60))
+      periods = TeslaFleet.CloudStatus.periods(car.id, DateTime.add(now, -86400), now)
+      profile = TeslaMate.SleepProfile.build([], [], 1, now, periods)
+      assert profile.totals.asleep == 180
+      assert profile.totals.online == 60
+      assert profile.totals.unknown == 86160
+      assert profile.wake_count == 0
+    end
+
+    test "MQTT reasserts filters when the broker restores a session" do
+      assert {:ok, :state, actions} = TeslaFleet.MqttHandler.connection(:up, :state)
+      assert {:subscribe, "fleet/+/connectivity", qos: 1} in actions
+      assert {:subscribe, "fleet/+/v/+", qos: 1} in actions
+      assert {:ok, :state} = TeslaFleet.MqttHandler.connection(:down, :state)
+    end
+
+    test "rereads the cloud list, never vehicle_data or wake_up, and closes on sleep", ctx do
+      alias TeslaMate.TeslaFleet.CloudStatus
+      owner = self()
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn method, url, _, body ->
+        send(owner, {:outgoing, method, url, body})
+        {:ok, %{"response" => [%{"vin" => @vin, "state" => "asleep"}]}}
+      end)
+
+      assert %{} = CloudStatus.sample()
+      refute_received {:outgoing, _, _, _}
+      car = update_enabled(ctx.car)
+      :ok = Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:window:#{car.id}")
+      CloudStatus.sample()
+
+      assert_received {:outgoing, :get,
+                       "https://fleet-api.prd.cn.vn.cloud.tesla.cn/api/1/vehicles", nil}
+
+      assert_received {:fleet_signal, :rest, at}
+
+      assert [%{state: :asleep, start_date: ^at}] =
+               CloudStatus.periods(car.id, DateTime.add(at, -60), DateTime.add(at, 20))
+
+      assert TeslaFleet.Motion.status(car.id).cloud.state == "asleep"
+      refute_received {:outgoing, _, _, _}
+
+      {:ok, view, _} = live(ctx.conn, "/sleep")
+      assert has_element?(view, ".sleep-lane")
+      render_hook(view, "refresh", %{})
+      refute_received {:outgoing, _, _, _}
+    end
+
+    test "status query discards a response if the car was turned off during HTTP", ctx do
+      car = update_enabled(ctx.car)
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn :get, _, _, nil ->
+        Repo.update!(Ecto.Changeset.change(car.settings, enabled: false))
+        {:ok, %{"response" => [%{"vin" => @vin, "state" => "online"}]}}
+      end)
+
+      TeslaFleet.CloudStatus.sample()
+      assert is_nil(TeslaFleet.Motion.status(car.id).cloud)
+    end
+
+    test "no restart on an occupied seat or a web page, only fresh motion", ctx do
+      stub("asleep")
+      car = update_enabled(ctx.car)
+      start_supervised!({TeslaMate.Vehicles.Vehicle, car: car, name: :smart_start_test})
+      assert :ok = ingest("DriverSeatOccupied", true)
+      assert :ok = ingest("BMSState", "BMSStateSupport")
+      assert :ok = ingest("VehicleSpeed", 0)
+      assert :ok = ingest("Gear", "ShiftStateP")
+      {:ok, _, _} = live(ctx.conn, "/driving")
+      refute_receive {:outgoing, _, _, _}, 150
+      assert :ok = ingest("Gear", "ShiftStateD")
+      assert_receive {:outgoing, :get, @api <> @vin, nil}, 1500
+      refute_receive {:outgoing, _, _, _}, 150
+    end
+
+    test "a rejected refresh is surfaced once until reauthorization", ctx do
+      grant = TeslaFleet.connection(ctx.user)
+
+      grant
+      |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(), -120))
+      |> Repo.update!()
+
+      owner = self()
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn :post,
+                                                            "https://auth.tesla.cn/oauth2/v3/token",
+                                                            _,
+                                                            _ ->
+        send(owner, :refresh_rejected)
+        {:error, :authorization_expired}
+      end)
+
+      assert {:error, :authorization_expired} = TeslaFleet.refresh_if_needed()
+      assert_received :refresh_rejected
+      assert TeslaFleet.reconnect_required?(ctx.user)
+      assert :ok = TeslaFleet.refresh_if_needed()
+
+      assert {:error, :authorization_expired} =
+               TeslaFleet.with_grant(ctx.user, fn _ -> flunk() end)
+
+      refute_received :refresh_rejected
+      {:ok, view, _} = live(ctx.conn, "/sleep")
+      assert has_element?(view, "a[href='/tesla-account#permissions']", "重新授权")
+      assert get(ctx.conn, "/tesla-account") |> html_response(200) =~ "需要重新授权"
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn
+        :post, _, _, _ ->
+          {:ok,
+           %{
+             "access_token" => "new-token",
+             "refresh_token" => "new-refresh",
+             "expires_in" => 3600,
+             "scope" => @scope
+           }}
+
+        :get, _, _, nil ->
+          {:ok, %{"response" => [%{"vin" => @vin, "id" => 300, "vehicle_id" => 301}]}}
+      end)
+
+      assert {:ok, _} = TeslaFleet.connect("new-code", ctx.user, ctx.token)
+      refute TeslaFleet.reconnect_required?(ctx.user)
+      refute TeslaMate.Settings.get_car_settings!(ctx.car).enabled
+    end
+
+    test "a network error during renewal can be retried", ctx do
+      grant = TeslaFleet.connection(ctx.user)
+
+      grant
+      |> Ecto.Changeset.change(expires_at: DateTime.add(DateTime.utc_now(), -120))
+      |> Repo.update!()
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn _, _, _, _ ->
+        {:error, :network_error}
+      end)
+
+      assert {:error, :network_error} = TeslaFleet.refresh_if_needed()
+      refute TeslaFleet.reconnect_required?(ctx.user)
+    end
+
+    test "speed and gear use a live push on both pages with no full position; zero and stale handling",
+         ctx do
+      {:ok, view, _} = live(ctx.conn, "/driving?refresh=60")
+      {:ok, home, _} = live(ctx.conn, "/dashboard")
+      assert has_element?(view, "#drive-speed", "—")
+      at = DateTime.add(DateTime.utc_now(), -3)
+      assert :ok = ingest("VehicleSpeed", "25.0", at)
+      assert :ok = ingest("Gear", "ShiftStateD", at)
+      assert :ok = ingest("VehicleSpeed", 5, DateTime.add(at, -1))
+      assert :ok = ingest("VehicleSpeed", 25, at)
+      assert eventually(fn -> has_element?(view, "#drive-speed", "40") end)
+      assert eventually(fn -> has_element?(home, "#home-speed", "40") end)
+      assert has_element?(view, ".is-gear", "D")
+      assert has_element?(view, "#speed-sample-time", "车辆上报")
+      assert :ok = ingest("VehicleSpeed", 0, DateTime.add(at, 1))
+      assert eventually(fn -> has_element?(view, "#drive-speed", ~r/^\s*0\s*$/) end)
+      assert :ok = ingest("VehicleSpeed", 27, DateTime.add(at, 2))
+      assert :ok = ingest("Gear", "ShiftStateP", DateTime.add(at, 2))
+      assert eventually(fn -> has_element?(view, "#drive-speed", "—") end)
+      assert 4 == length(TeslaFleet.Motion.history(ctx.car.id, DateTime.utc_now()))
+      assert 0 == Repo.aggregate(TeslaMate.Log.Position, :count)
+      refute_received {:outgoing, _, _, _}
+    end
+
+    test "no live value after a newer stop, expired sample, or lost access", ctx do
+      assert :ok = ingest("VehicleSpeed", 30, DateTime.add(DateTime.utc_now(), -16))
+      {:ok, view, _} = live(ctx.conn, "/driving?refresh=60")
+      assert has_element?(view, "#drive-speed", "—")
+      assert has_element?(view, "#driving-speed-history")
+      assert :ok = ingest("VehicleSpeed", 30)
+      assert eventually(fn -> has_element?(view, "#drive-speed", "48") end)
+      assert :ok = ingest("BMSState", "BMSStateStandby")
+      assert eventually(fn -> has_element?(view, "#drive-speed", "—") end)
+      Repo.delete!(Repo.get_by!(TeslaMate.Accounts.UserCar, car_id: ctx.car.id))
+      send(view.pid, {:motion_changed, ctx.car.id})
+      assert eventually(fn -> not has_element?(view, "#drive-speed") end)
+      refute_received {:outgoing, _, _, _}
+    end
+
+    test "standby and telemetry are visible without counting gaps as sleep", ctx do
+      at = DateTime.add(DateTime.utc_now(), -450)
+      assert :ok = ingest("BrickVoltageMin", 3.82, at)
+      assert :ok = ingest("BMSState", "BMSStateDrive", DateTime.add(at, 30))
+      assert :ok = ingest("BMSState", "BMSStateStandby", DateTime.add(at, 220))
+      report = Fleet.sleep(ctx.user, ctx.car.id)
+      assert report.profile.totals.unknown == 86400
+      assert report.profile.wake_count == 0
+      assert length(Enum.flat_map(report.observations, &elem(&1, 1))) in [2, 3]
+      {:ok, view, _} = live(ctx.conn, "/sleep")
+      assert has_element?(view, ".observation-lane .state-telemetry")
+      assert has_element?(view, ".sleep-inspector", "缺少明确的休眠状态")
+      view |> element("button[phx-value-start='obs-#{DateTime.to_unix(at)}']") |> render_click()
+      assert has_element?(view, ".sleep-inspector", "采样时刻")
+      refute_received {:outgoing, _, _, _}
+    end
+
+    test "one signed subscription upgrade keeps battery and companion fields", ctx do
+      alias TeslaMate.TeslaFleet.{CloudStatus, MotionSubscription}
+
+      local = %{
+        "telemetry_host" => "rx.example.com",
+        "telemetry_port" => 8444,
+        "telemetry_ca" => "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
+      }
+
+      config = %{
+        "hostname" => "rx.example.com",
+        "port" => 8444,
+        "fields" => %{
+          "BMSState" => %{"interval_seconds" => 10, "include_fields" => ["Soc"]},
+          "PackCurrent" => %{"interval_seconds" => 5}
+        }
+      }
+
+      assert {:error, :receiver_mismatch} =
+               MotionSubscription.merge(Map.put(config, "hostname", "other.example.com"), local)
+
+      assert {:error, :receiver_mismatch} =
+               MotionSubscription.merge(Map.put(config, "ca", "bad"), local)
+
+      original = Application.get_env(:teslamate, :tesla_fleet_config)
+      Application.put_env(:teslamate, :tesla_fleet_config, Map.merge(original, local))
+      owner = self()
+
+      Application.put_env(:teslamate, :tesla_fleet_http, fn
+        :get, "https://fleet-api.prd.cn.vn.cloud.tesla.cn/api/1/vehicles", _, nil ->
+          {:ok, %{"response" => [%{"state" => "asleep", "vin" => @vin}]}}
+
+        :get, @api <> @vin <> "/fleet_telemetry_config", _, nil ->
+          send(owner, :check_fields)
+          {:ok, %{"response" => %{"config" => config, "key_paired" => true}}}
+
+        :post, @proxy <> "fleet_telemetry_config", _, body ->
+          send(owner, {:configured, Jason.decode!(body)})
+          {:ok, %{"response" => %{"updated_vehicles" => 1}}}
+
+        _, url, _, _ ->
+          flunk("unexpected " <> url)
+      end)
+
+      car = update_enabled(ctx.car)
+      CloudStatus.sample()
+      refute_received :check_fields
+      MotionSubscription.request(car.id)
+      CloudStatus.sample()
+      assert_received :check_fields
+      assert_received {:configured, %{"config" => %{"fields" => fields}, "vins" => [@vin]}}
+      assert fields["PackCurrent"] == config["fields"]["PackCurrent"]
+      assert fields["BMSState"]["include_fields"] == ["Soc"]
+      assert fields["VehicleSpeed"]["interval_seconds"] == 1
+      assert fields["Gear"]["interval_seconds"] == 1
+      refute Map.has_key?(fields, "Location")
+      CloudStatus.sample()
+      refute_received :check_fields
+      refute_received {:configured, _}
+    end
+  end
+
+  defp eventually(fun, tries \\ 45)
+  defp eventually(fun, 0), do: fun.()
+
+  defp eventually(fun, tries) do
+    if fun.() do
+      true
+    else
+      Process.sleep(20)
+      eventually(fun, tries - 1)
+    end
   end
 end

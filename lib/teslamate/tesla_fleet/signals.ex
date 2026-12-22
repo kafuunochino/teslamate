@@ -327,6 +327,20 @@ defmodule TeslaMate.TeslaFleet.Signals do
   def options_valid?(groups),
     do: is_list(groups) and Enum.all?(groups, &(&1 in ["essential" | @groups_ids]))
 
+  # Fleet Telemetry transmits changes, not a periodic position request.
+  # Keep companions and any shorter user-defined interval intact.
+  def motion_fields(fields) do
+    Enum.reduce(
+      %{"VehicleSpeed" => 1, "Gear" => 1, "BMSState" => 3, "DetailedChargeState" => 5},
+      fields,
+      fn {key, seconds}, acc ->
+        Map.update(acc, key, %{"interval_seconds" => seconds}, fn value ->
+          Map.update(value, "interval_seconds", seconds, &min(&1, seconds))
+        end)
+      end
+    )
+  end
+
   def configure(basic, groups, interval) do
     Enum.reduce(@catalog, basic, fn {key, {group, _, _, _}}, acc ->
       enabled = group in groups or ("essential" in groups and key in @essential)
@@ -344,6 +358,7 @@ defmodule TeslaMate.TeslaFleet.Signals do
         acc
       end
     end)
+    |> motion_fields()
   end
 
   def location_authorized?(vin) do
@@ -371,6 +386,13 @@ defmodule TeslaMate.TeslaFleet.Signals do
   end
 
   def accept?(key, vin), do: key not in @sensitive_fields or location_authorized?(vin)
+
+  def normalize("VehicleSpeed", raw) do
+    case cast_value(:real, raw) do
+      speed when is_number(speed) and speed >= 0 and speed <= 250 -> speed
+      _ -> nil
+    end
+  end
 
   def normalize(key, raw) do
     case @catalog[key] do

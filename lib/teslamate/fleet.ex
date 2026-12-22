@@ -14,6 +14,7 @@ defmodule TeslaMate.Fleet do
   alias TeslaMate.Locations.{Address, GeoFence}
   alias TeslaMate.Log.{Car, Charge, ChargingProcess, Drive, Position, State, Update}
   alias TeslaMate.Repo
+  alias TeslaMate.TeslaFleet.Motion
   alias TeslaMate.UsageAnalysis
   alias TeslaMate.Vehicles
 
@@ -155,7 +156,9 @@ defmodule TeslaMate.Fleet do
         Enum.map(drives, &{:drive, &1.start_date, &1.end_date}) ++
           Enum.map(charges, fn {a, b} -> {:charging, a, b} end)
 
-      profile = TeslaMate.SleepProfile.build(states, activities, days, now)
+      samples = TeslaMate.TeslaFleet.CloudStatus.periods(car.id, since, now)
+      readings = TeslaMate.TeslaFleet.Observations.ranges(car.id, since, now)
+      profile = TeslaMate.SleepProfile.build(states, activities, days, now, samples)
 
       %{
         car: Repo.preload(car, :settings),
@@ -164,6 +167,9 @@ defmodule TeslaMate.Fleet do
         live: driving_summary(car.id),
         state: List.last(states),
         profile: profile,
+        observations: Enum.group_by(readings, & &1.date),
+        latest_observation: List.last(readings),
+        reconnect: TeslaMate.TeslaFleet.reconnect_required?(user),
         parking: TeslaMate.SleepProfile.parking(drives, charges, profile)
       }
     else
@@ -188,6 +194,8 @@ defmodule TeslaMate.Fleet do
         position: position,
         state: current_state(car.id),
         update: latest_update(car.id),
+        motion: Motion.status(car.id),
+        reconnect: TeslaMate.TeslaFleet.reconnect_required?(user),
         signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
         location: latest_location(car.id),
         drive_stats: drive_stats(car.id, 30),
@@ -210,7 +218,7 @@ defmodule TeslaMate.Fleet do
 
   # Fast ticks read just the selected, still-authorized car. Historical
   # aggregates are refreshed separately, never as a consequence of a stream frame.
-  def refresh_home(%User{} = user, %{car: %Car{id: id}} = report) do
+  def refresh_motion(%User{} = user, %{car: %Car{id: id}} = report) do
     {cars, car} = resolve_vehicle(user, id)
 
     if car && car.id == id do
@@ -219,16 +227,17 @@ defmodule TeslaMate.Fleet do
         | cars: cars,
           car: car,
           live: driving_summary(id),
+          motion: Motion.status(id),
+          reconnect: TeslaMate.TeslaFleet.reconnect_required?(user),
           signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
           position: latest_position(id),
           state: current_state(id)
       }
-    else
-      home(user, car && car.id)
     end
   end
 
-  def refresh_home(%User{} = user, _), do: home(user)
+  def refresh_motion(%User{}, _), do: nil
+  def refresh_home(%User{} = user, report), do: refresh_motion(user, report) || home(user)
 
   @doc "Mixed timeline. Page inexpensive identifiers first, then load only the visible events."
   def journey(%User{} = user, requested_car_id, filter, page) do
@@ -309,6 +318,9 @@ defmodule TeslaMate.Fleet do
         state: current_state(car.id),
         drive: drive,
         signals: TeslaMate.TeslaFleet.Signals.vehicle_snapshot(car),
+        motion: Motion.status(car.id),
+        reconnect: TeslaMate.TeslaFleet.reconnect_required?(user),
+        speed_history: Motion.history(car.id, DateTime.utc_now()),
         driving_stats: stats,
         metrics: driving_energy(drive, car, stats),
         pressures: latest_pressures(car.id)

@@ -50,6 +50,10 @@ defmodule TeslaMate.Settings do
       if pre.enabled != post.enabled do
         Vehicles.sync_settings(pre.car)
 
+        if post.enabled,
+          do: TeslaMate.TeslaFleet.MotionSubscription.request(pre.car.id),
+          else: TeslaMate.TeslaFleet.MotionSubscription.cancel(pre.car.id)
+
         TeslaMate.TeslaFleet.Activity.record(
           pre.car.id,
           if(post.enabled, do: "collector_on", else: "collector_off"),

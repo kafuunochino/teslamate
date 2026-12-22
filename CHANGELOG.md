@@ -2,6 +2,13 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.3
+
+- Show live speed on the home and driving dashboards with car-specific updates, a measurement time and a 20-minute speed chart. Store genuine zero speeds and reject stale, out-of-order dashboard updates.
+- In the single-container deployment, start detailed collection from fresh driving or charging signals. Automatic mode uses five-second driving samples, slower charging samples and one bounded one-minute stop window. Refreshing a page never requests vehicle data.
+- Restore both MQTT filters on session resumption. Show telemetry observations separately from sleep, offline and online periods. Fill only missing state intervals using three-minute Fleet cloud inventory checks for enabled vehicles.
+- Surface rejected OAuth renewals, suppress repeated invalid refresh attempts and keep existing telemetry and history available. Upgrade existing subscriptions only for the same receiver, preserving companion fields and location preferences.
+
 ### TeslaMate CN 5.0.2
 
 - Inspect the battery voltage spread and module temperature spread with a mouse, touch, or keyboard. Each point shows the sample time, extremes, and IDs when the timestamps match. Both plots label the highest and lowest recorded spread.

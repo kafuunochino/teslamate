@@ -120,7 +120,23 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
 
   defp period_label(p),
     do:
-      "#{period_state(p.state)} · #{clock(p.start)} 至 #{clock(p.finish)} · #{elapsed(p.seconds)}"
+      "#{period_state(p.state)} · #{clock(p.start)} 至 #{clock(p.finish)} · #{elapsed(p.seconds)}#{if p.cloud?, do: " · 含云端采样，时间为估算"}"
+
+  defp observation_label(part) do
+    source =
+      case part.kind do
+        :drive -> "含驱动信号"
+        :charge -> "含充电信号"
+        :telemetry -> "车辆上报"
+      end
+
+    span =
+      if part.start == part.finish,
+        do: clock(part.start),
+        else: "#{clock(part.start)} 至 #{clock(part.finish)}"
+
+    "#{source} · #{span} · #{part.count} 个采样时刻"
+  end
 
   defp probe_label(:checking), do: "轻量确认中"
   defp probe_label(:asleep), do: "回到休眠 · 未读详情"

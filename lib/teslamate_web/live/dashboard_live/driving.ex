@@ -3,6 +3,7 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
 
   require Logger
   alias TeslaMate.Fleet
+  alias TeslaMateWeb.MotionUpdates
   import TeslaMateWeb.BatteryComponents
 
   @intervals [0, 1, 2, 5, 10, 30, 60]
@@ -20,7 +21,8 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
        visible?: true,
        refreshed_at: nil,
        refresh_error: false
-     )}
+     )
+     |> MotionUpdates.attach(&motion_refresh/1)}
   end
 
   @impl true
@@ -87,6 +89,18 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
   defp selected_car(%{assigns: %{report: %{car: %{id: id}}}}), do: id
   defp selected_car(_socket), do: nil
 
+  defp motion_refresh(socket) do
+    case Fleet.refresh_motion(socket.assigns.current_user, socket.assigns.report) do
+      nil ->
+        refresh(socket)
+
+      report ->
+        socket |> assign(report: report, refreshed_at: DateTime.utc_now()) |> MotionUpdates.sync()
+    end
+  rescue
+    _ -> socket |> assign(report: nil, refresh_error: true) |> MotionUpdates.sync()
+  end
+
   defp refresh(socket) do
     previous =
       case socket.assigns.report do
@@ -110,6 +124,7 @@ defmodule TeslaMateWeb.DashboardLive.Driving do
   end
 
   defp schedule_refresh(socket) do
+    socket = MotionUpdates.sync(socket)
     cancel_timer(socket.assigns.refresh_timer)
     interval = socket.assigns.refresh_interval
 

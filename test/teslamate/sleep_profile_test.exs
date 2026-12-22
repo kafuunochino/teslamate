@@ -58,6 +58,27 @@ defmodule TeslaMate.SleepProfileTest do
     assert profile.totals.online == 400
   end
 
+  test "cloud estimates fill only gaps and merge across Beijing midnight without double counting" do
+    states = [state(:online, 43300, 43200), state(:online, 43200, 43000)]
+
+    samples = [
+      state(:asleep, 44800, 43100),
+      state(:online, 43100, 42900),
+      state(:asleep, 42900, 42800)
+    ]
+
+    p = SleepProfile.build(states, [], 1, @now, samples)
+    assert p.totals == %{unknown: 84400, online: 400, asleep: 1600, offline: 0}
+    assert p.wake_count == 1
+    assert p.short_count == 0
+    assert [%{start: wake, seconds: 400, cloud?: true}] = Enum.filter(p.episodes, & &1.wake?)
+    assert wake == DateTime.to_unix(ago(43300))
+
+    for day <- p.timeline do
+      assert_in_delta Enum.sum(Enum.map(day.segments, & &1.width)), 50, 0.001
+    end
+  end
+
   defp sample(seconds, soc, km), do: %{date: ago(seconds), battery_level: soc, odometer: km}
 
   test "parking compares adjacent observed endpoints including gains, and ignores overlapping charges" do

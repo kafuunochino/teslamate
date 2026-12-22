@@ -39,14 +39,16 @@ defmodule TeslaMate.TeslaFleet.Supervisor do
                       host: c["mqtt_host"], port: c["mqtt_port"] || 1883},
                    user_name: c["mqtt_username"],
                    password: c["mqtt_password"],
-                   subscriptions: [{"fleet/+/v/+", 1}, {"fleet/+/connectivity", 1}],
                    handler: {TeslaMate.TeslaFleet.MqttHandler, []}
                  ]},
                 id: :tesla_fleet_mqtt
               )
             end
 
-          [proxy, mqtt, TeslaMate.TeslaFleet.Maintenance] |> Enum.reject(&is_nil/1)
+          observer =
+            if TeslaMate.Vehicles.ActivityWindow.smart?(), do: TeslaMate.TeslaFleet.CloudStatus
+
+          [proxy, mqtt, TeslaMate.TeslaFleet.Maintenance, observer] |> Enum.reject(&is_nil/1)
 
         _ ->
           []
@@ -58,6 +60,18 @@ end
 
 defmodule TeslaMate.TeslaFleet.MqttHandler do
   use Tortoise311.Handler
+
+  # A restored broker session keeps its old filters. The library skips
+  # initial subscriptions when session_present is true. Reassert both
+  # filters asynchronously on every connection, preserving queued frames.
+  @impl true
+  def connection(:up, state) do
+    {:ok, state,
+     [{:subscribe, "fleet/+/v/+", qos: 1}, {:subscribe, "fleet/+/connectivity", qos: 1}]}
+  end
+
+  def connection(_, state), do: {:ok, state}
+
   @impl true
   def handle_message(["fleet", vin, "v", field], payload, state) do
     TeslaMate.TeslaFleet.Readings.ingest(vin, field, payload)

@@ -18,7 +18,14 @@
       <i class="mdi mdi-account-key-outline" aria-hidden="true"></i>
       <div>
         <span>车辆授权</span>
-        <strong><%= if @connected, do: "已连接", else: "等待官网授权" %></strong>
+        <strong><%= cond do %>
+          <% @reconnect -> %>
+            需要重新授权
+          <% @connected -> %>
+            已连接
+          <% true -> %>
+            等待官网授权
+        <% end %></strong>
       </div>
     </div>
     <div>
@@ -35,6 +42,9 @@
         <span>1</span>
         <h2>官方账号授权</h2>
       </div>
+      <p :if={@reconnect} class="fleet-notice" role="alert">
+        Tesla 已拒绝续期。请重新通过官网授权，保留“车辆位置”以记录行程。既有历史和车辆钥匙不受影响。
+      </p>
       <p>登录凭据只在 Tesla 官网输入。基础授权用于读取车辆信息、维持连接。其他权限按需勾选，最终以官网实际授予的权限为准。</p>
       <.form
         :if={@configured}
@@ -97,9 +107,9 @@
   <section id="telemetry" class="data-card settings-card">
     <div class="connection-step">
       <span>3</span>
-      <h2>电池遥测</h2>
+      <h2>车速与电池遥测</h2>
     </div>
-    <p>通过车辆主动上报的电压、电流、模组温度、电机与逆变器温度等数据，了解电池和动力系统。</p>
+    <p>基础配置包含车速、挡位、充电状态和电池数据。车速和挡位随变化最快每秒上报一次，实际间隔取决于车机和网络。</p>
     <div :if={@cars == []} class="empty-inline">
       <i class="mdi mdi-access-point" aria-hidden="true"></i>
       <%= if @connected, do: "当前授权下暂无已绑定车辆。请检查账号的车辆权限。", else: "完成官网授权后，这里显示绑定到当前账号的车辆。" %>
@@ -128,7 +138,7 @@
         <summary>启用或调整遥测频率</summary>
         <.form for={%{}} action="/tesla-account/configure" method="post">
           <input type="hidden" name="vin" value={car.vin} />
-          <label class="label" for={"fleet-interval-#{car.id}"}>新采集间隔</label>
+          <label class="label" for={"fleet-interval-#{car.id}"}>电池采集间隔</label>
           <div class="select">
             <select id={"fleet-interval-#{car.id}"} name="interval">
               <option
@@ -143,7 +153,7 @@
           <fieldset class="telemetry-groups">
             <legend>选配信号</legend>
             <label><input type="checkbox" name="groups[]" value="essential" />
-            常用状态（挡位、胎压、车锁、车门、充电和续航）</label>
+            常用状态（胎压、车锁、车门、充电和续航）</label>
             <label :for={{id, title, _} <- TeslaMate.TeslaFleet.Signals.groups()}>
               <input
                 type="checkbox"
@@ -154,7 +164,7 @@
               <%= title %>
             </label>
           </fieldset>
-          <p>每次提交会覆盖本应用原有配置。保留基础电池信号，选配项可能增加用量。适配的车机将同步发送电压、温度与极值编号。位置与媒体涉及个人隐私，请按需开启。</p>
+          <p>每次提交会覆盖本应用原有配置。保留车速、挡位和基础电池信号，选配项可能增加用量。适配的车机将同步发送电压、温度与极值编号。位置与媒体涉及个人隐私，请按需开启。</p>
           <button
             class="button is-primary"
             type="submit"

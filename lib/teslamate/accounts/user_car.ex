@@ -4,6 +4,7 @@ defmodule TeslaMate.Accounts.UserCar do
   @schema_prefix "private"
 
   schema "user_cars" do
+    field :motion_requested_at, :utc_datetime_usec
     field :source, :string, default: "admin"
     belongs_to :user, TeslaMate.Accounts.User
     belongs_to :car, TeslaMate.Log.Car
