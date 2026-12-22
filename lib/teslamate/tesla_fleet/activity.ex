@@ -232,8 +232,8 @@ defmodule TeslaMate.TeslaFleet.Activity do
     page
     |> Preconditioning.with_previous(car_id)
     |> Repo.all()
-    |> Enum.map(fn {event, previous} ->
-      event |> label() |> Preconditioning.describe(previous) |> Map.delete(:detail)
+    |> Enum.map(fn {event, previous, connection} ->
+      event |> label() |> Preconditioning.describe(previous, connection) |> Map.delete(:detail)
     end)
   end
 

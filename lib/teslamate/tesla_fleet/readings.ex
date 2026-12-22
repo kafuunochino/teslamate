@@ -155,8 +155,16 @@ defmodule TeslaMate.TeslaFleet.Readings do
               [car_id, field, data, date, received]
             )
 
-          if changed == 1,
-            do: TeslaMate.TeslaFleet.Activity.signal(car_id, field, value, date, received)
+          case {changed, field} do
+            {1, _} ->
+              TeslaFleet.Activity.signal(car_id, field, value, date, received)
+
+            {0, "PreconditioningEnabled"} ->
+              TeslaFleet.Preconditioning.refine(car_id, value, date, received)
+
+            _ ->
+              :ok
+          end
 
           TeslaMate.TeslaFleet.Cells.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)

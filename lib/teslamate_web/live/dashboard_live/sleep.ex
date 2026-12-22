@@ -111,7 +111,23 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
       |> DateTime.shift_zone!("Asia/Shanghai")
       |> Calendar.strftime("%m-%d %H:%M:%S")
 
-  defp event_time(time), do: TeslaMateWeb.PlatformComponents.sample_time(time, "%m-%d %H:%M:%S")
+  defp event_time(%DateTime{microsecond: {us, _}} = time) do
+    local = DateTime.shift_zone!(time, "Asia/Shanghai")
+    precision = if rem(us, 1_000) == 0, do: 3, else: 6
+    Calendar.strftime(local, "%m-%d %H:%M:%S.") <> binary_part(fraction(us), 0, precision)
+  end
+
+  defp fraction(us), do: us |> Integer.to_string() |> String.pad_leading(6, "0")
+
+  defp sample_span(first, last) do
+    us = DateTime.diff(last, first, :microsecond)
+    minutes = div(us, 60_000_000)
+    seconds = rem(div(us, 1_000_000), 60)
+    decimals = rem(us, 1_000_000) |> fraction() |> String.trim_trailing("0")
+    prefix = if minutes > 0, do: duration(minutes) <> " ", else: ""
+    suffix = if decimals == "", do: "", else: "." <> decimals
+    "#{prefix}#{seconds}#{suffix} 秒"
+  end
 
   defp elapsed(seconds) when seconds < 60, do: "#{seconds} 秒"
   defp elapsed(seconds), do: duration(div(seconds, 60))

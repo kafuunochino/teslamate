@@ -17,12 +17,14 @@
     <div>
       <i class="mdi mdi-account-key-outline" aria-hidden="true"></i>
       <div>
-        <span>车辆授权</span>
+        <span>Tesla 账号连接</span>
         <strong><%= cond do %>
           <% @reconnect -> %>
             需要重新授权
-          <% @connected -> %>
+          <% @authorized -> %>
             已连接
+          <% @connected -> %>
+            等待续期
           <% true -> %>
             等待官网授权
         <% end %></strong>
@@ -43,7 +45,11 @@
         <h2>官方账号授权</h2>
       </div>
       <p :if={@reconnect} class="fleet-notice" role="alert">
-        Tesla 已拒绝续期。请重新通过官网授权，保留“车辆位置”以记录行程。既有历史和车辆钥匙不受影响。
+        Tesla 拒绝了本站的续期请求。上次访问凭据的到期时间为 <%= date_time(@expires_at) %>（北京时间）。
+        下方勾选项沿用上次授权范围。请保留“车辆位置”，点击下方按钮，在 Tesla 官网完成授权并返回。无需重新配对钥匙，车辆上报和历史记录不受影响。
+      </p>
+      <p :if={@connected && !@authorized && !@reconnect} class="fleet-notice" role="status">
+        访问凭据已到期，系统会自动尝试续期。下方显示上次授权范围。
       </p>
       <p>登录凭据只在 Tesla 官网输入。基础授权用于读取车辆信息、维持连接。其他权限按需勾选，最终以官网实际授予的权限为准。</p>
       <.form
@@ -58,12 +64,17 @@
             type="checkbox"
             name="scopes[]"
             value={scope}
-            checked={scope in @granted or (!@connected and scope == "vehicle_location")}
+            checked={scope in @saved_scopes or (!@connected and scope == "vehicle_location")}
           />
           <span><b><%= title %></b><small><%= help %></small></span>
-          <small :if={scope in @granted} class="scope-ok">已授权</small>
+          <small
+            :if={scope in @saved_scopes}
+            class={if @authorized, do: "scope-ok", else: "scope-previous"}
+          >
+            <%= if @authorized, do: "已授权", else: "上次授予" %>
+          </small>
         </label>
-        <p :if={@connected && @granted == []}>旧版连接没有保存权限清单。已有记录不受影响，使用控制功能前请重新授权。</p>
+        <p :if={@connected && @saved_scopes == []}>旧版连接没有保存权限清单。已有记录不受影响，使用控制功能前请重新授权。</p>
         <button class="button is-primary" type="submit">
           <%= if @connected, do: "重新通过 Tesla 官网授权", else: "前往 Tesla 官网授权" %>
           <i class="mdi mdi-arrow-top-right"></i>
@@ -90,7 +101,8 @@
         <span>2</span>
         <h2>车辆数据钥匙</h2>
       </div>
-      <p>使用已配对的手机，在 Tesla App 选择自己的车辆。打开配对链接，按照 App 提示确认添加数据钥匙。</p>
+      <p>如果 Tesla App 的钥匙列表已有本站域名，无需重复配对。钥匙用于车辆签名验证。读取云端数据还需要完成第 1 步官网账号授权。</p>
+      <p>首次配对时，请在 Tesla App 选择自己的车辆，打开下方链接并按提示确认添加钥匙。</p>
       <p>部分旧款 Model S / X 需要在车内开启第三方数据流。</p>
       <a
         :if={@pairing_url}
@@ -129,12 +141,13 @@
         <a class="text-link" href={"/battery?car=#{car.id}"}>
           查看电池数据 <i class="mdi mdi-chevron-right"></i>
         </a>
-        <.form for={%{}} action="/tesla-account/check" method="post">
+        <a :if={@reconnect} class="text-link" href="#permissions">重新授权后检查同步状态</a>
+        <.form :if={!@reconnect} for={%{}} action="/tesla-account/check" method="post">
           <input type="hidden" name="vin" value={car.vin} />
           <button class="button" type="submit">检查车辆授权与同步状态</button>
         </.form>
       </div>
-      <details>
+      <details :if={!@reconnect}>
         <summary>启用或调整遥测频率</summary>
         <.form for={%{}} action="/tesla-account/configure" method="post">
           <input type="hidden" name="vin" value={car.vin} />
@@ -159,7 +172,7 @@
                 type="checkbox"
                 name="groups[]"
                 value={id}
-                disabled={id == "location" and "vehicle_location" not in @granted}
+                disabled={id == "location" and "vehicle_location" not in @saved_scopes}
               />
               <%= title %>
             </label>

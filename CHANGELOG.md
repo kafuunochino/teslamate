@@ -2,6 +2,12 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.4
+
+- Bound preconditioning ends across telemetry reconnects using the last known on sample and first off sample, including historical events outside the selected page. Show the span separately from server receipt time.
+- Refine existing intervals with buffered observations without changing live readings or making vehicle requests. An invalid signal, a repeated off or a disconnect without a reconnect does not establish an end.
+- Fix the Tesla sign-in button in browsers that enforce the same-origin form policy across redirects. Complete the form locally and navigate to the official login. Distinguish prior permissions from a usable connection and from a paired vehicle key.
+
 ### TeslaMate CN 5.0.3
 
 - Show live speed on the home and driving dashboards with car-specific updates, a measurement time and a 20-minute speed chart. Store genuine zero speeds and reject stale, out-of-order dashboard updates.

@@ -1,7 +1,8 @@
 defmodule TeslaMate.TeslaFleet.Preconditioning do
   @moduledoc """
-  PreconditioningEnabled is a state sample. Only two opposite, uninterrupted
-  observations bound a change. Firmware does not report the initiator or mode.
+  PreconditioningEnabled is a state sample. An on sample followed by an off
+  sample can bound an end across a reconnect. Connection and receipt times
+  are never temperature observations. Firmware does not report the initiator.
   """
   import Ecto.Query
   alias TeslaMate.Repo
@@ -15,8 +16,7 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
 
   def kinds, do: @kinds
 
-  # Called in the reading transaction after its per-car/field upsert has
-  # rejected duplicates and out-of-order readings.
+  # Called while the per-car reading is locked by the ingestion transaction.
   def record(id, "PreconditioningEnabled", value, at, received) do
     kind =
       case value do
@@ -46,6 +46,25 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
 
   def record(_, _, _, _, _), do: :ok
 
+  # A buffered packet can arrive after the first off. Only refine the open
+  # interval between an existing on/off pair. Never replay a state into the
+  # live reading, move a boundary backwards, or bridge an invalid observation.
+  def refine(id, value, at, received) do
+    samples = history(id, @kinds)
+    before = from p in samples, where: p.occurred_at <= ^at
+
+    following =
+      from p in exclude(samples, :order_by),
+        where: p.occurred_at > ^at,
+        order_by: [asc: p.occurred_at, desc: p.kind]
+
+    with %{kind: "climate"} = on <- Repo.one(before),
+         true <- DateTime.after?(at, last_sample(on)),
+         %{kind: off} when off in ["climate_off", "climate_end"] <- Repo.one(following) do
+      record(id, "PreconditioningEnabled", value, at, received)
+    end
+  end
+
   defp context(id, at) do
     Repo.all(
       from r in "fleet_readings",
@@ -69,10 +88,10 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
     )
   end
 
-  defp history(id) do
+  defp history(id, kinds \\ @kinds ++ @boundaries) do
     from e in "fleet_events",
       prefix: "private",
-      where: e.car_id == ^id and e.source == "telemetry" and e.kind in ^(@kinds ++ @boundaries),
+      where: e.car_id == ^id and e.source == "telemetry" and e.kind in ^kinds,
       order_by: [desc: e.occurred_at, desc: e.kind],
       limit: 1,
       select: %{
@@ -82,32 +101,79 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
       }
   end
 
-  # Look outside the page and time range for the preceding sample. This also
-  # respects connectivity events delivered after the temperature readings.
+  # Look outside the page and time range. Keep the nearest state (including
+  # unknown/off) separate from the latest connection change between samples.
+  # This also accounts for connectivity packets delivered out of order.
   def with_previous(page, id) do
     prior =
-      from p in history(id),
+      from p in history(id, @kinds),
         where: parent_as(:event).source == "telemetry" and parent_as(:event).kind in @kinds,
+        where: p.occurred_at < parent_as(:event).at
+
+    connection =
+      from b in history(id, @boundaries),
+        where: b.occurred_at >= parent_as(:prior).at and b.occurred_at <= parent_as(:event).at
+
+    # A reconnect can deliver a buffered off sample. Connectivity timestamps
+    # use whole seconds and can be later than the car's measurement. Look for
+    # the first reconnect after that sample only for an unresolved disconnect.
+    delivery =
+      from r in "fleet_events",
+        prefix: "private",
         where:
-          p.occurred_at < parent_as(:event).at or
-            (p.occurred_at == parent_as(:event).at and p.kind in @boundaries)
+          parent_as(:connection).kind == "disconnected" and parent_as(:prior).kind == "climate",
+        where: parent_as(:event).kind in ["climate_off", "climate_end"],
+        where: r.car_id == ^id and r.source == "telemetry" and r.kind == "connected",
+        where: r.occurred_at > parent_as(:event).at,
+        order_by: [asc: r.occurred_at],
+        limit: 1,
+        select: %{at: type(r.occurred_at, :utc_datetime_usec)}
 
     from e in subquery(page),
       as: :event,
       left_lateral_join: p in subquery(prior),
+      as: :prior,
+      on: true,
+      left_lateral_join: b in subquery(connection),
+      as: :connection,
+      on: true,
+      left_lateral_join: r in subquery(delivery),
       on: true,
       order_by: [desc: e.at, asc: e.kind, asc: e.source],
-      select: {e, p}
+      select: {e, p, %{at: b.at, kind: b.kind, connected_at: r.at}}
   end
 
-  def describe(%{source: "telemetry", kind: kind} = event, previous) when kind in @kinds do
+  def describe(%{source: "telemetry", kind: kind} = event, previous, connection)
+      when kind in @kinds do
     previous = if previous[:at], do: previous
     current = normalized(kind)
     prior = if previous, do: normalized(previous.kind)
+    last = if previous, do: last_sample(previous)
+    received = timestamp(event.detail, "received_at")
 
-    changed? =
-      {prior, current} in [{"climate", "climate_off"}, {"climate_off", "climate"}] and
-        adjacent?(previous, event.at)
+    boundary = boundary_after(connection, last)
+
+    transition =
+      case {prior, current, boundary} do
+        {"climate", "climate_off", "connected"} ->
+          :reconnect
+
+        {"climate", "climate_off", "disconnected"} ->
+          if delivered_on_reconnect?(connection.connected_at, received) and
+               DateTime.after?(event.at, last),
+             do: :reconnect
+
+        {"climate", "climate_off", nil} ->
+          if adjacent?(previous, event.at), do: :direct
+
+        {"climate_off", "climate", nil} ->
+          if adjacent?(previous, event.at), do: :direct
+
+        _ ->
+          nil
+      end
+
+    changed? = not is_nil(transition)
 
     {kind, name, data} =
       case {current, changed?} do
@@ -121,23 +187,61 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
     {mode, evidence} =
       if kind in ["climate", "climate_end"], do: direction(data || %{}), else: {nil, nil}
 
+    note =
+      cond do
+        !changed? ->
+          uncertainty(current, previous, boundary, event.at)
+
+        transition == :reconnect and !adjacent?(previous, event.at) ->
+          "两次采样相隔超过 10 分钟，期间可能多次开启或关闭。"
+
+        true ->
+          nil
+      end
+
     Map.merge(event, %{
       kind: kind,
       label: name,
       mode: mode,
       evidence: evidence,
       observed_at: if(kind == "climate_end", do: previous.at, else: event.at),
-      after_at: if(changed?, do: last_sample(previous)),
-      received_at: timestamp(event.detail, "received_at"),
-      note: if(!changed?, do: uncertainty(current, previous, event.at))
+      after_at: if(changed?, do: last),
+      previous_off_at: if(prior == "climate_off" and current == "climate_off", do: last),
+      reconnected?: transition == :reconnect,
+      received_at: received,
+      note: note
     })
   end
 
-  def describe(event, _), do: event
+  def describe(event, _, _), do: event
+
+  # Receipt identifies the delivery session, never the bounds of the change.
+  defp delivered_on_reconnect?(%DateTime{} = connected, %DateTime{} = received),
+    do:
+      not DateTime.after?(connected, received) and
+        DateTime.to_unix(connected) == DateTime.to_unix(received)
+
+  defp delivered_on_reconnect?(_, _), do: false
+
+  # A delayed connection event may land inside a group of equal samples.
+  # Trust the most recent reading. Treat a simultaneous disconnect as a gap.
+  defp boundary_after(%{at: %DateTime{} = at, kind: kind}, %DateTime{} = last) do
+    case DateTime.compare(at, last) do
+      :gt -> kind
+      :eq when kind == "disconnected" -> kind
+      _ -> nil
+    end
+  end
+
+  defp boundary_after(_, _), do: nil
 
   defp normalized("climate_end"), do: "climate_off"
   defp normalized(kind), do: kind
-  defp last_sample(sample), do: timestamp(sample.detail, "last_at") || sample.at
+
+  defp last_sample(sample) do
+    last = timestamp(sample.detail, "last_at")
+    if last && DateTime.after?(last, sample.at), do: last, else: sample.at
+  end
 
   defp adjacent?(previous, at),
     do: DateTime.diff(at, last_sample(previous), :microsecond) in 1..@max_gap_us
@@ -151,14 +255,21 @@ defmodule TeslaMate.TeslaFleet.Preconditioning do
     end
   end
 
-  defp uncertainty("climate_unknown", _, _), do: "车辆未提供有效开关值，暂停判断状态变化。"
+  defp uncertainty("climate_unknown", _, _, _), do: "车辆未提供有效开关值，暂停判断状态变化。"
 
-  defp uncertainty(kind, previous, at) do
+  defp uncertainty("climate_off", %{kind: kind}, _, _)
+       when kind in ["climate_off", "climate_end"],
+       do: "两次采样均为关闭，期间未记录到开启。"
+
+  defp uncertainty(kind, previous, boundary, at) do
     reason =
       cond do
         is_nil(previous) -> "首次收到状态"
-        previous.kind in @boundaries -> "遥测连接发生变化"
         previous.kind == "climate_unknown" -> "上次信号无效"
+        boundary == "disconnected" -> "遥测连接断开，尚无重连记录"
+        normalized(previous.kind) == kind -> "前后两次采样状态相同"
+        boundary == "connected" -> "遥测重连后首次看到开启状态"
+        !DateTime.after?(at, last_sample(previous)) -> "采样时间顺序异常"
         !adjacent?(previous, at) -> "两次采样相隔超过 10 分钟"
         true -> "未观察到状态变化"
       end

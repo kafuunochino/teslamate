@@ -67,6 +67,7 @@ defmodule TeslaMateWeb.Plugs.SecurityHeaders do
         "/sign_in/verify",
         "/account",
         "/tesla-account",
+        "/auth/tesla/start",
         "/auth/tesla/callback"
       ]
 

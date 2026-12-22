@@ -221,7 +221,7 @@ defmodule TeslaMateWeb.PlatformComponents do
   def collection_alert(assigns) do
     ~H"""
     <p :if={@reconnect} class="drive-notice" role="alert">
-      Tesla 官方授权已失效，行程和休眠状态记录已中断。车辆直接上报和已有历史仍可查看。 <a href="/tesla-account#permissions">重新授权</a>
+      Tesla 访问凭据续期失败，暂时无法从云端更新行程和车辆状态。车辆上报和历史记录仍可查看。 <a href="/tesla-account#permissions">重新授权</a>
     </p>
     """
   end

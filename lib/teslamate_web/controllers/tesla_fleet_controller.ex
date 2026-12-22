@@ -29,12 +29,25 @@ defmodule TeslaMateWeb.TeslaFleetController do
           path: "/auth/tesla"
         )
         |> put_resp_header("cache-control", "no-store")
-        |> redirect(external: url)
+        |> put_resp_header("referrer-policy", "no-referrer")
+        |> open_authorization(url)
 
       {:error, reason} ->
         failure(conn, reason)
     end
   end
+
+  # Chromium enforces form-action 'self' across the entire POST redirect
+  # chain. Finish that form locally before navigating to the configured Tesla
+  # login origin. No scopes or redirect targets come from a client-side URL.
+  defp open_authorization(%{method: "POST"} = conn, url) do
+    conn
+    |> put_root_layout(false)
+    |> put_layout(false)
+    |> render("authorize.html", authorization_url: url)
+  end
+
+  defp open_authorization(conn, url), do: redirect(conn, external: url)
 
   def callback(conn, params) do
     conn = fetch_cookies(conn, encrypted: [@cookie])
@@ -174,8 +187,12 @@ defmodule TeslaMateWeb.TeslaFleetController do
         _ -> %{}
       end
 
-    %{connected: connected, cars: cars} =
-      TeslaFleet.connection_overview(conn.assigns.current_user)
+    overview = TeslaFleet.connection_overview(conn.assigns.current_user)
+    %{connected: connected, cars: cars} = overview
+
+    authorized =
+      connected and is_nil(overview.reconnect_at) and
+        DateTime.after?(overview.expires_at, DateTime.utc_now())
 
     reception = Readings.reception(Enum.map(cars, & &1.id))
     domain = c["domain"] || URI.parse(c["origin"] || "").host
@@ -189,9 +206,11 @@ defmodule TeslaMateWeb.TeslaFleetController do
       page_title: "Tesla 连接",
       configured: c != %{},
       connected: connected,
-      reconnect: TeslaFleet.reconnect_required?(conn.assigns.current_user),
+      authorized: authorized,
+      reconnect: not is_nil(overview.reconnect_at),
+      expires_at: overview.expires_at,
       scope_choices: Scopes.choices(),
-      granted: Scopes.effective(TeslaFleet.connection(conn.assigns.current_user)),
+      saved_scopes: overview.scopes,
       cars: cars,
       reception: reception,
       pairing_url:

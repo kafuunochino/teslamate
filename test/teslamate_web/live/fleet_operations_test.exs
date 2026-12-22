@@ -478,6 +478,188 @@ defmodule TeslaMateWeb.FleetOperationsTest do
     refute_received {:outgoing, _, _, _}
   end
 
+  test "a reconnect bounds one end by the last on and first off, independent of delivery time",
+       ctx do
+    id = ctx.car.id
+    base = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.add(-90)
+    on = DateTime.add(base, 1_000_000, :microsecond)
+    last = DateTime.add(on, 18_760, :millisecond)
+    off = DateTime.add(last, 12_557, :millisecond)
+    received = DateTime.add(off, 5_844, :millisecond)
+
+    :ok = ingest("PreconditioningEnabled", true, on)
+    :ok = ingest("InsideTemp", 12, on)
+    :ok = ingest("HvacLeftTemperatureRequest", 22, on)
+    :ok = ingest("HvacRightTemperatureRequest", 22, on)
+    :ok = ingest("PreconditioningEnabled", true, last)
+    Activity.signal(id, "PreconditioningEnabled", false, off, received)
+    Activity.signal(id, "PreconditioningEnabled", false, DateTime.add(off, 7), DateTime.utc_now())
+
+    # Connectivity packets can arrive later, even after the event was displayed.
+    :ok = Activity.record(id, "disconnected", "telemetry", DateTime.add(last, 1))
+    assert [%{kind: "climate_off"}] = Activity.overview(id, off, "climate", 1).rows
+    :ok = Activity.record(id, "connected", "telemetry", DateTime.add(off, -1))
+
+    assert [ending] = Activity.overview(id, off, "climate", 1).rows
+    assert ending.kind == "climate_end" and ending.reconnected?
+    assert ending.after_at == last and ending.at == off and ending.received_at == received
+    assert ending.observed_at == on and ending.mode == "推测预热"
+    assert [^ending] = Activity.timeline(id, base, 1)
+
+    {:ok, view, _} = live(ctx.conn, "/sleep")
+    view |> element("button[phx-value-source=climate]") |> render_click()
+    assert has_element?(view, "[data-event=climate_end] .climate-reconnect", "跨重连推断")
+    assert has_element?(view, ".climate-window", "跨度 12.557 秒")
+    assert has_element?(view, ".climate-window", "最后确认开启")
+    assert has_element?(view, ".climate-window", "首次确认关闭")
+    assert has_element?(view, ".climate-evidence", "比车端采样晚 5.844 秒")
+    refute has_element?(view, ".climate-window", "5.844 秒")
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "buffered samples narrow an existing end without rewinding the live state", ctx do
+    id = ctx.car.id
+    base = DateTime.add(DateTime.utc_now(), -120)
+    on = DateTime.add(base, 8_975, :millisecond)
+    off = DateTime.add(base, 10_125, :millisecond)
+    latest = DateTime.add(base, 20)
+    :ok = ingest("PreconditioningEnabled", true, base)
+    :ok = Activity.record(id, "disconnected", "telemetry", DateTime.add(base, 9))
+    :ok = Activity.record(id, "connected", "telemetry", DateTime.add(base, 10))
+    :ok = ingest("PreconditioningEnabled", false, latest)
+    :ok = ingest("PreconditioningEnabled", false, off)
+    :ok = ingest("PreconditioningEnabled", true, on)
+    :ok = ingest("PreconditioningEnabled", true, DateTime.add(base, 5))
+    :ok = ingest("PreconditioningEnabled", true, off)
+    :ok = ingest("PreconditioningEnabled", false, off)
+
+    [repeat, ending, _] = Activity.overview(id, base, "climate", 1).rows
+    assert ending.kind == "climate_end" and ending.reconnected?
+    assert ending.after_at == on and ending.at == off
+    assert repeat.kind == "climate_off" and is_nil(repeat.after_at)
+
+    assert [[%{"value" => false}, current]] =
+             Repo.query!(
+               "SELECT data, measured_at FROM fleet_readings WHERE car_id=$1 AND field='PreconditioningEnabled'",
+               [id]
+             ).rows
+
+    assert current == DateTime.to_naive(latest)
+
+    :ok = ingest("PreconditioningEnabled", "invalid", DateTime.add(base, 9_500, :millisecond))
+    rows = Activity.overview(id, base, "climate", 1).rows
+    refute Enum.any?(rows, &(&1.kind == "climate_end"))
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "a reconnect in the delivery second can identify buffered off samples, never time an end",
+       ctx do
+    id = ctx.car.id
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    delivered = DateTime.add(now, -20)
+    received = DateTime.add(delivered, 161_374, :microsecond)
+    off = DateTime.add(delivered, -5_682_144, :microsecond)
+    on = DateTime.add(off, -2_200)
+    :ok = Activity.record(id, "climate", "telemetry", on)
+    :ok = Activity.record(id, "disconnected", "telemetry", DateTime.add(on, 6))
+    Activity.signal(id, "PreconditioningEnabled", false, off, received)
+    :ok = Activity.record(id, "connected", "telemetry", DateTime.add(delivered, 1))
+    assert [%{kind: "climate_off"}] = Activity.overview(id, off, "climate", 1).rows
+    :ok = Activity.record(id, "connected", "telemetry", delivered)
+    :ok = Activity.record(id, "disconnected", "telemetry", delivered)
+    assert [ending] = Activity.overview(id, off, "climate", 1).rows
+    assert ending.kind == "climate_end" and ending.reconnected?
+    assert ending.after_at == on and ending.at == off and ending.received_at == received
+
+    Activity.signal(id, "PreconditioningEnabled", false, now, now)
+    assert [repeat] = Activity.overview(id, now, "climate", 1).rows
+    assert repeat.kind == "climate_off" and repeat.previous_off_at == off
+    assert repeat.note =~ "两次采样均为关闭"
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "a long interruption with a reconnect can bound an end even for old snapshots", ctx do
+    id = ctx.car.id
+    on = DateTime.add(DateTime.utc_now(), -90_000)
+    off = DateTime.add(on, 89_000)
+    :ok = Activity.record(id, "climate", "telemetry", on)
+    :ok = Activity.record(id, "disconnected", "telemetry", DateTime.add(on, 30))
+    :ok = Activity.record(id, "connected", "telemetry", off)
+    :ok = Activity.record(id, "climate_end", "telemetry", off)
+    :ok = Activity.record(id, "connected", "telemetry", DateTime.add(off, 10))
+    :ok = Activity.record(id, "climate_end", "telemetry", DateTime.add(off, 20))
+
+    assert [repeat, ending] = Activity.overview(id, off, "climate", 1).rows
+    assert ending.reconnected? and ending.kind == "climate_end"
+    assert ending.after_at == on and ending.at == off and is_nil(ending.received_at)
+    assert ending.note =~ "可能多次"
+    assert repeat.kind == "climate_off" and is_nil(repeat.after_at)
+    refute repeat.reconnected?
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "a more recent on supersedes a late reconnect, including at sub-millisecond precision",
+       ctx do
+    id = ctx.car.id
+    first = DateTime.add(DateTime.utc_now(), -60)
+    last = DateTime.add(first, 12)
+    off = DateTime.add(last, 347, :microsecond)
+    :ok = ingest("PreconditioningEnabled", true, first)
+    :ok = ingest("PreconditioningEnabled", true, last)
+    :ok = ingest("PreconditioningEnabled", false, off)
+    :ok = Activity.record(id, "disconnected", "telemetry", DateTime.add(first, 1))
+    :ok = Activity.record(id, "connected", "telemetry", DateTime.add(first, 9))
+    assert [ending] = Activity.overview(id, off, "climate", 1).rows
+    assert ending.kind == "climate_end" and ending.after_at == last
+    refute ending.reconnected?
+    {:ok, view, _} = live(ctx.conn, "/sleep")
+    assert has_element?(view, ".climate-window", "跨度 0.000347 秒")
+    :ok = Activity.record(id, "disconnected", "telemetry", last)
+    assert [%{kind: "climate_off", after_at: nil}] = Activity.overview(id, off, "climate", 1).rows
+    refute_received {:outgoing, _, _, _}
+  end
+
+  test "reconnects never skip an invalid state, invent an onset or reuse an old on", ctx do
+    id = ctx.car.id
+    base = DateTime.add(DateTime.utc_now(), -600)
+    at = &DateTime.add(base, &1)
+
+    for {sec, value} <- [
+          {0, "connected"},
+          {1, false},
+          {2, "disconnected"},
+          {3, "connected"},
+          {4, true},
+          {5, "invalid"},
+          {6, "disconnected"},
+          {7, "connected"},
+          {8, false},
+          {9, true},
+          {10, "disconnected"},
+          {11, "connected"},
+          {12, true},
+          {13, false},
+          {14, true},
+          {15, "connected"},
+          {16, "disconnected"},
+          {17, false}
+        ] do
+      if value in ["connected", "disconnected"],
+        do: Activity.record(id, value, "telemetry", at.(sec)),
+        else: ingest("PreconditioningEnabled", value, at.(sec))
+    end
+
+    # A different source cannot supply the missing reconnect.
+    :ok = Activity.record(id, "connected", "legacy", at.(17))
+    rows = Activity.overview(id, base, "climate", 1).rows
+    refute Enum.any?(rows, & &1.reconnected?)
+    assert [direct] = Enum.filter(rows, &(&1.kind == "climate_end"))
+    assert direct.after_at == at.(12) and direct.at == at.(13)
+    assert Enum.find(rows, &(&1.at == at.(8))).note =~ "无效"
+    assert is_nil(Enum.find(rows, &(&1.at == at.(4))).after_at)
+    refute_received {:outgoing, _, _, _}
+  end
+
   test "invalid, stale and late connectivity signals interrupt preconditioning evidence", ctx do
     at = DateTime.add(DateTime.utc_now(), -3000)
     :ok = ingest("PreconditioningEnabled", true, at)
@@ -1093,7 +1275,17 @@ defmodule TeslaMateWeb.FleetOperationsTest do
       refute_received :refresh_rejected
       {:ok, view, _} = live(ctx.conn, "/sleep")
       assert has_element?(view, "a[href='/tesla-account#permissions']", "重新授权")
-      assert get(ctx.conn, "/tesla-account") |> html_response(200) =~ "需要重新授权"
+      page = get(ctx.conn, "/tesla-account") |> html_response(200)
+      assert page =~ "需要重新授权"
+      assert page =~ "上次授予"
+      refute page =~ "已授权"
+      refute page =~ "/tesla-account/check"
+      refute page =~ "/tesla-account/configure"
+
+      assert [_] =
+               page
+               |> Floki.parse_document!()
+               |> Floki.find("input[value=vehicle_location][checked]")
 
       Application.put_env(:teslamate, :tesla_fleet_http, fn
         :post, _, _, _ ->
@@ -1111,6 +1303,11 @@ defmodule TeslaMateWeb.FleetOperationsTest do
 
       assert {:ok, _} = TeslaFleet.connect("new-code", ctx.user, ctx.token)
       refute TeslaFleet.reconnect_required?(ctx.user)
+      updated = get(ctx.conn, "/tesla-account") |> html_response(200)
+      assert updated =~ "已授权"
+      assert updated =~ "/tesla-account/check"
+      refute updated =~ "上次授予"
+      refute updated =~ "需要重新授权"
       refute TeslaMate.Settings.get_car_settings!(ctx.car).enabled
     end
 

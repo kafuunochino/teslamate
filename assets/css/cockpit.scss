@@ -1757,6 +1757,15 @@ html:has(#command-overlay) {
     margin-left: 0.55em;
     font-size: 0.78rem;
   }
+  .climate-reconnect {
+    display: inline-block;
+    margin-left: 0.6em;
+    padding: 0.1em 0.55em;
+    border-radius: 6px;
+    background: var(--platform-primary-soft);
+    color: var(--platform-primary);
+    font-size: 0.74rem;
+  }
   .climate-evidence {
     grid-column: 1 / -1;
     display: grid;
@@ -1769,6 +1778,21 @@ html:has(#command-overlay) {
     font-variant-numeric: tabular-nums;
     span:first-child {
       color: var(--platform-text);
+    }
+    .climate-window {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 20px;
+      b {
+        color: var(--platform-primary);
+        font-weight: 600;
+      }
+      time {
+        margin-left: 0.35em;
+        font-size: inherit;
+        font-weight: 560;
+      }
     }
     time {
       color: inherit;
@@ -1813,10 +1837,13 @@ html:has(#command-overlay) {
     color: var(--platform-muted);
     display: block;
   }
-  .scope-ok {
-    color: var(--platform-success);
+  .scope-ok,
+  .scope-previous {
     margin-left: auto;
     flex: none;
+  }
+  .scope-ok {
+    color: var(--platform-success);
   }
 }
 .grant-options {

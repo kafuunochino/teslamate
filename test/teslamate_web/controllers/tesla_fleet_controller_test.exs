@@ -82,6 +82,52 @@ defmodule TeslaMateWeb.TeslaFleetControllerTest do
     refute cookie.value =~ q["state"]
   end
 
+  test "the permissions form finishes on site before navigating to the official login", %{
+    conn: conn
+  } do
+    started =
+      post(conn, "/auth/tesla/start", %{
+        "scopes" => ["vehicle_location", "vehicle_cmds"],
+        "redirect_uri" => "https://invalid.example"
+      })
+
+    page = started |> html_response(200) |> Floki.parse_document!()
+    assert get_resp_header(started, "location") == []
+    assert get_resp_header(started, "cache-control") == ["no-store"]
+    assert get_resp_header(started, "referrer-policy") == ["no-referrer"]
+    [policy] = get_resp_header(started, "content-security-policy")
+    assert policy =~ "form-action 'self';"
+    refute policy =~ "unsafe-eval"
+    assert Floki.find(page, "script") == []
+    [url] = Floki.attribute(page, "a[rel=noreferrer]", "href")
+    assert Floki.attribute(page, "meta[http-equiv=refresh]", "content") == ["0;url=" <> url]
+
+    assert %URI{
+             scheme: "https",
+             host: "auth.tesla.cn",
+             path: "/oauth2/v3/authorize",
+             query: query
+           } = URI.parse(url)
+
+    params = URI.decode_query(query)
+    assert params["redirect_uri"] == "https://dashboard.example.com/auth/tesla/callback"
+
+    assert params["scope"] ==
+             "openid offline_access vehicle_device_data vehicle_location vehicle_cmds"
+
+    refute started.resp_body =~ "test-secret"
+    cookie = started.resp_cookies[@cookie]
+    assert cookie.http_only and cookie.same_site == "Lax" and cookie.path == "/auth/tesla"
+
+    callback =
+      build_conn()
+      |> put_req_header("cookie", @cookie <> "=" <> cookie.value)
+      |> get("/auth/tesla/callback", %{"code" => "one-time-code", "state" => params["state"]})
+
+    assert html_response(callback, 200) =~ "官网授权已完成"
+    assert get_session(callback, :user_session_token) == get_session(conn, :user_session_token)
+  end
+
   test "cross-site callback works without the Strict login cookie and preserves legacy tokens", %{
     conn: conn
   } do

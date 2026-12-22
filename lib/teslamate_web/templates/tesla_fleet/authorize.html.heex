@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="refresh" content={"0;url=" <> @authorization_url} />
+    <title>正在前往 Tesla 官网 · 特友会</title>
+    <link rel="stylesheet" href={Routes.static_path(@conn, "/assets/app.css")} />
+  </head>
+  <body class="auth-body">
+    <main class="auth-page">
+      <section class="auth-card">
+        <header class="auth-brand">
+          <h1>正在前往 Tesla 官网</h1>
+          <p>如果没有自动跳转，请点击下方按钮。在当前浏览器内完成授权后，页面会自动返回。</p>
+        </header>
+        <a class="button is-primary is-fullwidth" rel="noreferrer" href={@authorization_url}>
+          继续前往 Tesla 官网
+        </a>
+        <p class="auth-switch"><a href="/tesla-account">返回 Tesla 连接</a></p>
+      </section>
+    </main>
+  </body>
+</html>

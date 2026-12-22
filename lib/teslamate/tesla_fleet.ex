@@ -20,7 +20,7 @@ defmodule TeslaMate.TeslaFleet do
   def connection_overview(%User{} = user) do
     case connection(user) do
       nil ->
-        %{connected: false, cars: []}
+        %{connected: false, cars: [], scopes: [], reconnect_at: nil, expires_at: nil}
 
       c ->
         vins = Map.keys(c.vehicles)
@@ -36,7 +36,13 @@ defmodule TeslaMate.TeslaFleet do
               order_by: car.id
           )
 
-        %{connected: true, cars: cars}
+        %{
+          connected: true,
+          cars: cars,
+          scopes: Scopes.effective(c),
+          reconnect_at: c.reconnect_at,
+          expires_at: c.expires_at
+        }
     end
   end
 
@@ -627,7 +633,7 @@ defmodule TeslaMate.TeslaFleet do
   def error_message(:not_connected), do: "请先通过 Tesla 官网授权"
   def error_message(:archived_vehicle), do: "该车辆历史已归档，仅管理员可见。如需重新授权，请联系管理员"
   def error_message(:invalid_state), do: "授权会话已过期或不匹配，请重新发起登录"
-  def error_message(:authorization_expired), do: "Tesla 授权已失效，请重新登录 Tesla"
+  def error_message(:authorization_expired), do: "Tesla 未接受本次访问凭据，请在「Tesla 连接」核对账号授权状态"
   def error_message(:permission_denied), do: "Tesla 拒绝访问，请检查应用权限、区域或账户额度"
   def error_message(:rate_limited), do: "Tesla 请求频率受限，请稍后重试"
   def error_message(:vehicle_already_bound), do: "车辆已有所属账号。请由管理员核实归属后处理，现有授权未被覆盖"
