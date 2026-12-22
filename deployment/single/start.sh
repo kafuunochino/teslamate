@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 children=()
 # Called by Bash on EXIT, including a normal stop or early startup error.
-# shellcheck disable=SC2317
+# shellcheck disable=SC2317,SC2329
 stop_all() {
 	trap - EXIT TERM INT
 	if ((${#children[@]})); then
