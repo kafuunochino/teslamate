@@ -4,12 +4,19 @@ defmodule TeslaMate.SleepProfile do
   cannot identify which service or person woke the vehicle.
   """
 
-  @day 86_400
-  @zone "Asia/Shanghai"
+  alias TeslaMate.SleepRange
 
-  def build(states, activities, days, now, samples \\ []) when days in [1, 3, 7, 30] do
-    finish = DateTime.to_unix(now)
-    start = finish - days * @day
+  @day 86_400
+
+  def build(states, activities, days, now, samples \\ [])
+      when days in [1, 3, 7, 30, 90, 180, 365] do
+    between(states, activities, DateTime.add(now, -days, :day), now, samples)
+  end
+
+  def between(states, activities, since, until, samples \\ []) do
+    finish = DateTime.to_unix(until)
+    start = DateTime.to_unix(since)
+    seconds = finish - start
 
     {periods, cursor, _} =
       states
@@ -17,7 +24,7 @@ defmodule TeslaMate.SleepProfile do
       |> Enum.reduce({[], start, nil}, fn row, {periods, cursor, prior} = acc ->
         original = DateTime.to_unix(row.start_date)
         left = max(cursor, original)
-        right = min(finish, DateTime.to_unix(row.end_date || now))
+        right = min(finish, DateTime.to_unix(row.end_date || until))
 
         cond do
           right == start and original < start ->
@@ -36,6 +43,7 @@ defmodule TeslaMate.SleepProfile do
               entry
               | wake?: wake,
                 open?: is_nil(row.end_date),
+                continues?: not is_nil(row.end_date) and DateTime.after?(row.end_date, until),
                 clipped?: original < start
             }
 
@@ -52,13 +60,13 @@ defmodule TeslaMate.SleepProfile do
       end)
 
     wakes = Enum.filter(episodes, & &1.wake?)
-    observed = days * @day - totals.unknown
+    observed = seconds - totals.unknown
 
     %{
-      start_date: DateTime.from_unix!(start),
-      end_date: DateTime.from_unix!(finish),
+      start_date: since,
+      end_date: until,
       totals: totals,
-      coverage: observed / (days * @day),
+      coverage: if(seconds > 0, do: observed / seconds, else: 0.0),
       sleep_ratio: if(observed > 0, do: totals.asleep / observed),
       longest:
         episodes
@@ -66,10 +74,48 @@ defmodule TeslaMate.SleepProfile do
         |> Enum.map(& &1.seconds)
         |> Enum.max(fn -> 0 end),
       wake_count: length(wakes),
-      short_count: Enum.count(wakes, &(&1.seconds <= 300 and not &1.open?)),
+      short_count: Enum.count(wakes, &short_wake?/1),
       activity_count: Enum.count(wakes, &(&1.activity != [])),
       episodes: Enum.reverse(episodes),
       timeline: timeline(episodes, start, finish)
+    }
+  end
+
+  def short_wake?(period),
+    do: period.wake? and period.seconds <= 300 and not period.open? and not period.continues?
+
+  @doc "Keep the full range in the totals and draw at most one calendar month at a time."
+  def panel(timeline, _month) when length(timeline) <= 31,
+    do: %{days: timeline, month: nil, months: []}
+
+  def panel(timeline, month) do
+    groups =
+      timeline
+      |> Enum.chunk_by(&{&1.date.year, &1.date.month})
+      |> Enum.reverse()
+      |> Enum.map(&{SleepRange.month_id(hd(&1).date), &1})
+
+    {key, days} = List.keyfind(groups, month, 0, hd(groups))
+    months = for {key, rows} <- groups, do: month_summary(key, rows)
+    %{days: days, month: key, months: months}
+  end
+
+  defp month_summary(key, days) do
+    segments = Enum.flat_map(days, & &1.segments)
+    known = Enum.reject(segments, &(&1.period.state == :unknown))
+    observed = Enum.reduce(known, 0, &(&1.seconds + &2))
+
+    asleep =
+      for s <- known, s.period.state == :asleep, reduce: 0 do
+        total -> total + s.seconds
+      end
+
+    %{
+      key: key,
+      from: hd(days).date,
+      to: List.last(days).date,
+      sleep_ratio: if(observed > 0, do: asleep / observed),
+      wakes: Enum.count(known, & &1.wake?)
     }
   end
 
@@ -79,37 +125,47 @@ defmodule TeslaMate.SleepProfile do
   Both endpoints must be close to their event and have matching odometers.
   """
   def parking(drives, charges, profile) do
-    pairs =
+    intervals =
       for [before, after_drive] <- Enum.chunk_every(drives, 2, 1, :discard),
           %DateTime{} = left <- [before.end_date],
           a = before.last,
           right = after_drive.start_date,
           b = after_drive.first,
           DateTime.compare(left, profile.start_date) != :lt,
+          DateTime.before?(right, profile.end_date),
           seconds = DateTime.diff(right, left),
           seconds >= 3600,
           valid_endpoint?(a, left) and valid_endpoint?(b, right),
           abs(b.odometer - a.odometer) <= 0.5,
           not during_charge?(charges, left, right) do
-        start = DateTime.to_unix(left)
-        finish = DateTime.to_unix(right)
-        observations = Enum.filter(profile.episodes, &(&1.start < finish and &1.finish > start))
+        {before.id, after_drive.id, DateTime.to_unix(left), DateTime.to_unix(right), a, b,
+         seconds}
+      end
+
+    # Both lists are chronological. Skip periods that already ended rather
+    # than rescanning the full history for every parked interval.
+    {pairs, _} =
+      Enum.map_reduce(intervals, Enum.reverse(profile.episodes), fn {from, to, start, finish, a,
+                                                                     b, seconds},
+                                                                    periods ->
+        periods = Enum.drop_while(periods, &(&1.finish <= start))
+        observations = Enum.take_while(periods, &(&1.start < finish))
         unknown = Enum.filter(observations, &(&1.state == :unknown))
         missing = Enum.reduce(unknown, 0, &(min(finish, &1.finish) - max(start, &1.start) + &2))
 
-        %{
-          from: before.id,
-          to: after_drive.id,
-          start: start,
-          finish: finish,
-          seconds: seconds,
-          previous: a.battery_level,
-          next: b.battery_level,
-          change: b.battery_level - a.battery_level,
-          wakes: Enum.count(observations, &(&1.wake? and &1.start >= start)),
-          coverage: max(0, 1 - missing / (finish - start))
-        }
-      end
+        {%{
+           from: from,
+           to: to,
+           start: start,
+           finish: finish,
+           seconds: seconds,
+           previous: a.battery_level,
+           next: b.battery_level,
+           change: b.battery_level - a.battery_level,
+           wakes: Enum.count(observations, &(&1.wake? and &1.start >= start)),
+           coverage: max(0, 1 - missing / (finish - start))
+         }, periods}
+      end)
 
     %{
       rows: Enum.reverse(pairs),
@@ -137,6 +193,7 @@ defmodule TeslaMate.SleepProfile do
       state: state,
       wake?: false,
       open?: false,
+      continues?: false,
       clipped?: false,
       cloud?: false,
       activity: []
@@ -146,13 +203,19 @@ defmodule TeslaMate.SleepProfile do
   # Collector records are primary. Cloud observations may only occupy
   # uncovered spans. Never bridge an outage or count a source change as
   # a second wake-up. Both inputs are ordered and non-overlapping.
-  defp fill_gaps(periods, [], _), do: periods
+  defp fill_gaps(periods, [], _), do: merge_periods(periods, false)
 
-  defp fill_gaps(periods, samples, finish) do
+  defp fill_gaps([], _, _), do: []
+
+  defp fill_gaps([first | _] = periods, samples, finish) do
     samples =
       Enum.map(samples, fn row ->
         period(DateTime.to_unix(row.start_date), DateTime.to_unix(row.end_date), row.state)
       end)
+
+    # The first observation may be a transition at exactly midnight. Its
+    # immediate predecessor establishes the transition, never extra duration.
+    asleep_before? = Enum.any?(samples, &(&1.state == :asleep and &1.finish == first.start))
 
     {result, _} =
       Enum.flat_map_reduce(periods, samples, fn
@@ -193,8 +256,15 @@ defmodule TeslaMate.SleepProfile do
           {[row], remaining}
       end)
 
-    result
+    merge_periods(result, asleep_before?)
+  end
+
+  defp merge_periods(periods, asleep_before?) do
+    periods
     |> Enum.reduce([], fn
+      %{state: :online, cloud?: true, clipped?: false} = row, [] when asleep_before? ->
+        [%{row | wake?: true}]
+
       %{state: state} = row, [%{state: state} = last | rest] ->
         [
           %{
@@ -202,13 +272,14 @@ defmodule TeslaMate.SleepProfile do
             | finish: row.finish,
               seconds: last.seconds + row.seconds,
               open?: row.open?,
+              continues?: row.continues?,
               cloud?: row.cloud? or last.cloud?
           }
           | rest
         ]
 
-      %{state: :online} = row, [%{state: :asleep} | _] = acc ->
-        [%{row | wake?: true} | acc]
+      %{state: :online} = row, [%{state: :asleep} = previous | _] = acc ->
+        [%{row | wake?: row.wake? or row.cloud? or previous.cloud?} | acc]
 
       row, acc ->
         [row | acc]
@@ -249,24 +320,34 @@ defmodule TeslaMate.SleepProfile do
 
   defp timeline(periods, start, finish) do
     first_day = local_date(start)
-    last_day = local_date(finish - 1)
+    last_day = local_date(max(start, finish - 1))
 
-    Date.range(first_day, last_day)
-    |> Enum.map(fn day ->
-      midnight = DateTime.new!(day, ~T[00:00:00], @zone) |> DateTime.to_unix()
+    {days, _} =
+      Enum.map_reduce(Date.range(first_day, last_day), periods, fn day, remaining ->
+        midnight = SleepRange.midnight(day) |> DateTime.to_unix()
+        remaining = Enum.drop_while(remaining, &(&1.finish <= midnight))
 
-      segments =
-        for p <- periods, p.start < midnight + @day and p.finish > midnight do
-          left = max(p.start - midnight, 0)
-          right = min(p.finish - midnight, @day)
-          %{period: p, left: left / @day * 100, width: (right - left) / @day * 100}
-        end
+        segments =
+          for p <- Enum.take_while(remaining, &(&1.start < midnight + @day)) do
+            left = max(p.start - midnight, 0)
+            right = min(p.finish - midnight, @day)
 
-      %{date: day, segments: segments}
-    end)
+            %{
+              period: p,
+              left: left / @day * 100,
+              width: (right - left) / @day * 100,
+              seconds: right - left,
+              wake?: p.wake? and p.start >= midnight
+            }
+          end
+
+        {%{date: day, segments: segments}, remaining}
+      end)
+
+    days
   end
 
   defp local_date(time) do
-    DateTime.from_unix!(time) |> DateTime.shift_zone!(@zone) |> DateTime.to_date()
+    DateTime.from_unix!(time) |> SleepRange.local_date()
   end
 end

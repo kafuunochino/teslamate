@@ -1,47 +1,85 @@
 defmodule TeslaMateWeb.DashboardLive.Sleep do
   use TeslaMateWeb, :live_view
-  alias TeslaMate.{Fleet, Vehicles.Vehicle}
+  alias TeslaMate.{Accounts, Fleet, SleepProfile, SleepRange, Vehicles.Vehicle}
   alias TeslaMateWeb.VisibleRefresh
   alias TeslaMate.TeslaFleet.Activity
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok,
-     socket
-     |> assign(
-       page_title: "休眠记录",
-       event_page: 1,
-       event_filter: "all",
-       selected_period: nil,
-       filter: "wake",
-       limit: 12
-     )
-     |> VisibleRefresh.attach(&refresh/1)}
+    {:ok, socket |> assign(page_title: "休眠记录") |> VisibleRefresh.attach(&refresh/1)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply,
-     socket
-     |> assign(
-       car_id: params["car"],
-       days: params["days"],
-       selected_period: nil,
-       limit: 12,
-       event_page: 1,
-       event_filter: "all",
-       parking_limit: 4
-     )
-     |> refresh()}
+    dates = Map.take(params, ["from", "to"])
+    request = if dates == %{}, do: params["days"], else: dates
+
+    socket =
+      socket
+      |> assign(
+        car_id: params["car"],
+        request: request,
+        draft: nil,
+        date_error: nil,
+        timeline_month: nil,
+        selected_period: nil,
+        filter: "wake",
+        limit: 12,
+        event_page: 1,
+        event_filter: "all",
+        parking_limit: 4
+      )
+      |> refresh()
+
+    error = socket.assigns.report.range.error
+    {:noreply, assign(socket, date_error: error && error <> " 当前显示最近 24 小时。")}
   end
 
   @impl true
   def handle_event("select_vehicle", %{"vehicle" => %{"id" => id}}, socket) do
-    {:noreply, push_patch(socket, to: ~p"/sleep?car=#{id}&days=#{socket.assigns.report.days}")}
+    {:noreply, push_patch(socket, to: sleep_path(id, socket.assigns.request))}
   end
 
   def handle_event("select_range", %{"days" => days}, socket) do
-    {:noreply, push_patch(socket, to: ~p"/sleep?car=#{socket.assigns.car_id}&days=#{days}")}
+    {:noreply, push_patch(socket, to: sleep_path(socket.assigns.car_id, days))}
+  end
+
+  def handle_event("edit_dates", params, socket) do
+    {:noreply, assign(socket, draft: date_fields(params), date_error: nil)}
+  end
+
+  def handle_event("search_dates", params, socket) do
+    dates = date_fields(params)
+
+    case SleepRange.resolve(dates) do
+      %{error: nil} ->
+        {:noreply, push_patch(socket, to: sleep_path(socket.assigns.car_id, dates))}
+
+      %{error: message} ->
+        {:noreply, assign(socket, draft: dates, date_error: message)}
+    end
+  end
+
+  def handle_event("select_month", %{"month" => month}, socket) do
+    case SleepRange.month(month, SleepRange.local_date(DateTime.utc_now())) do
+      nil -> {:noreply, socket}
+      dates -> {:noreply, push_patch(socket, to: sleep_path(socket.assigns.car_id, dates))}
+    end
+  end
+
+  def handle_event("timeline_month", %{"month" => month}, socket) do
+    %{current_user: user, report: report} = socket.assigns
+
+    cond do
+      !report.car or not Enum.any?(report.panel.months, &(&1.key == month)) ->
+        {:noreply, socket}
+
+      panel = Fleet.sleep_month(user, report, month) ->
+        {:noreply, assign(socket, report: panel, timeline_month: month, selected_period: nil)}
+
+      true ->
+        {:noreply, refresh(socket)}
+    end
   end
 
   def handle_event("inspect", %{"start" => start}, socket) do
@@ -56,12 +94,13 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
 
   def handle_event("event_filter", %{"source" => filter}, socket) do
     if List.keymember?(Activity.filters(), filter, 0),
-      do: {:noreply, socket |> assign(event_filter: filter, event_page: 1) |> refresh()},
+      do: {:noreply, socket |> assign(event_filter: filter, event_page: 1) |> reload_events()},
       else: {:noreply, socket}
   end
 
   def handle_event("event_page", %{"page" => page}, socket) do
-    {:noreply, socket |> assign(event_page: TeslaMate.Repo.parse_id(page, :integer)) |> refresh()}
+    {:noreply,
+     socket |> assign(event_page: TeslaMate.Repo.parse_id(page, :integer)) |> reload_events()}
   end
 
   def handle_event("more_parking", _, socket),
@@ -71,36 +110,82 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
   defp change_text(n) when n < 0, do: "下降 #{abs(n)} 个百分点"
   defp change_text(n), do: "回升 #{n} 个百分点"
 
+  defp date_fields(params) do
+    for key <- ["from", "to"], into: %{} do
+      value = params[key]
+      {key, if(is_binary(value) and byte_size(value) <= 10, do: value, else: "")}
+    end
+  end
+
+  defp sleep_path(id, %{"from" => first, "to" => last}),
+    do: ~p"/sleep?car=#{id}&from=#{first}&to=#{last}"
+
+  defp sleep_path(id, days), do: ~p"/sleep?car=#{id}&days=#{days}"
+
+  defp day_path(id, day) do
+    date = Date.to_iso8601(day)
+    sleep_path(id, %{"from" => date, "to" => date})
+  end
+
+  defp full_month(%{preset: nil, from: %{day: 1} = first, to: last, today: today}) do
+    key = SleepRange.month_id(first)
+    if SleepRange.month(key, today)["to"] == Date.to_iso8601(last), do: key
+  end
+
+  defp full_month(_), do: nil
+
   defp refresh(socket) do
-    %{current_user: user, car_id: requested, days: days} = socket.assigns
-    report = Fleet.sleep(user, requested, days)
+    %{current_user: user, car_id: requested, request: request, timeline_month: month} =
+      socket.assigns
+
+    report = Fleet.sleep(user, requested, request, month)
+
+    socket
+    |> assign(
+      report: report,
+      request: SleepRange.params(report.range),
+      car_id: report.car && report.car.id
+    )
+    |> VisibleRefresh.automatic(not report.range.historical?)
+    |> load_events()
+  end
+
+  defp reload_events(socket) do
+    %{report: report, current_user: user} = socket.assigns
+
+    if report.car && Accounts.can_access_car?(user, report.car),
+      do: load_events(socket),
+      else: refresh(socket)
+  end
+
+  defp load_events(socket) do
+    %{report: report, event_filter: filter, event_page: page} = socket.assigns
 
     evidence =
-      if report.car,
-        do:
-          Activity.overview(
-            report.car.id,
-            report.profile.start_date,
-            socket.assigns.event_filter,
-            socket.assigns.event_page
-          ),
-        else: %{rows: [], page: 1, counts: %{}, pages: 1}
+      if report.car do
+        Activity.overview(
+          report.car.id,
+          report.range.start_date,
+          filter,
+          page,
+          report.range.end_date
+        )
+      else
+        %{rows: [], page: 1, counts: %{}, pages: 1}
+      end
 
     assign(socket,
       events: evidence.rows,
       event_page: evidence.page,
       event_count: evidence.counts,
-      event_pages: evidence.pages,
-      report: report,
-      days: report.days,
-      car_id: report.car && report.car.id
+      event_pages: evidence.pages
     )
   end
 
   defp filter(periods, "all"), do: periods
 
   defp filter(periods, "short"),
-    do: Enum.filter(periods, &(&1.wake? && &1.seconds <= 300 && !&1.open?))
+    do: Enum.filter(periods, &SleepProfile.short_wake?/1)
 
   defp filter(periods, "wake"), do: Enum.filter(periods, & &1.wake?)
 
@@ -109,12 +194,12 @@ defmodule TeslaMateWeb.DashboardLive.Sleep do
       time
       |> DateTime.from_unix!()
       |> DateTime.shift_zone!("Asia/Shanghai")
-      |> Calendar.strftime("%m-%d %H:%M:%S")
+      |> Calendar.strftime("%Y-%m-%d %H:%M:%S")
 
   defp event_time(%DateTime{microsecond: {us, _}} = time) do
     local = DateTime.shift_zone!(time, "Asia/Shanghai")
     precision = if rem(us, 1_000) == 0, do: 3, else: 6
-    Calendar.strftime(local, "%m-%d %H:%M:%S.") <> binary_part(fraction(us), 0, precision)
+    Calendar.strftime(local, "%Y-%m-%d %H:%M:%S.") <> binary_part(fraction(us), 0, precision)
   end
 
   defp fraction(us), do: us |> Integer.to_string() |> String.pad_leading(6, "0")

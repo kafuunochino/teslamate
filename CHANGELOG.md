@@ -2,6 +2,12 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.5
+
+- Query sleep history by inclusive Beijing dates or calendar month. Add 90-day, 180-day and 365-day shortcuts, the earliest available state date and a link from the activity calendar.
+- Keep totals, parking comparisons and paged evidence within one interval. Split long timelines into monthly views, count each transition once and exclude truncated wake-ups from short-wake totals.
+- Read saved records only. Merge continuous cloud observations in PostgreSQL without bridging outages, load detailed telemetry for the visible days and pause periodic refresh for completed dates.
+
 ### TeslaMate CN 5.0.4
 
 - Bound preconditioning ends across telemetry reconnects using the last known on sample and first off sample, including historical events outside the selected page. Show the span separately from server receipt time.

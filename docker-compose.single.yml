@@ -2,7 +2,7 @@ name: teslamate-cn
 
 services:
   teslamate:
-    image: ${TESLAMATE_IMAGE:-teslamate-cn:5.0.4}
+    image: ${TESLAMATE_IMAGE:-teslamate-cn:5.0.5}
     pull_policy: never
     restart: unless-stopped
     stop_grace_period: 60s

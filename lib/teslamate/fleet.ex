@@ -14,7 +14,8 @@ defmodule TeslaMate.Fleet do
   alias TeslaMate.Locations.{Address, GeoFence}
   alias TeslaMate.Log.{Car, Charge, ChargingProcess, Drive, Position, State, Update}
   alias TeslaMate.Repo
-  alias TeslaMate.TeslaFleet.Motion
+  alias TeslaMate.{SleepProfile, SleepRange}
+  alias TeslaMate.TeslaFleet.{CloudStatus, Motion, Observations}
   alias TeslaMate.UsageAnalysis
   alias TeslaMate.Vehicles
 
@@ -100,24 +101,19 @@ defmodule TeslaMate.Fleet do
     %{cars: cars, reports: reports}
   end
 
-  def sleep(%User{} = user, requested_car_id, requested_days \\ 1) do
+  def sleep(%User{} = user, requested_car_id, request \\ 1, month \\ nil) do
     {cars, car} = resolve_vehicle(user, requested_car_id)
-
-    days =
-      case Repo.parse_id(requested_days, :integer) do
-        n when n in [1, 3, 7, 30] -> n
-        _ -> 1
-      end
+    range = SleepRange.resolve(request)
+    base = %{car: car, cars: cars, range: range, days: range.days}
 
     if car do
-      now = DateTime.utc_now()
-      since = DateTime.add(now, -days, :day)
+      %{start_date: since, end_date: until} = range
 
       states =
         Repo.all(
           from s in State,
             where:
-              s.car_id == ^car.id and s.start_date < ^now and
+              s.car_id == ^car.id and s.start_date < ^until and
                 (is_nil(s.end_date) or s.end_date >= ^since),
             order_by: [asc: s.start_date, asc: s.id],
             select: map(s, [:state, :start_date, :end_date])
@@ -131,7 +127,7 @@ defmodule TeslaMate.Fleet do
             left_join: b in Position,
             on: b.id == d.end_position_id and b.car_id == d.car_id,
             where:
-              d.car_id == ^car.id and d.start_date < ^now and
+              d.car_id == ^car.id and d.start_date < ^until and
                 (is_nil(d.end_date) or d.end_date >= ^since),
             order_by: [asc: d.start_date, asc: d.id],
             select: %{
@@ -147,7 +143,7 @@ defmodule TeslaMate.Fleet do
         Repo.all(
           from c in ChargingProcess,
             where:
-              c.car_id == ^car.id and c.start_date < ^now and
+              c.car_id == ^car.id and c.start_date < ^until and
                 (is_nil(c.end_date) or c.end_date > ^since),
             select: {c.start_date, c.end_date}
         )
@@ -156,25 +152,61 @@ defmodule TeslaMate.Fleet do
         Enum.map(drives, &{:drive, &1.start_date, &1.end_date}) ++
           Enum.map(charges, fn {a, b} -> {:charging, a, b} end)
 
-      samples = TeslaMate.TeslaFleet.CloudStatus.periods(car.id, since, now)
-      readings = TeslaMate.TeslaFleet.Observations.ranges(car.id, since, now)
-      profile = TeslaMate.SleepProfile.build(states, activities, days, now, samples)
+      samples = CloudStatus.periods(car.id, since, until)
+      profile = SleepProfile.between(states, activities, since, until, samples)
 
-      %{
+      base
+      |> Map.merge(%{
         car: Repo.preload(car, :settings),
-        cars: cars,
-        days: days,
-        live: driving_summary(car.id),
+        earliest: first_state_day(car.id),
+        live: unless(range.historical?, do: driving_summary(car.id)),
         state: List.last(states),
         profile: profile,
-        observations: Enum.group_by(readings, & &1.date),
-        latest_observation: List.last(readings),
-        reconnect: TeslaMate.TeslaFleet.reconnect_required?(user),
-        parking: TeslaMate.SleepProfile.parking(drives, charges, profile)
-      }
+        reconnect: not range.historical? and TeslaMate.TeslaFleet.reconnect_required?(user),
+        parking: SleepProfile.parking(drives, charges, profile)
+      })
+      |> sleep_panel(month)
     else
-      Map.put(empty_report(cars), :days, days)
+      Map.merge(empty_report(cars), base)
     end
+  end
+
+  defp first_state_day(id) do
+    first =
+      from s in State, where: s.car_id == ^id, select: min(s.start_date)
+
+    cloud =
+      from s in "fleet_status_samples",
+        prefix: "private",
+        where: s.car_id == ^id,
+        select: type(min(s.observed_at), :utc_datetime_usec)
+
+    [Repo.one(first), Repo.one(cloud)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(&SleepRange.local_date/1)
+    |> Enum.min(Date, fn -> nil end)
+  end
+
+  @doc "Reuse the current totals, rechecking access before loading another month of signals."
+  def sleep_month(%User{} = user, %{car: %Car{} = car} = report, month) do
+    if Accounts.can_access_car?(user, car), do: sleep_panel(report, month)
+  end
+
+  defp sleep_panel(%{profile: profile, car: car} = report, month) do
+    panel = SleepProfile.panel(profile.timeline, month)
+    # High-frequency readings can be much denser than state changes. Query
+    # just the displayed calendar days, clipped to the overall time window.
+    first = SleepRange.midnight(hd(panel.days).date)
+    last = SleepRange.midnight(Date.add(List.last(panel.days).date, 1))
+    since = Enum.max([profile.start_date, first], DateTime)
+    until = Enum.min([profile.end_date, last], DateTime)
+    readings = Observations.ranges(car.id, since, until)
+
+    Map.merge(report, %{
+      panel: panel,
+      observations: Enum.group_by(readings, & &1.date),
+      latest_observation: List.last(readings)
+    })
   end
 
   def home(%User{} = user, requested_car_id \\ nil) do

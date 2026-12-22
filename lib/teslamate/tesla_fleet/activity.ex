@@ -187,8 +187,9 @@ defmodule TeslaMate.TeslaFleet.Activity do
     from(event in subquery(union_all(events, ^actions)))
   end
 
-  def overview(car_id, since, filter, page) do
+  def overview(car_id, since, filter, page, until \\ nil) do
     rows = evidence(car_id, since)
+    rows = if until, do: where(rows, [e], e.at < ^until), else: rows
 
     by_source =
       Repo.all(

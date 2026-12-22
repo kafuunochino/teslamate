@@ -1217,6 +1217,14 @@ defmodule TeslaMateWeb.FleetOperationsTest do
       {:ok, view, _} = live(ctx.conn, "/sleep")
       assert has_element?(view, ".sleep-lane")
       render_hook(view, "refresh", %{})
+
+      view
+      |> form("#sleep-dates", %{"from" => "2024-01-10", "to" => "2024-04-30"})
+      |> render_submit()
+
+      view |> element("#sleep-months button[phx-value-month='2024-03']") |> render_click()
+      render_hook(view, "refresh", %{})
+      assert has_element?(view, "#sleep-months [aria-pressed=true]", "2024-03")
       refute_received {:outgoing, _, _, _}
     end
 

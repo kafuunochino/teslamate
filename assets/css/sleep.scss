@@ -266,13 +266,6 @@
   }
 }
 @media (max-width: 720px) {
-  .sleep-page .report-toolbar .refresh-button {
-    display: none;
-  }
-  .sleep-page .report-toolbar .range-picker {
-    width: 100%;
-    flex-wrap: nowrap;
-  }
   .sleep-page .range-picker button {
     min-width: fit-content;
     flex: 1;
@@ -418,4 +411,268 @@
   font-size: 0.77rem;
   color: var(--platform-muted);
   line-height: 1.65;
+}
+
+.sleep-page {
+  #sleep-metrics,
+  #sleep-timeline,
+  #wake-evidence,
+  #parking-history,
+  #sleep-states {
+    scroll-margin-top: 130px;
+  }
+  .sleep-jumps {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 6px;
+    padding-block: 1px;
+    color: var(--platform-primary);
+    background: var(--platform-surface);
+    border: 1px solid var(--platform-border);
+    border-radius: 12px;
+    a {
+      color: inherit;
+      flex: 1;
+      text-align: center;
+      font-size: clamp(0.76rem, 1.7vw, 0.88rem);
+      font-weight: 600;
+      padding: 10px 0;
+      &:hover,
+      &:focus-visible {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+    }
+  }
+  .sleep-timeline {
+    overflow: clip;
+    .sleep-inspector.is-reading {
+      position: sticky;
+      bottom: 10px;
+      pointer-events: none;
+      z-index: 2;
+      border: 1px solid var(--platform-control-hover);
+      box-shadow: 0 4px 14px #0002;
+      color: var(--platform-text);
+    }
+  }
+  .sleep-months small {
+    color: var(--platform-muted);
+    font-weight: 500;
+    margin-left: 5px;
+  }
+
+  .sleep-query {
+    display: grid;
+    gap: 14px;
+    padding: 16px 20px;
+    border-radius: var(--platform-radius);
+    border: 1px solid var(--platform-border);
+    background: var(--platform-surface);
+    font-variant-numeric: tabular-nums;
+    .range-picker {
+      border: 0;
+      background: var(--platform-surface-soft);
+    }
+    .refresh-button {
+      background: transparent;
+      border: 0;
+      padding: 0 4px;
+      font-size: 0.86rem;
+    }
+    .sleep-calendar {
+      display: grid;
+      grid-template-columns: minmax(150px, 0.8fr) minmax(410px, 2fr);
+      align-items: end;
+      gap: 14px;
+    }
+    form {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+    }
+    #sleep-dates {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+      align-items: end;
+      column-gap: 14px;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+      font-size: 0.8rem;
+      color: var(--platform-muted);
+      font-weight: 550;
+    }
+    input,
+    select,
+    .select,
+    button[type="submit"] {
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+      height: 44px;
+      font-size: 0.91rem;
+      font-variant-numeric: tabular-nums;
+    }
+    button[type="submit"] {
+      display: inline-flex;
+      gap: 6px;
+      padding-inline: 25px;
+      font-weight: 620;
+      background: var(--platform-action);
+      color: #fff;
+      border: none;
+      &:hover {
+        filter: brightness(1.1);
+      }
+    }
+    [role="alert"] {
+      color: var(--platform-field-danger);
+      font-size: 0.86rem;
+    }
+  }
+  .sleep-bounds {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+    font-size: 0.79rem;
+    color: var(--platform-muted);
+    strong {
+      margin-left: 5px;
+      color: var(--platform-text);
+      font-weight: 550;
+    }
+    i {
+      color: var(--platform-primary);
+      margin-right: 2px;
+    }
+  }
+  .sleep-day a,
+  .sleep-bounds a {
+    color: var(--platform-primary);
+    font-weight: 600;
+    text-underline-offset: 3px;
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
+  }
+  .sleep-detail.is-history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sleep-months {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 2px 20px 7px;
+    scroll-padding: 20px;
+    scroll-snap-type: x proximity;
+    button {
+      flex: 1 0 auto;
+      display: grid;
+      gap: 4px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--platform-border);
+      background: var(--platform-surface-soft);
+      font-size: 0.76rem;
+      color: var(--platform-muted);
+      cursor: pointer;
+      text-align: left;
+      scroll-snap-align: start;
+      b {
+        color: var(--platform-text);
+        font-size: 0.88rem;
+      }
+      &:hover {
+        border-color: var(--platform-control-hover);
+      }
+      &[aria-pressed="true"] {
+        border-color: var(--platform-primary);
+        background: var(--platform-primary-soft);
+        b {
+          color: var(--platform-primary);
+        }
+      }
+    }
+  }
+  .sleep-view-note {
+    padding: 3px 20px 10px;
+    color: var(--platform-muted);
+    font-size: 0.78rem;
+    line-height: 1.7;
+    b {
+      color: var(--platform-text);
+    }
+  }
+}
+
+@media (max-width: 740px) {
+  .sleep-page {
+    .sleep-query {
+      padding: 14px;
+      gap: 11px;
+      .report-toolbar {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        background: var(--platform-surface-soft);
+        padding: 4px;
+        gap: 3px;
+        border-radius: 12px;
+        .range-picker {
+          display: contents;
+        }
+        button {
+          font-size: 0.81rem;
+          min-height: 38px;
+          min-width: 0;
+          padding-inline: 1px;
+        }
+        .refresh-button {
+          color: var(--platform-primary);
+          .refresh-detail {
+            display: none;
+          }
+        }
+      }
+      .sleep-calendar {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 9px;
+      }
+      #sleep-month-filter {
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 12px;
+      }
+      #sleep-dates {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        button {
+          grid-column: 1 / -1;
+        }
+      }
+      input {
+        padding-inline: 6px;
+        font-size: 0.85rem;
+      }
+      .sleep-bounds {
+        font-size: 0.73rem;
+        line-height: 1.55;
+        strong {
+          margin-left: 1px;
+        }
+      }
+    }
+    .sleep-timeline .sleep-inspector.is-reading {
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    }
+    .sleep-months,
+    .sleep-view-note {
+      padding-inline: 14px;
+    }
+  }
 }

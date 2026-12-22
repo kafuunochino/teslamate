@@ -134,6 +134,14 @@
           <div>
             <p class="section-kicker">当天活动 · <%= length(@report.events) %> 条</p>
             <h2><%= day_label(day) %></h2>
+            <.link
+              class="text-link"
+              navigate={
+                ~p"/sleep?car=#{@report.car.id}&from=#{Date.to_iso8601(day)}&to=#{Date.to_iso8601(day)}"
+              }
+            >
+              <i class="mdi mdi-weather-night"></i> 查看当天休眠
+            </.link>
           </div>
           <form
             id="calendar-date-filter"

@@ -25,16 +25,82 @@
         Enum.find(parts, &("obs-#{&1.start}" == @selected_period))
       end) %>
     <% rows = filter(profile.episodes, @filter) %>
-    <div class="report-toolbar">
-      <.range_picker
-        days={@report.days}
-        options={[{"24 小时", 1}, {"3 天", 3}, {"7 天", 7}, {"30 天", 30}]}
-      />
-      <button type="button" class="button refresh-button" phx-click="refresh">
-        <i class="mdi mdi-refresh"></i> 刷新记录
-      </button>
-    </div>
-    <.collection_alert reconnect={@report.reconnect} />
+    <% range = @report.range %>
+    <% month = full_month(range) %>
+    <section class="sleep-query" aria-label="休眠记录查询">
+      <div class="report-toolbar">
+        <.range_picker days={range.preset || 0} options={SleepRange.presets()} />
+        <button type="button" class="button refresh-button" phx-click="refresh">
+          <i class="mdi mdi-refresh"></i> 刷新<span class="refresh-detail">记录</span>
+        </button>
+      </div>
+      <div class="sleep-calendar">
+        <form id="sleep-month-filter" phx-change="select_month" phx-auto-recover="ignore">
+          <label for="sleep-month">按月查询</label>
+          <div class="select is-fullwidth">
+            <select name="month" id="sleep-month">
+              <option value="" disabled selected={is_nil(month)}>选择月份</option>
+              <option
+                :for={
+                  {key, label} <- SleepRange.months(range.today, @report.earliest, range.from)
+                }
+                value={key}
+                selected={month == key}
+              >
+                <%= label %>
+              </option>
+            </select>
+          </div>
+        </form>
+        <form id="sleep-dates" phx-change="edit_dates" phx-submit="search_dates">
+          <label
+            :for={{key, label, date} <- [{"from", "开始日期", range.from}, {"to", "结束日期", range.to}]}
+            for={"sleep-#{key}"}
+          >
+            <%= label %>
+            <input
+              id={"sleep-#{key}"}
+              name={key}
+              type="date"
+              class="input"
+              value={if @draft, do: @draft[key], else: Date.to_iso8601(date)}
+              min="2000-01-01"
+              max={Date.to_iso8601(range.today)}
+              required
+            />
+          </label>
+          <button type="submit" class="button is-primary" phx-disable-with="查询中…">
+            <i class="mdi mdi-magnify"></i> 查询
+          </button>
+        </form>
+      </div>
+      <p :if={@date_error} id="sleep-date-error" role="alert"><%= @date_error %></p>
+      <div class="sleep-bounds" id="sleep-range" aria-live="polite">
+        <span>
+          <i class="mdi mdi-clock-outline"></i>
+          北京时间
+          <strong :if={range.preset}><%= date_time(range.start_date) %> 至 <%= date_time(
+            range.end_date
+          ) %></strong>
+          <strong :if={!range.preset}>
+            <%= range.from %><%= if range.from != range.to, do: " 至 #{range.to}" %> · <%= if range.historical?,
+              do: "共 #{range.days} 天",
+              else:
+                "截至 #{Calendar.strftime(DateTime.shift_zone!(range.end_date, "Asia/Shanghai"), "%H:%M")}" %>
+          </strong>
+        </span>
+        <span :if={@report.earliest}>
+          最早状态记录
+          <.link
+            patch={day_path(@report.car.id, @report.earliest)}
+            title="查看最早一天的休眠记录"
+          >
+            <%= @report.earliest %>
+          </.link>
+        </span>
+      </div>
+    </section>
+    <.collection_alert :if={!range.historical?} reconnect={@report.reconnect} />
     <section id="sleep-metrics" class="metrics-grid">
       <.metric_card
         title="休眠时长"
@@ -64,12 +130,128 @@
         hint={"状态记录覆盖 #{ratio_percentage(profile.coverage)} 的时间"}
       />
     </section>
+    <nav :if={range.days > 7} class="sleep-jumps" aria-label="查看本时段的其他记录">
+      <a href="#sleep-timeline">每日状态</a>
+      <a href="#wake-evidence">唤醒线索</a>
+      <a href="#parking-history">停车电量</a>
+      <a href="#sleep-states">状态明细</a>
+    </nav>
+    <section class="data-card sleep-timeline" id="sleep-timeline">
+      <div class="data-card__header">
+        <div>
+          <p class="section-kicker">北京时间 · 全时段合计</p>
+          <h2>每日状态</h2>
+        </div>
+        <span class="privacy-badge"><i class="mdi mdi-database-outline"></i> 仅查已有记录</span>
+      </div>
+      <div class="sleep-legend">
+        <span :for={state <- [:asleep, :online, :offline, :unknown]}>
+          <i class={"state-#{state}"}></i><%= period_state(state) %>
+          <b><%= if profile.coverage == 0 and state != :unknown,
+            do: "—",
+            else: elapsed(profile.totals[state]) %></b>
+        </span>
+        <span :if={@report.latest_observation} class="last-observation">
+          <i class="state-telemetry"></i>
+          <%= if @report.panel.month, do: "所示月份", else: "所选时段" %>最近上报
+          <b><%= clock(@report.latest_observation.finish) %></b>
+        </span>
+      </div>
+      <%= if @report.panel.month do %>
+        <nav class="sleep-months" aria-label="按月查看每日状态" id="sleep-months">
+          <button
+            :for={item <- @report.panel.months}
+            type="button"
+            phx-click="timeline_month"
+            phx-value-month={item.key}
+            aria-pressed={to_string(item.key == @report.panel.month)}
+          >
+            <b><%= item.key %>
+            <small :if={item.from.day != 1 or item.to != Date.end_of_month(item.to)}><%= item.from.day %>–<%= item.to.day %> 日</small></b>
+            <span :if={item.sleep_ratio}>休眠 <%= ratio_percentage(item.sleep_ratio) %> · 上线 <%= item.wakes %> 次</span>
+            <span :if={!item.sleep_ratio}>无状态记录</span>
+          </button>
+        </nav>
+        <p class="sleep-view-note" aria-live="polite">
+          当前显示 <b><%= hd(@report.panel.days).date %> 至 <%= List.last(@report.panel.days).date %></b>。切换月份只改变时间轴，点击日期可单独查询当天。
+        </p>
+      <% end %>
+      <div class="sleep-axis">
+        <div></div>
+        <div><span :for={tick <- ["00", "06", "12", "18", "24"]}><%= tick %></span></div>
+      </div>
+      <div :for={day <- @report.panel.days} class="sleep-day">
+        <.link
+          patch={day_path(@report.car.id, day.date) <> "#sleep-metrics"}
+          aria-label={"只看 #{day.date} 的休眠记录"}
+          title="查看当天详情"
+        >
+          <time datetime={Date.to_iso8601(day.date)}><%= Calendar.strftime(day.date, "%m/%d") %></time>
+        </.link>
+        <div>
+          <div class="sleep-lane">
+            <button
+              :for={part <- day.segments}
+              type="button"
+              phx-click="inspect"
+              phx-value-start={part.period.start}
+              class={"state-#{part.period.state}"}
+              aria-pressed={to_string(focus == part.period)}
+              aria-label={period_label(part.period)}
+              title={period_label(part.period)}
+              style={"left: #{part.left}%; width: #{part.width}%"}
+            ></button>
+          </div>
+          <div :if={@report.latest_observation} class="sleep-lane observation-lane">
+            <button
+              :for={part <- Map.get(@report.observations, day.date, [])}
+              type="button"
+              phx-click="inspect"
+              phx-value-start={"obs-#{part.start}"}
+              class="state-telemetry"
+              aria-pressed={to_string(picked == part)}
+              aria-label={observation_label(part)}
+              title={observation_label(part)}
+              style={"left: min(#{part.left}%, calc(100% - 4px)); width: #{part.width}%"}
+            ></button>
+          </div>
+        </div>
+      </div>
+      <p class={["sleep-inspector", (picked || focus) && "is-reading"]} aria-live="polite">
+        <i class="mdi mdi-timeline-clock-outline"></i>
+        <%= cond do %>
+          <% picked -> %>
+            <%= observation_label(picked) %>
+          <% focus -> %>
+            <%= period_label(focus) %>
+          <% profile.coverage == 0 && @report.latest_observation -> %>
+            收到了车辆上报，但缺少明确的休眠状态。点选上方细带查看采样时间。
+          <% profile.coverage == 0 -> %>
+            这段时间没有状态记录，无法判断车辆是否休眠。
+          <% true -> %>
+            点击日期查询当天，点选色带查看起止时间和时长。留空区域在统计时段之外。
+        <% end %>
+      </p>
+      <p
+        :if={@report.latest_observation || (gated && settings.enabled && !range.historical?)}
+        class="sleep-method"
+      >
+        <%= if @report.latest_observation do %>
+          细带标出车辆上报，间隔不超过 2 分钟的采样合并显示，不计入在线时长。
+        <% end %>
+        <%= if !range.historical? && TeslaMate.Vehicles.ActivityWindow.smart?() && settings.enabled do %>
+          <%= if @report.reconnect, do: "重新授权后，系统将", else: "系统" %>每 3 分钟读取 Tesla 云端车辆列表，状态切换时间为估算。未收到状态时保留空缺。
+        <% end %>
+      </p>
+    </section>
+
     <section class="data-card event-audit" id="wake-evidence">
       <div class="data-card__header">
         <div>
           <p class="section-kicker">北京时间 · 操作与车辆上报</p><h2>唤醒线索</h2>
         </div>
-        <span class="privacy-badge"><i class="mdi mdi-shield-check-outline"></i><%= if settings.enabled,
+        <span :if={range.historical?} class="privacy-badge"><i class="mdi mdi-history"></i> 历史记录</span>
+        <span :if={!range.historical?} class="privacy-badge"><i class="mdi mdi-shield-check-outline"></i><%= if settings.enabled,
           do: if(gated, do: "随车自动记录", else: "已开启主动采集"),
           else: "仅被动接收" %></span>
       </div>
@@ -93,7 +275,7 @@
       <div :if={@event_filter == "climate"} class="field-note">
         结束区间取自车端最后一次开启和首次关闭的采样。断线期间可能多次切换，服务器接收时间不参与判断。车内温度比两侧设定都低或都高至少 1°C 时，才推测预热或预冷。无法据此判断谁唤醒了车辆。
       </div>
-      <div :if={@events == []} class="empty-inline">所选时段没有操作或连接日志。</div>
+      <div :if={@events == []} class="empty-inline">所选时段没有操作或连接日志，仍可查看已保存的车辆状态。</div>
       <ol :if={@events != []} class="wake-events" id={"evidence-#{@event_filter}-#{@event_page}"}>
         <li :for={event <- @events} data-event={event.kind}>
           <time datetime={DateTime.to_iso8601(event.at)}><%= if event[:observed_at],
@@ -168,87 +350,6 @@
         >较早</button>
       </nav>
     </section>
-    <section class="data-card sleep-timeline">
-      <div class="data-card__header">
-        <div>
-          <p class="section-kicker">北京时间</p>
-          <h2>每日状态</h2>
-        </div>
-        <span class="privacy-badge"><i class="mdi mdi-database-outline"></i> 仅查已有记录</span>
-      </div>
-      <div class="sleep-legend">
-        <span :for={state <- [:asleep, :online, :offline, :unknown]}>
-          <i class={"state-#{state}"}></i><%= period_state(state) %>
-          <b><%= if profile.coverage == 0 and state != :unknown,
-            do: "—",
-            else: elapsed(profile.totals[state]) %></b>
-        </span>
-        <span :if={@report.latest_observation} class="last-observation">
-          <i class="state-telemetry"></i>
-          车辆上报 <b>最近 <%= clock(@report.latest_observation.finish) %></b>
-        </span>
-      </div>
-      <div class="sleep-axis">
-        <div></div>
-        <div><span :for={tick <- ["00", "06", "12", "18", "24"]}><%= tick %></span></div>
-      </div>
-      <div :for={day <- profile.timeline} class="sleep-day">
-        <time datetime={Date.to_iso8601(day.date)}>
-          <%= Calendar.strftime(day.date, "%m/%d") %>
-        </time>
-        <div>
-          <div class="sleep-lane">
-            <button
-              :for={part <- day.segments}
-              type="button"
-              phx-click="inspect"
-              phx-value-start={part.period.start}
-              class={"state-#{part.period.state}"}
-              aria-pressed={to_string(focus == part.period)}
-              aria-label={period_label(part.period)}
-              title={period_label(part.period)}
-              style={"left: #{part.left}%; width: #{part.width}%"}
-            ></button>
-          </div>
-          <div :if={@report.latest_observation} class="sleep-lane observation-lane">
-            <button
-              :for={part <- Map.get(@report.observations, day.date, [])}
-              type="button"
-              phx-click="inspect"
-              phx-value-start={"obs-#{part.start}"}
-              class="state-telemetry"
-              aria-pressed={to_string(picked == part)}
-              aria-label={observation_label(part)}
-              title={observation_label(part)}
-              style={"left: min(#{part.left}%, calc(100% - 4px)); width: #{part.width}%"}
-            ></button>
-          </div>
-        </div>
-      </div>
-      <p class="sleep-inspector" aria-live="polite">
-        <i class="mdi mdi-timeline-clock-outline"></i>
-        <%= cond do %>
-          <% picked -> %>
-            <%= observation_label(picked) %>
-          <% focus -> %>
-            <%= period_label(focus) %>
-          <% profile.coverage == 0 && @report.latest_observation -> %>
-            收到了车辆上报，但缺少明确的休眠状态。点选上方细带查看采样时间。
-          <% profile.coverage == 0 -> %>
-            这段时间没有状态记录，无法判断车辆是否休眠。
-          <% true -> %>
-            点选色带查看时间和持续时长。留空区域在统计时段之外。
-        <% end %>
-      </p>
-      <p :if={@report.latest_observation || (gated && settings.enabled)} class="sleep-method">
-        <%= if @report.latest_observation do %>
-          细带标出车辆上报，间隔不超过 2 分钟的采样合并显示，不计入在线时长。
-        <% end %>
-        <%= if TeslaMate.Vehicles.ActivityWindow.smart?() && settings.enabled do %>
-          <%= if @report.reconnect, do: "重新授权后，系统将", else: "系统" %>每 3 分钟读取 Tesla 云端车辆列表，状态切换时间为估算。未收到状态时保留空缺。
-        <% end %>
-      </p>
-    </section>
 
     <% parking = @report.parking %>
     <% matches = length(parking.rows) %>
@@ -302,7 +403,10 @@
       </p>
     </section>
 
-    <div class="content-grid sleep-detail">
+    <div
+      id="sleep-states"
+      class={["content-grid sleep-detail", range.historical? && "is-history"]}
+    >
       <section class="data-card">
         <div class="data-card__header">
           <div>
@@ -338,6 +442,8 @@
               <small>
                 <%= clock(p.start) %> ·
                 <%= cond do %>
+                  <% p.continues? or (p.open? and range.historical?) -> %>
+                    计至区间末
                   <% p.open? -> %>
                     未记录结束
                   <% p.clipped? -> %>
@@ -367,7 +473,7 @@
         </button>
       </section>
 
-      <section class="data-card sleep-policy">
+      <section :if={!range.historical?} class="data-card sleep-policy">
         <p class="section-kicker">采集器</p>
         <h2>静置保护</h2>
         <dl class="definition-list">

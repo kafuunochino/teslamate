@@ -79,6 +79,13 @@ defmodule TeslaMateWeb.ActivityCalendarTest do
   } do
     {:ok, view, _} = live(conn, "/calendar?car=#{car.id}")
     assert has_element?(view, "#calendar-activity", "2024.2.3")
+
+    assert has_element?(
+             view,
+             "#calendar-activity a[href='/sleep?car=#{car.id}&from=2024-02-29&to=2024-02-29']",
+             "查看当天休眠"
+           )
+
     refute render(view) =~ "private-software"
     render_change(view, :date, %{"date" => "2023-12-31"})
     assert_patch(view, "/calendar?car=#{car.id}&date=2023-12-31")

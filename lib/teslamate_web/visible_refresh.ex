@@ -33,6 +33,15 @@ defmodule TeslaMateWeb.VisibleRefresh do
     |> schedule()
   end
 
+  @doc "Pause the periodic timer for closed reports. Explicit refresh stays available."
+  def automatic(socket, enabled) when is_boolean(enabled) do
+    if Map.get(socket.assigns, :automatic_refresh?, true) == enabled do
+      socket
+    else
+      socket |> assign(automatic_refresh?: enabled) |> schedule()
+    end
+  end
+
   defp refresh(socket, callback) do
     socket |> Phoenix.LiveView.clear_flash(:report_read) |> callback.()
   rescue
@@ -43,7 +52,8 @@ defmodule TeslaMateWeb.VisibleRefresh do
   defp schedule(socket) do
     if timer = socket.assigns.refresh_timer, do: Process.cancel_timer(timer)
 
-    if connected?(socket) and socket.assigns.visible? do
+    if connected?(socket) and socket.assigns.visible? and
+         Map.get(socket.assigns, :automatic_refresh?, true) do
       token = make_ref()
       timer = Process.send_after(self(), {:refresh, token}, socket.assigns.refresh_ms)
       assign(socket, refresh_token: token, refresh_timer: timer)

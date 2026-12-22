@@ -29,7 +29,7 @@ TeslaMate CN 基于 [TeslaMate](https://github.com/teslamate-org/teslamate) 的�
 
 新版按「爱车、出行、能源、车务、我的」组织功能。首页按车辆局部更新，出行时间线串联行程、充电和软件升级。车辆档案展示年度月报与历史记录。车辆控制根据 Tesla 官网实际授权、钥匙和车辆状态检查可用性。车辆信号可以按类别、是否收到和新鲜程度筛选。
 
-[车辆档案](docs/teyouhui/v5-garage.png) · [用车动态](docs/teyouhui/v5-journey.png) · [电池与极值](docs/teyouhui/v5-battery.png) · [唤醒线索](docs/teyouhui/v5-sleep.png)
+[车辆档案](docs/teyouhui/v5-garage.png) · [用车动态](docs/teyouhui/v5-journey.png) · [电池与极值](docs/teyouhui/v5-battery.png) · [休眠历史查询](docs/teyouhui/v5-sleep-range.png) · [唤醒线索](docs/teyouhui/v5-sleep.png)
 
 单容器版默认被动接收。管理员按车开启主动采集后，驾驶员在座、行驶或充电等新鲜信号可触发记录。停止后最多保留 60 秒，休眠、待机或断连立即停止。打开仪表盘不发起取车请求。原数据库独立保留，兼容早期分体部署的配置和钥匙。
 
@@ -49,7 +49,7 @@ TeslaMate CN 基于 [TeslaMate](https://github.com/teslamate-org/teslamate) 的�
 | 充电                           | 查看不同充电方式和地点、功率曲线、起止电量、电费与待补账单，按单价或总价记账，导出 CSV           |
 | 分析                           | 比较前后两个周期，按星期、出发时段、单程距离与车外温度查看规律                                   |
 | 用车日历                       | 跨年浏览月度里程、每日行程和充电费用，追溯历史软件版本                                           |
-| 休眠记录                       | 查看在线、休眠和离线时段、静置期间的短暂上线、停车前后电量与保护设置                             |
+| 休眠记录                       | 按月或自选日期查看休眠、离线、短暂上线、停车电量和唤醒线索                             |
 | 车辆中心、Tesla 连接与地理围栏 | 管理车辆绑定、个人授权、遥测接收状态、常用地点和计费规则                                         |
 | 账号设置                       | 修改资料、密码和两步验证，查看登录设备，撤销会话或申请注销                                       |
 | 系统管理                       | 管理注册邀请、账号、车辆归属、审计事件、采集参数、兼容采集器和历史导入                           |

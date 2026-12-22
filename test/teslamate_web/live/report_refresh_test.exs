@@ -37,7 +37,7 @@ defmodule TeslaMateWeb.ReportRefreshTest do
     refute render_click(view, :refresh) =~ "暂时无法验证登录状态"
 
     with_mock Fleet, [:passthrough],
-      sleep: fn _, _, _ ->
+      sleep: fn _, _, _, _ ->
         raise DBConnection.ConnectionError, message: "private query details"
       end do
       html = render_click(view, :refresh)

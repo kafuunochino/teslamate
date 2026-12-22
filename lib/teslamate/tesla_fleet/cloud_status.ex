@@ -128,41 +128,46 @@ defmodule TeslaMate.TeslaFleet.CloudStatus do
     TeslaMate.TeslaFleet.Motion.notify(id, "cloud")
   end
 
-  # The last summary is only usable until the next sample was due plus
-  # scheduling jitter. Missing checks leave a gap, never an endless state.
-  def periods(id, since, now) do
-    earliest = DateTime.add(since, -(@interval + 30))
+  # A full year can contain 175,200 samples. Return continuous periods
+  # instead of copying every point into each LiveView. A missing check
+  # ends the old period at its due time, even if the state did not change.
+  def periods(id, since, until) do
+    grace = @interval + 30
+    earliest = DateTime.add(since, -grace)
 
-    samples =
-      Repo.all(
-        from row in "fleet_status_samples",
-          prefix: "private",
-          where: row.car_id == ^id and row.observed_at >= ^earliest and row.observed_at <= ^now,
-          order_by: row.observed_at,
-          select: {type(row.observed_at, :utc_datetime_usec), row.state}
+    %{rows: rows} =
+      Repo.query!(
+        """
+        WITH samples AS (
+          SELECT state, observed_at,
+                 lag(state) OVER w AS previous_state,
+                 lag(observed_at) OVER w AS previous_at,
+                 lead(observed_at, 1, $3) OVER w AS following_at
+            FROM private.fleet_status_samples
+           WHERE car_id = $1 AND observed_at >= $2 AND observed_at < $3
+          WINDOW w AS (ORDER BY observed_at)
+        ), spans AS (
+          SELECT state, observed_at,
+                 CASE WHEN following_at - observed_at > $4::int * interval '1 second'
+                      THEN observed_at + $5::int * interval '1 second'
+                      ELSE following_at END AS ends_at,
+                 count(*) FILTER (WHERE previous_state IS DISTINCT FROM state
+                                 OR observed_at - previous_at > $4::int * interval '1 second')
+                   OVER (ORDER BY observed_at) AS band
+            FROM samples
+        )
+        SELECT state, min(observed_at), max(ends_at)
+          FROM spans GROUP BY band, state ORDER BY min(observed_at)
+        """,
+        [id, earliest, until, grace, @interval]
       )
 
-    samples
-    |> Enum.chunk_every(2, 1, [{now, nil}])
-    |> Enum.reduce([], fn [{at, value}, {next, _}], acc ->
-      state =
-        case value do
-          "asleep" -> :asleep
-          "online" -> :online
-          "offline" -> :offline
-        end
-
-      stop =
-        if DateTime.diff(next, at) <= @interval + 30, do: next, else: DateTime.add(at, @interval)
-
-      case acc do
-        [%{state: ^state, end_date: ^at} = previous | rest] ->
-          [%{previous | end_date: stop} | rest]
-
-        _ ->
-          [%{state: state, start_date: at, end_date: stop} | acc]
-      end
-    end)
-    |> Enum.reverse()
+    for [value, first, last] <- rows do
+      %{
+        state: %{"online" => :online, "asleep" => :asleep, "offline" => :offline}[value],
+        start_date: DateTime.from_naive!(first, "Etc/UTC"),
+        end_date: DateTime.from_naive!(last, "Etc/UTC")
+      }
+    end
   end
 end

@@ -5,25 +5,25 @@ defmodule TeslaMate.TeslaFleet.Observations do
   """
   alias TeslaMate.Repo
 
-  def ranges(id, since, now) do
+  def ranges(id, since, until) do
     %{rows: rows} =
       Repo.query!(
         """
           WITH readings AS (
             SELECT occurred_at AS at, kind FROM private.fleet_events
-              WHERE car_id = $1 AND occurred_at BETWEEN $2 AND $3 AND source = 'telemetry'
+              WHERE car_id = $1 AND occurred_at >= $2 AND occurred_at < $3 AND source = 'telemetry'
             UNION ALL
             SELECT measured_at, NULL FROM battery_extrema
-              WHERE car_id = $1 AND measured_at BETWEEN $2 AND $3 AND value IS NOT NULL
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
             UNION ALL
             SELECT measured_at, NULL FROM fleet_energy_samples
-              WHERE car_id = $1 AND measured_at BETWEEN $2 AND $3 AND value IS NOT NULL
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
             UNION ALL
             SELECT measured_at, CASE WHEN kmh > 0 THEN 'drive' END FROM private.fleet_speed_samples
-              WHERE car_id = $1 AND measured_at BETWEEN $2 AND $3
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3
             UNION ALL
             SELECT measured_at, NULL FROM fleet_readings
-              WHERE car_id = $1 AND measured_at BETWEEN $2 AND $3 AND data->>'invalid' = 'false'
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND data->>'invalid' = 'false'
           ), instants AS (
             SELECT at, bool_or(kind = 'drive') driving, bool_or(kind = 'charge') charging
             FROM readings GROUP BY at
@@ -37,7 +37,7 @@ defmodule TeslaMate.TeslaFleet.Observations do
           SELECT min(at), max(at), count(*), bool_or(driving), bool_or(charging)
           FROM bands GROUP BY band, (at + interval '8 hours')::date ORDER BY min(at)
         """,
-        [id, since, now]
+        [id, since, until]
       )
 
     Enum.map(rows, fn [first, last, count, drive, charge] ->
