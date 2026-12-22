@@ -13,7 +13,7 @@ defmodule TeslaMateWeb.Plugs.ApiGate do
   def call(conn, _opts) do
     case conn.assigns[:current_user] do
       nil -> reject(conn, 401, "unauthorized")
-      user -> if Accounts.admin?(user), do: conn, else: reject(conn, 403, "forbidden")
+      user -> if Accounts.authorized_admin?(user), do: conn, else: reject(conn, 403, "forbidden")
     end
   end
 

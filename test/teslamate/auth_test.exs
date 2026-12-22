@@ -37,6 +37,14 @@ defmodule TeslaMate.AuthTest do
                errors_on(changeset)
     end
 
+    test "unreadable legacy tokens require a fresh sign-in" do
+      assert :ok = Auth.save(@valid_attrs)
+      Repo.query!("UPDATE private.tokens SET access = $1, refresh = $2", ["invalid", "invalid"])
+      refute Auth.can_decrypt_tokens?()
+      assert :ok = Auth.save(@update_attrs)
+      assert Auth.can_decrypt_tokens?()
+    end
+
     test "delete_tokens/0 removes the stored tokens" do
       assert :ok = Auth.save(@valid_attrs)
       assert Auth.get_tokens()

@@ -1,8 +1,10 @@
 # 特友会 5.0 单容器部署
 
-单个 `teslamate-cn:5.0.5` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
+单个 `teslamate-cn:5.0.6` 镜像包含 Web 应用、Tesla 官方签名代理、Fleet Telemetry 接收器和内部 MQTT。内置 Eclipse Mosquitto 2.1.2，兼容原 2.1 密码文件。健康检查同时核对接收器和应用的内部连接。数据库沿用已有 PostgreSQL。容器内的服务以不同的非特权用户运行，由 tini 和启动脚本管理。不要把注册过的应用签名私钥、数据库密码、证书或用户数据打进镜像。
 
 ## 已完成 5.0 部署后的更新
+
+**5.0.6 更新** 保留原来的加密凭据格式和密钥。升级会创建私有遥测历史表，并在旧行程和电池模组记录上建立索引。请给索引构建和备份预留空间。升级后在「能源 → 电池」和「车务 → 四轮胎压」核对曲线。原行程中的车内温度和胎压可直接查询。未留存的整包电压不会用其他电压推算。
 
 **从 5.0.2 之前的版本升级** 后，请重新登录。原有 Tesla 授权、配对和历史数据保持不变。反向代理应把 `CHECK_ORIGIN` 配置为带协议和非默认端口的外部地址，例如 `https://car.example.com`。采集器写入接口要求有效管理员会话、同源请求和 CSRF 令牌。手动唤醒需要验证本站密码，已开启两步验证时还要提供验证码。
 
@@ -32,7 +34,7 @@ cd /opt/teslamate-cn
 
 ```bash
 # 从源码构建时执行。已有镜像可以直接 docker load -i 导入。
-docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.5 .
+docker build --target single --build-arg TESLAMATE_REVISION="$(git rev-parse HEAD)" -t teslamate-cn:5.0.6 .
 install -m 0750 deployment/single/teslamate-v5 ./teslamate-v5
 printf '%s\n' '替换为原数据库容器名' >.teslamate-postgres
 ./teslamate-v5 config --quiet

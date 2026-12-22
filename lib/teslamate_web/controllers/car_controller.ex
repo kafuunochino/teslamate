@@ -37,7 +37,9 @@ defmodule TeslaMateWeb.CarController do
         send_resp(conn, :no_content, "")
 
       {:error, reason} ->
-        Logger.info("Collector command failed: #{inspect(reason)}", car_id: car.id)
+        Logger.info("Collector command failed: #{inspect(TeslaApi.Error.category(reason))}",
+          car_id: car.id
+        )
 
         conn
         |> put_status(:precondition_failed)

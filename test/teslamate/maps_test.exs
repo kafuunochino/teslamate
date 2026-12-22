@@ -9,6 +9,7 @@ defmodule TeslaMate.MapsTest do
   @code String.duplicate("b", 32)
 
   setup do
+    start_supervised!(TeslaMateWeb.Endpoint)
     start_supervised!(TeslaMate.Vault)
 
     user =

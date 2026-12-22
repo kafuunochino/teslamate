@@ -1,0 +1,539 @@
+.battery-trends {
+  --warm: #b34c12;
+  --cool: #1873b4;
+  --cabin: #08795d;
+  --graph-pad: clamp(12px, 1.5vw, 20px);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-top: 96px;
+
+  [data-theme="dark"] & {
+    --warm: #ffab6b;
+    --cool: #70c8ff;
+    --cabin: #55dcb1;
+  }
+  .series-module_temp_max,
+  [data-active-series="module_temp_max"] {
+    --chart-color: var(--warm);
+  }
+  .series-module_temp_min,
+  [data-active-series="module_temp_min"] {
+    --chart-color: var(--cool);
+  }
+  .series-inside_temp,
+  [data-active-series="inside_temp"] {
+    --chart-color: var(--cabin);
+  }
+  .series-pack_voltage,
+  .trend-plot:not([data-active-series]),
+  [data-active-series="pack_voltage"] {
+    --chart-color: var(--platform-primary);
+  }
+  .series-fl,
+  [data-active-series="fl"] {
+    --chart-color: var(--cool);
+  }
+  .series-fr,
+  [data-active-series="fr"] {
+    --chart-color: var(--warm);
+  }
+  .series-rl,
+  [data-active-series="rl"] {
+    --chart-color: var(--cabin);
+  }
+  .series-rr,
+  [data-active-series="rr"] {
+    --chart-color: #9264db;
+  }
+  [data-theme="dark"] & :is(.series-rr, [data-active-series="rr"]) {
+    --chart-color: #c299ff;
+  }
+  .data-card__header {
+    align-items: center;
+    flex-wrap: wrap;
+    padding-inline: var(--graph-pad);
+    gap: 12px;
+  }
+  button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+  }
+  button:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--platform-primary);
+    outline-offset: 2px;
+  }
+  &__presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--platform-surface-soft);
+    button {
+      border: 0;
+      flex: auto;
+      padding: 8px 12px;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--platform-muted);
+      font-size: 0.78rem;
+      font-weight: 620;
+      white-space: nowrap;
+      &:hover {
+        color: var(--platform-primary);
+      }
+      &[aria-pressed="true"] {
+        background: var(--platform-primary-soft);
+        color: var(--platform-primary);
+      }
+    }
+  }
+  &__query {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 9px;
+    padding: 0 var(--graph-pad) 16px;
+    font-size: 0.74rem;
+    color: var(--platform-muted);
+    strong {
+      display: block;
+      color: var(--platform-text);
+      font-size: 0.82rem;
+      margin-bottom: 2px;
+    }
+    form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+    }
+    input,
+    button {
+      font-size: 0.81rem;
+      min-height: 38px;
+      padding-inline: 10px;
+    }
+    .button {
+      color: var(--platform-primary);
+      font-weight: 650;
+    }
+  }
+  &__error {
+    margin: 0 var(--graph-pad) 12px;
+    color: var(--warm);
+    font-size: 0.84rem;
+  }
+  &__panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+    gap: 14px;
+    padding-inline: var(--graph-pad);
+  }
+  .trend-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--chart-color);
+  }
+  &__details {
+    margin: 16px var(--graph-pad);
+    font-size: 0.77rem;
+    color: var(--platform-muted);
+    line-height: 1.7;
+    summary {
+      cursor: pointer;
+      color: var(--platform-primary);
+      font-weight: 620;
+    }
+    div {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      margin-top: 8px;
+      padding-top: 8px;
+      gap: 4px 14px;
+      border-top: 1px solid var(--platform-border);
+      span:first-child,
+      b {
+        color: var(--platform-text);
+      }
+      small {
+        display: inline-block;
+        font-size: 0.72rem;
+      }
+    }
+    p {
+      margin-top: 14px;
+    }
+  }
+}
+
+.battery-graph {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--platform-border);
+  border-radius: 14px;
+  background: var(--platform-surface-soft);
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+    margin-bottom: 12px;
+    h3 {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--platform-text);
+    }
+    i {
+      margin-right: 5px;
+      color: var(--platform-primary);
+    }
+    span,
+    button {
+      color: var(--platform-muted);
+      font-size: 0.73rem;
+    }
+    button {
+      background: transparent;
+      padding: 0;
+      border: 0;
+      color: var(--platform-primary);
+    }
+  }
+  &__metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    &.voltage-metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .battery-signal {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    padding: 11px;
+    min-width: 0;
+    color: var(--platform-muted);
+    font-size: 0.75rem;
+    border: 1px solid transparent;
+    background: var(--platform-surface);
+    border-radius: 11px;
+    strong {
+      color: var(--platform-text);
+      font-size: clamp(1.03rem, 1.48vw, 1.38rem);
+      letter-spacing: -0.035em;
+      line-height: 1.4;
+      margin: 4px 0;
+    }
+    small {
+      font-size: 0.67rem;
+      line-height: 1.4;
+    }
+    small b {
+      color: var(--cabin);
+    }
+    time {
+      display: block;
+    }
+    &[aria-pressed="false"] {
+      border-color: var(--platform-border);
+      background: transparent;
+      strong {
+        color: var(--platform-muted);
+      }
+    }
+    &[aria-pressed]:hover {
+      border-color: var(--chart-color);
+    }
+    &.voltage-delta {
+      background: transparent;
+      border-color: var(--platform-border);
+    }
+  }
+}
+
+.trend-plot {
+  min-width: 0;
+  &__readout,
+  &__footer,
+  &__dates {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 8px;
+    color: var(--platform-muted);
+    font-size: 0.73rem;
+  }
+  &__readout {
+    margin: 14px 0 22px;
+    strong {
+      color: var(--chart-color);
+      font-size: 0.89rem;
+    }
+  }
+  &__body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 182px auto;
+    gap: 12px;
+    padding-right: 5px;
+  }
+  &__scale {
+    position: relative;
+    min-width: 49px;
+    font-size: 0.66rem;
+    text-align: right;
+    color: var(--platform-muted);
+    span {
+      position: absolute;
+      right: 0;
+      transform: translateY(-50%);
+      white-space: nowrap;
+    }
+    b {
+      display: block;
+      color: var(--platform-text);
+      font-size: 0.76rem;
+    }
+  }
+  &__dates {
+    grid-column: 2;
+    font-size: 0.67rem;
+    span:only-child {
+      margin-inline: auto;
+    }
+  }
+  &__footer {
+    min-height: 36px;
+    margin-top: 9px;
+    .cell-trend__steps {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    button {
+      background: var(--platform-surface);
+      border: 1px solid var(--platform-border);
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      color: var(--platform-primary);
+      font-size: 1.12rem;
+      touch-action: manipulation;
+      &[aria-disabled="true"] {
+        opacity: 0.5;
+      }
+    }
+  }
+  &__empty {
+    display: grid;
+    min-height: 290px;
+    align-content: center;
+    text-align: center;
+    font-size: 0.88rem;
+    line-height: 2;
+    color: var(--platform-muted);
+    i {
+      font-size: 2.2rem;
+      line-height: 1.5;
+      color: var(--platform-control-hover);
+    }
+  }
+  .line-chart__curve {
+    stroke-width: 2;
+  }
+  .line-chart__point {
+    opacity: 0.87;
+  }
+  .line-chart__plot {
+    --tooltip-half: 93px;
+  }
+  .line-chart__tooltip {
+    top: -32px;
+    width: 184px;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    white-space: pre-line;
+    strong {
+      color: var(--chart-color);
+      font-size: 0.96rem;
+    }
+    &.is-below {
+      top: auto;
+      bottom: -25px;
+    }
+  }
+}
+@media (max-width: 1010px) {
+  .battery-trends__panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .battery-graph .battery-signal time {
+    display: inline-block;
+  }
+  .trend-plot__empty {
+    min-height: 140px;
+  }
+}
+@media (max-width: 640px) {
+  .battery-trends {
+    --graph-pad: 10px;
+    .data-card__header {
+      padding-top: 14px;
+    }
+    &__presets {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+      button {
+        padding: 7px 1px;
+        min-height: 34px;
+      }
+    }
+    &__query {
+      form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        gap: 4px;
+        width: 100%;
+      }
+      label {
+        min-width: 0;
+      }
+      input,
+      button {
+        font-size: 0.72rem;
+        padding: 4px;
+        min-width: 0;
+      }
+    }
+    &__details div {
+      grid-template-columns: 1fr 1fr;
+      span:first-child {
+        grid-column: 1/-1;
+      }
+      small {
+        display: block;
+        font-size: 0.63rem;
+      }
+    }
+    .trend-dot {
+      width: 6px;
+      height: 6px;
+      margin-right: 4px;
+    }
+  }
+  .battery-graph {
+    padding: 10px;
+    &__metrics {
+      gap: 4px;
+    }
+    .battery-signal {
+      font-size: 0.69rem;
+      padding: 7px 5px;
+      strong {
+        font-size: 1rem;
+      }
+      small {
+        font-size: 0.62rem;
+      }
+      time {
+        display: block;
+      }
+    }
+  }
+  .trend-plot {
+    &__body {
+      grid-template-rows: 150px auto;
+      gap: 9px 7px;
+    }
+    &__readout {
+      font-size: 0.7rem;
+      strong {
+        font-size: 0.83rem;
+      }
+    }
+    &__dates {
+      font-size: 0.61rem;
+    }
+    &__footer {
+      font-size: 0.66rem;
+    }
+    &__scale {
+      min-width: 43px;
+      b {
+        font-size: 0.69rem;
+      }
+    }
+  }
+}
+@media (max-width: 400px) {
+  .battery-trends__query form {
+    grid-template-columns: 1fr 1fr;
+    button {
+      grid-column: 1 / -1;
+    }
+  }
+  .battery-graph header {
+    gap: 3px;
+  }
+  .battery-graph header span {
+    font-size: 0.65rem;
+  }
+  .trend-plot .line-chart__plot {
+    --tooltip-half: 77px;
+  }
+  .trend-plot .line-chart__tooltip {
+    width: 154px;
+    padding: 7px;
+  }
+}
+
+.tire-trends {
+  .battery-trends__panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .battery-graph__metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .trend-plot__body {
+    grid-template-rows: clamp(174px, 24vw, 270px) auto;
+  }
+  .tire-spread b {
+    color: var(--platform-text);
+  }
+  .series-fr path {
+    stroke-dasharray: 9 4;
+  }
+  .series-rl path {
+    stroke-dasharray: 6 4;
+  }
+  .series-rr path {
+    stroke-dasharray: 3 4;
+  }
+  @media (max-width: 600px) {
+    .battery-graph__metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .battery-signal {
+      padding: 9px;
+    }
+    .tire-spread {
+      order: 3;
+      width: 100%;
+    }
+  }
+}

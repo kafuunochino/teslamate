@@ -1,10 +1,14 @@
 // Selection always refers to an actual sample, never an interpolated value.
-export function nearestPoint(points, x) {
-  return points.reduce(
-    (nearest, point, index) =>
-      Math.abs(point.x - x) < Math.abs(points[nearest].x - x) ? index : nearest,
-    0,
-  );
+export function nearestPoint(points, x, y) {
+  return points.reduce((nearest, point, index) => {
+    const current = points[nearest];
+    const dx = Math.abs(point.x - x) - Math.abs(current.x - x);
+    // Overlaid series may have the same timestamp. At that x, prefer the
+    // measured value nearest the user's finger.
+    if (dx === 0 && Number.isFinite(y) && point.x === current.x)
+      return Math.abs(point.y - y) < Math.abs(current.y - y) ? index : nearest;
+    return dx < 0 ? index : nearest;
+  }, 0);
 }
 
 // Playback follows the measured timeline, including gaps, at a compressed
@@ -35,6 +39,11 @@ export const LineChart = {
 
   renderChart() {
     this.removeChartListeners?.();
+    if (this.chartContext !== this.el.dataset.chartContext) {
+      this.chartContext = this.el.dataset.chartContext;
+      this.chartTime = undefined;
+      this.chartInspecting = false;
+    }
     const points = JSON.parse(this.el.dataset.points || "[]");
     const plot = this.el.querySelector("[data-chart-plot]");
     if (!plot || !points.length) {
@@ -61,7 +70,10 @@ export const LineChart = {
     const target = this.el.dataset.mapTarget;
     const win = doc?.defaultView;
     let frame = null;
-    let selected = points.findIndex((point) => point.time === this.chartTime);
+    let selected = points.findIndex(
+      (point) =>
+        point.time === this.chartTime && point.series === this.chartSeries,
+    );
     if (selected < 0) this.chartInspecting = false;
     if (selected < 0 && seek && this.chartTime != null)
       selected = playbackIndex(points, this.chartTime);
@@ -90,6 +102,8 @@ export const LineChart = {
       selected = Math.max(0, Math.min(points.length - 1, index));
       const point = points[selected];
       this.chartTime = point.time;
+      this.chartSeries = point.series;
+      if (point.series) this.el.dataset.activeSeries = point.series;
       this.chartFollowLatest = selected === points.length - 1;
       if (label) label.textContent = point.label;
       if (value) value.textContent = point.formatted;
@@ -176,6 +190,7 @@ export const LineChart = {
           nearestPoint(
             points,
             ((event.clientX - rect.left) / rect.width) * 720,
+            ((event.clientY - rect.top) / rect.height) * 200,
           ),
         );
     };

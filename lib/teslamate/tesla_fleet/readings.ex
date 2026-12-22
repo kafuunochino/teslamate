@@ -166,6 +166,7 @@ defmodule TeslaMate.TeslaFleet.Readings do
               :ok
           end
 
+          TeslaMate.TeslaFleet.SignalTrends.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Cells.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Energy.record(car_id, field, value, date)
           TeslaMate.TeslaFleet.Motion.record(car_id, field, value, date)

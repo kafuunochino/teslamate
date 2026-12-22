@@ -30,6 +30,12 @@ defmodule TeslaMate.ApiTest do
     end
   end
 
+  test "legacy credentials can only be replaced by the API owner", %{test: name} do
+    :ok = start_api(name)
+    assert :protected = :ets.info(name, :protection)
+    refute Api.signed_in?(name)
+  end
+
   defp detail(id) do
     ts = System.system_time(:millisecond)
 

@@ -683,6 +683,13 @@ defmodule TeslaMateWeb.CarControllerTest do
     end
   end
 
+  test "upstream failures cannot become vehicle data in the JSON response" do
+    for reason <- [%{"access_token" => "private"}, {:error, "raw-location"}, "VIN", :internal] do
+      assert %{error: :collector_unavailable} =
+               TeslaMateWeb.CarView.render("command_failed.json", %{reason: reason})
+    end
+  end
+
   test "collector commands for a disabled car fail gracefully", %{conn: conn} do
     car = car_fixture(%{enabled: false})
     assert TeslaMate.Vehicles.summary(car.id) == nil
@@ -767,6 +774,19 @@ defmodule TeslaMateWeb.CarControllerTest do
     assert get_resp_header(response, "cache-control") == ["no-store"]
     assert get_resp_header(response, "cross-origin-resource-policy") == ["same-origin"]
     assert get_resp_header(response, "x-content-type-options") == ["nosniff"]
+  end
+
+  @tag platform_role: :member
+  test "the API rechecks a stale administrator assignment against the active account", %{
+    conn: conn,
+    current_user: user
+  } do
+    stale = %{user | is_system_admin: true, role: :admin}
+    assert TeslaMate.Accounts.admin?(stale)
+
+    result = conn |> Plug.Conn.assign(:current_user, stale) |> TeslaMateWeb.Plugs.ApiGate.call([])
+    assert result.halted
+    assert json_response(result, 403) == %{"error" => "forbidden"}
   end
 
   @tag auth: false

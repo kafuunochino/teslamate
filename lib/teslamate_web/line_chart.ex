@@ -97,6 +97,7 @@ defmodule TeslaMateWeb.LineChart do
   attr :grid, :string, default: "M0 0H720 M0 50H720 M0 100H720 M0 150H720 M0 200H720"
   attr :details, :boolean, default: false
   attr :gaps, :string, default: nil
+  attr :series, :list, default: []
 
   def plot(assigns) do
     assigns = assign(assigns, :latest, List.last(assigns.points))
@@ -119,14 +120,10 @@ defmodule TeslaMateWeb.LineChart do
       <svg viewBox="0 0 720 200" preserveAspectRatio="none" aria-hidden="true">
         <path d={@grid} class="line-chart__grid" />
         <path :if={@gaps} d={@gaps} class="line-chart__gap" />
-        <path d={@chart.path} class="line-chart__curve" />
-        <circle
-          :for={point <- @points}
-          cx={point.x}
-          cy={point.y}
-          r={if length(@points) > 90, do: 1.5, else: 3}
-          class="line-chart__point"
-        />
+        <.curve :if={@series == []} path={@chart.path} points={@points} />
+        <g :for={layer <- @series} class={layer.class}>
+          <.curve path={layer.path} points={layer.points} />
+        </g>
         <line
           data-chart-guide
           x1={@latest.x}
@@ -149,18 +146,44 @@ defmodule TeslaMateWeb.LineChart do
     """
   end
 
+  defp curve(assigns) do
+    ~H"""
+    <path d={@path} class="line-chart__curve" />
+    <circle
+      :for={point <- @points}
+      cx={point.x}
+      cy={point.y}
+      r={if length(@points) > 90, do: 1.5, else: 3}
+      class="line-chart__point"
+    />
+    """
+  end
+
+  # Series share both axes, but each retains its own sample times and gaps.
+  def series_geometry(series, max_gap) do
+    layers = Enum.map(series, &prepare_rows/1)
+    bounds = layers |> List.flatten() |> Enum.sort_by(& &1.time) |> scale(false)
+    Enum.map(layers, &draw(&1, max_gap, :time, bounds))
+  end
+
   # Keep missing samples as gaps; zero is a real reading, never a missing value.
   def geometry(rows, max_gap, zero, spacing \\ :time) do
-    rows =
-      rows
-      |> Enum.map(fn row ->
-        Map.merge(row, %{time: timestamp(row.period), value: numeric(row.value)})
-      end)
-      |> Enum.sort_by(& &1.time)
-      |> Enum.reverse()
-      |> Enum.uniq_by(& &1.time)
-      |> Enum.reverse()
+    rows = prepare_rows(rows)
+    draw(rows, max_gap, spacing, scale(rows, zero))
+  end
 
+  defp prepare_rows(rows) do
+    rows
+    |> Enum.map(fn row ->
+      Map.merge(row, %{time: timestamp(row.period), value: numeric(row.value)})
+    end)
+    |> Enum.sort_by(& &1.time)
+    |> Enum.reverse()
+    |> Enum.uniq_by(& &1.time)
+    |> Enum.reverse()
+  end
+
+  defp scale(rows, zero) do
     values = for row <- rows, is_number(row.value), do: row.value
     minimum = Enum.min(values, fn -> 0.0 end)
     maximum = Enum.max(values, fn -> 0.0 end)
@@ -172,6 +195,10 @@ defmodule TeslaMateWeb.LineChart do
     start = if rows == [], do: 0, else: hd(rows).time
     finish = if rows == [], do: 0, else: List.last(rows).time
 
+    {start, finish, low, high}
+  end
+
+  defp draw(rows, max_gap, spacing, {start, finish, low, high}) do
     last = length(rows) - 1
 
     {points, parts, _previous} =
@@ -191,7 +218,7 @@ defmodule TeslaMateWeb.LineChart do
 
           part =
             if previous && row[:segment] == previous[:segment] &&
-                 row.time - previous.time <= max_gap do
+                 (max_gap == :infinity or row.time - previous.time <= max_gap) do
               middle = Float.round((previous.x + point.x) / 2, 2)
               # Horizontal controls keep the curve inside the two measured values.
               "C#{middle} #{previous.y} #{middle} #{point.y} #{point.x} #{point.y}"

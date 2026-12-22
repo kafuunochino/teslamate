@@ -71,6 +71,7 @@ defmodule TeslaMateWeb.LayoutView do
       {"service", "车务", "shield-car",
        [
          {"/garage", "car-info", "车辆档案"},
+         {"/tires", "car-tire-alert", "四轮胎压"},
          {"/sleep", "weather-night", "休眠记录"},
          {"/vehicles", "car-multiple", "车辆中心"},
          {"/tesla-account", "cloud-key-outline", "Tesla 连接"}

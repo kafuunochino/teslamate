@@ -4,33 +4,30 @@ description: 判断现有部署类型，保留原有数据和密钥，验证统�
 pagination_next: null
 ---
 
-特友会将登录、采集、车辆权限、轨迹和统计放在一个应用中。默认只发布 `127.0.0.1:3000`。公网访问需配置 HTTPS 反向代理并支持 WebSocket。PostgreSQL 和 MQTT 保留在内部网络。
+特友会将登录、采集、车辆权限、轨迹和统计放在一个应用中。默认只发布 `127.0.0.1:3000`。公网访问需配置 HTTPS 反向代理并支持 WebSocket。5.0.6 单镜像内含应用、签名代理、遥测接收器和内部 MQTT。PostgreSQL 继续使用现有实例。
 
-## 先判断部署方式
+## 已使用 5.0 单镜像
 
-| 当前环境                       | 操作                                                                                                                 |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| 已经使用统一平台，应用在 3000  | 按项目根目录 `UPGRADE.zh-CN.md` 中“从已有统一平台更新到 4.2”操作。保留当前 Compose 文件、数据库和卷。                |
-| 3000 是 Grafana，采集器在 4000 | 按同一文件中“旧双端口部署”操作。先核实外部数据库、网络和 Grafana 卷名，备份旧实例。                                  |
-| 新服务器，无需复用任何数据     | 按根目录 `README.md` 的“全新 Docker Compose 安装”使用 `docker-compose.zh-CN.yml`。此方式会包含新的 PostgreSQL 服务。 |
-
-请使用与目标版本一起下载的说明文件。侧栏中的上游英文资料适用于其他部署结构。
-
-## 更新已有实例
-
-1. 保存当前镜像 ID 和版本，备份数据库、配置、挂载和密钥，在隔离的数据库中验证可以恢复。保留原 `ENCRYPTION_KEY`、`SECRET_KEY_BASE` 和 `SIGNING_SALT`。旧版本缺少的配置按升级指南补齐。
-2. 检查数据库地址、名称和卷名，再构建目标版本。避免同一辆车被两套采集器同时轮询。只让一个应用实例执行迁移。
-3. 从迁移 `20260927090000` 升级将增加四个历史查询索引和一个可空的按车配置列。为索引构建预留磁盘空间和时间，检查启动日志和升级指南中的索引有效性查询。
-4. 用原账号登录，核对旧行程、历史账单、最新采样和车辆权限。回退到紧邻的上一版时可以保留这些新增结构和升级后采集的记录。请保留所有数据卷。
-
-## 全新安装
-
-仅在首次安装时将项目根目录的 `.env.example` 复制为 `.env`，按注释分别生成四个独立随机值。设置文件权限为 `600`，单独备份密钥。在项目目录检查配置后启动统一应用、数据库和 MQTT。
+先保存部署目录、Fleet 配置、证书和密钥。升级前核对所下载镜像的 SHA-256 校验值。若部署目录是 `/opt/teslamate-cn`，镜像包保存在 `/root/teslamate.tar.gz`，可执行以下命令。
 
 ```bash
-docker compose -f docker-compose.zh-CN.yml config --quiet
-docker compose -f docker-compose.zh-CN.yml up -d --build teslamate database mosquitto
-docker compose -f docker-compose.zh-CN.yml logs --tail 80 teslamate
+cd /opt/teslamate-cn
+./teslamate-v5 config --quiet
+./teslamate-v5 update /root/teslamate.tar.gz
+./teslamate-v5 ps
 ```
 
-按根目录 README 中的命令创建首个管理员，访问站点的 `/sign_in`。先在“Tesla 连接”核对授权，再到“车辆中心”确认绑定。接下来可查看[采样、休眠与费用说明](guide.mdx)。
+更新脚本会备份数据库、检查备份可读性并等待应用恢复健康。保留原有 `ENCRYPTION_KEY`、`SECRET_KEY_BASE` 和 `SIGNING_SALT`。5.0.6 继续读取原加密格式，新增温度、电压和胎压历史表与索引。为备份、镜像和索引构建预留空间。启动后用原账号核对车辆权限、旧行程和[历史曲线](guide.mdx#signals)。
+
+## 旧系统迁移
+
+1. 从仓库读取与目标版本匹配的 `UPGRADE.zh-CN.md` 和 `deployment/single/README.md`。若 3000 端口仍是 Grafana，先按双端口步骤确认外部数据库和数据卷。
+2. 保存原镜像与版本，备份数据库、配置、挂载和密钥。在隔离环境中恢复并核对原车、授权、位置、行程、充电和账号。
+3. 切换前停止原应用和旧接收器。只让一个应用执行迁移，避免两套采集器同时读取车辆。新实例沿用原数据库与密钥，保留原数据卷。
+4. Web 反向代理继续指向 `http://127.0.0.1:3000`。Fleet Telemetry 另需独立的 TCP 8444 入口和双向 TLS。请勿把数据库、内部 MQTT 或签名代理暴露到公网。
+
+## 首次安装
+
+准备 PostgreSQL、独立的随机密钥和 HTTPS 域名，按仓库 `deployment/single/README.md` 配置单镜像部署。需要车辆遥测时参考 `deployment/fleet-telemetry/README.md` 配置官方应用、回调地址、证书和消息权限。保密配置文件权限应为 `600`。备份与密钥应分开保管。
+
+按根目录 README 中的命令创建首个管理员，访问站点的 `/sign_in`。在「Tesla 连接」核对官网账号授权，再到「车辆中心」确认绑定。车辆钥匙配对和账号授权分别生效。

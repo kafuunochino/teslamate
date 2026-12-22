@@ -16,6 +16,12 @@ defmodule TeslaMate.TeslaFleet.Observations do
             SELECT measured_at, NULL FROM battery_extrema
               WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
             UNION ALL
+            SELECT measured_at, NULL FROM private.fleet_tire_samples
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
+            UNION ALL
+            SELECT measured_at, NULL FROM private.fleet_battery_samples
+              WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
+            UNION ALL
             SELECT measured_at, NULL FROM fleet_energy_samples
               WHERE car_id = $1 AND measured_at >= $2 AND measured_at < $3 AND value IS NOT NULL
             UNION ALL

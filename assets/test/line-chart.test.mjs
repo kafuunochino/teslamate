@@ -210,3 +210,27 @@ test("the small-screen buttons step through every point, preserve units and rele
   c.context.destroyed();
   assert.equal(handlers.size, 0);
 });
+
+test("overlaid signals use y only to break ties and retain the selected signal on refresh", () => {
+  const points = [
+    { ...samples[0], series: "fl" },
+    { ...samples[1], series: "rl", y: 150 },
+    { ...samples[1], series: "rr", y: 40, formatted: "右后 2.90 bar" },
+  ];
+  assert.equal(nearestPoint(points, 200, 42), 2);
+  assert.equal(nearestPoint(points, 202, 165), 1);
+  assert.equal(nearestPoint(points, 32, 42), 0);
+  const { context, nodes, event } = chart(points);
+  event("keydown", { key: "End" });
+  assert.equal(nodes.value.textContent, "右后 2.90 bar");
+  assert.equal(context.el.dataset.activeSeries, "rr");
+  context.el.dataset.points = JSON.stringify([
+    ...points,
+    { ...samples[2], series: "rr" },
+  ]);
+  context.updated();
+  assert.equal(nodes.value.textContent, "右后 2.90 bar");
+  context.el.dataset.chartContext = "another-vehicle";
+  context.updated();
+  assert.equal(nodes.value.textContent, samples[2].formatted);
+});

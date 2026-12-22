@@ -15,7 +15,7 @@ defmodule TeslaMate.Fleet do
   alias TeslaMate.Log.{Car, Charge, ChargingProcess, Drive, Position, State, Update}
   alias TeslaMate.Repo
   alias TeslaMate.{SleepProfile, SleepRange}
-  alias TeslaMate.TeslaFleet.{CloudStatus, Motion, Observations}
+  alias TeslaMate.TeslaFleet.{SignalTrends, CloudStatus, Motion, Observations}
   alias TeslaMate.UsageAnalysis
   alias TeslaMate.Vehicles
 
@@ -559,7 +559,7 @@ defmodule TeslaMate.Fleet do
     end
   end
 
-  def battery(%User{} = user, requested_car_id, requested_days \\ 90) do
+  def battery(%User{} = user, requested_car_id, requested_days \\ 90, trend_params \\ %{}) do
     days = normalize_days(requested_days)
     {cars, car} = resolve_vehicle(user, requested_car_id)
 
@@ -578,6 +578,7 @@ defmodule TeslaMate.Fleet do
         live: live,
         battery_data: battery_readings(car.id, live, position),
         cells: TeslaMate.TeslaFleet.Cells.report(car.id),
+        trends: SignalTrends.history(car.id, trend_params),
         history: history.rows,
         history_source: history.source,
         levels: levels,
@@ -587,6 +588,26 @@ defmodule TeslaMate.Fleet do
       empty_report(cars)
       |> Map.merge(%{days: days, history: [], degradation: nil, daily_energy: [], pressures: %{}})
     end
+  end
+
+  def tires(%User{} = user, requested_car_id, trend_params \\ %{}) do
+    {cars, car} = resolve_vehicle(user, requested_car_id)
+    tire_report(cars, car, trend_params, nil)
+  end
+
+  defp tire_report(cars, nil, _, _), do: %{cars: cars, car: nil, days: nil}
+
+  defp tire_report(cars, car, params, previous) do
+    readings = SignalTrends.latest_tires(car.id)
+
+    trends =
+      if previous && previous.car && previous.car.id == car.id do
+        SignalTrends.refresh(car.id, previous.trends, previous.readings, readings)
+      else
+        SignalTrends.history(car.id, Map.put_new(params, "span", "7d"), :tires)
+      end
+
+    %{cars: cars, car: car, days: nil, readings: readings, trends: trends}
   end
 
   def charging(
@@ -711,6 +732,12 @@ defmodule TeslaMate.Fleet do
 
   # Live refreshes only read collector memory and indexed recent samples. The
   # expensive historical aggregates are rebuilt at most once per minute.
+  def refresh_battery(%User{} = user, report, :tires, full?) do
+    {cars, car} = resolve_vehicle(user, report.car && report.car.id)
+    params = get_in(report, [:trends, :range, :params]) || %{}
+    tire_report(cars, car, params, if(!full?, do: report))
+  end
+
   def refresh_battery(%User{} = user, report, page, full?)
       when page in [:battery, :charging] do
     requested = report.car && report.car.id
@@ -728,7 +755,12 @@ defmodule TeslaMate.Fleet do
           )
 
         :battery ->
-          battery(user, car && car.id, report.days)
+          battery(
+            user,
+            car && car.id,
+            report.days,
+            get_in(report, [:trends, :range, :params]) || %{}
+          )
       end
     else
       live = driving_summary(car.id)
@@ -741,9 +773,21 @@ defmodule TeslaMate.Fleet do
         battery_data: battery_readings(car.id, live, position)
       })
       |> then(fn updated ->
-        if page == :battery,
-          do: Map.put(updated, :cells, TeslaMate.TeslaFleet.Cells.report(car.id)),
-          else: updated
+        if page == :battery do
+          %{
+            updated
+            | cells: TeslaMate.TeslaFleet.Cells.report(car.id),
+              trends:
+                SignalTrends.refresh(
+                  car.id,
+                  report.trends,
+                  report.battery_data,
+                  updated.battery_data
+                )
+          }
+        else
+          updated
+        end
       end)
     end
   end

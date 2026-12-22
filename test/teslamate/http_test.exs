@@ -1,9 +1,16 @@
 defmodule TeslaMate.HTTPTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
   import ExUnit.CaptureLog
 
   setup do
-    on_exit(fn -> System.delete_env("NOMINATIM_PROXY") end)
+    original = System.get_env("NOMINATIM_PROXY")
+
+    on_exit(fn ->
+      if original,
+        do: System.put_env("NOMINATIM_PROXY", original),
+        else: System.delete_env("NOMINATIM_PROXY")
+    end)
+
     :ok
   end
 
@@ -24,12 +31,17 @@ defmodule TeslaMate.HTTPTest do
   test "invalid scheme -> fallback to no proxy and logs warning" do
     log =
       capture_log(fn ->
-        System.put_env("NOMINATIM_PROXY", "socks5://127.0.0.1:1080")
+        System.put_env(
+          "NOMINATIM_PROXY",
+          "socks5://private-user:private-password@private-server:1080"
+        )
+
         pools = TeslaMate.HTTP.pools()
         assert pools["https://nominatim.openstreetmap.org"] == [size: 3]
       end)
 
     assert log =~ "unsupported scheme"
     assert log =~ "fallback: no proxy"
+    refute log =~ "private-"
   end
 end

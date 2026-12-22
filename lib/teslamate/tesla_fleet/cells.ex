@@ -24,6 +24,9 @@ defmodule TeslaMate.TeslaFleet.Cells do
   def record(car_id, kind, value, at) when kind in @all and is_number(value),
     do: write(car_id, kind, :value, value * 1.0, at)
 
+  def record(car_id, kind, nil, at) when kind in @temperature,
+    do: write(car_id, kind, :invalid, true, at)
+
   def record(_, _, _, _), do: :ok
 
   defp write(car_id, kind, key, value, at) do

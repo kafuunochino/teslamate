@@ -33,7 +33,7 @@ defmodule TeslaMate.MixProject do
   def application do
     [
       mod: {TeslaMate.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      extra_applications: [:crypto, :logger, :runtime_tools]
     ]
   end
 
@@ -77,7 +77,6 @@ defmodule TeslaMate.MixProject do
       {:tortoise311, "~> 0.12"},
       {:tzdata, "~> 1.2"},
       {:websockex, "~> 0.5"},
-      {:cloak_ecto, "~> 1.3"},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       {:credo, "~> 1.7.1", only: [:dev], runtime: false}
     ]

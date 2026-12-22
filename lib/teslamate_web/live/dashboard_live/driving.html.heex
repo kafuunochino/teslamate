@@ -340,9 +340,8 @@
       <section class="data-card drive-support">
         <div class="data-card__header">
           <h2>轮胎状态</h2>
-          <.link navigate={Routes.dashboard_path(@socket, :battery, car: @report.car.id)}>
-            电池详情
-          </.link>
+          <.link navigate={~p"/tires?car=#{@report.car.id}"}>胎压历史
+          <i class="mdi mdi-chevron-right" aria-hidden="true"></i></.link>
         </div>
         <dl class="drive-support-grid">
           <div>
@@ -366,6 +365,9 @@
           最近胎压采样：<%= date_time(Map.get(pressures, :measured_at)) %>
         </p>
         <div class="drive-shortcuts">
+          <.link navigate={Routes.dashboard_path(@socket, :battery, car: @report.car.id)}>
+            <i class="mdi mdi-car-battery"></i> 电池详情
+          </.link>
           <.link navigate={Routes.dashboard_path(@socket, :trips, car: @report.car.id)}>
             <i class="mdi mdi-map-marker-path"></i> 行程轨迹
           </.link>

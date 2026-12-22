@@ -34,6 +34,13 @@ defmodule TeslaMateWeb.BatteryRefresh do
   defp request(%{pagination: pages} = report),
     do: [report.car && report.car.id, report.days, pages.page, report.kind]
 
+  defp request(%{trends: %{group: :tires} = trends} = report),
+    do: [report.car.id, trends.range.params]
+
+  defp request(%{trends: trends} = report),
+    do: [report.car.id, report.days, trends.range.params]
+
+  defp request(%{car: nil, days: nil}), do: [nil, %{}]
   defp request(report), do: [report.car && report.car.id, report.days]
 
   def reload(socket) do

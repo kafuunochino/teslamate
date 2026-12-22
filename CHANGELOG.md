@@ -2,6 +2,13 @@
 
 ## [unreleased]
 
+### TeslaMate CN 5.0.6
+
+- Compare the four tire pressures in a dedicated history view. The default shows seven days. It links from the home and driving dashboards and displays a spread only when all four readings share the same timestamp.
+- Chart cabin temperature alongside the upper and lower module temperatures. Plot pack DC voltage separately. Inspect readings by mouse, touch or keyboard, filter by Beijing calendar dates and expand the original time and value of each extreme.
+- Use the existing position history, module extrema and incoming vehicle telemetry. Bound chart size, preserve real extrema and interrupt curves across missing samples. Browsing and refreshing use local data only.
+- Remove Cloak and Cloak Ecto and keep the existing authenticated ciphertext format through OTP. Upgrade Plug, recheck administrative API access, restrict collector state writes and exclude private values from error reports. Refresh the documentation build dependencies.
+
 ### TeslaMate CN 5.0.5
 
 - Query sleep history by inclusive Beijing dates or calendar month. Add 90-day, 180-day and 365-day shortcuts, the earliest available state date and a link from the activity calendar.

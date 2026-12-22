@@ -84,17 +84,134 @@ defmodule TeslaMateWeb.BatteryLiveTest do
     assert has_element?(view, "#battery-levels [aria-label*='0% 至 94%']")
   end
 
+  test "temperatures and DC voltage compare measured values without exposing other position fields",
+       %{conn: conn, car: car, position: position} do
+    alias TeslaMate.TeslaFleet.{SignalTrends, Cells}
+    at = position.date
+    Cells.record(car.id, "ModuleTempMin", 8.5, at)
+    Cells.record(car.id, "ModuleTempMax", 11, at)
+    SignalTrends.record(car.id, "InsideTemp", -3.5, at)
+    SignalTrends.record(car.id, "PackVoltage", 371.23, at)
+    {:ok, view, html} = live(conn, "/battery?car=#{car.id}")
+    assert has_element?(view, "#battery-trends")
+    assert has_element?(view, "#temperature-trend [data-chart-plot]")
+    assert has_element?(view, "#pack-voltage-trend [data-chart-value]", "371.23 V")
+    assert has_element?(view, "#temperature-trend .trend-plot__scale", "-3.5")
+    refute has_element?(view, "#pack-voltage-trend", "220 V")
+    assert get_resp_header(get(conn, "/battery"), "cache-control") == ["no-store"]
+
+    for id <- ["temperature-trend", "pack-voltage-trend"] do
+      [points] =
+        html |> Floki.parse_document!() |> Floki.find("##{id}") |> Floki.attribute("data-points")
+
+      for point <- Jason.decode!(points) do
+        assert Map.keys(point) |> Enum.sort() == ~w(details formatted label series time x y)
+        refute inspect(point) =~ car.vin
+      end
+    end
+
+    view |> element("#battery-trends button[phx-value-series=inside_temp]") |> render_click()
+    assert has_element?(view, "#temperature-trend [data-chart-value]", "车内温度 -3.5 °C")
+    refute has_element?(view, "#temperature-trend g.series-module_temp_min")
+    render_click(view, "refresh_battery")
+    refute has_element?(view, "#temperature-trend g.series-module_temp_min")
+    view |> element("#battery-trends button[phx-value-series=all]") |> render_click()
+    assert has_element?(view, "#temperature-trend g.series-module_temp_min")
+  end
+
+  test "date navigation keeps the chosen range after refresh, with no future days", %{
+    conn: conn,
+    car: car
+  } do
+    alias TeslaMate.TeslaFleet.SignalTrends
+    at = ~U[2023-06-10 16:00:00.000123Z]
+    SignalTrends.record(car.id, "PackVoltage", 412.55, at)
+    {:ok, view, _} = live(conn, "/battery?car=#{car.id}&days=7")
+    refute has_element?(view, "#pack-voltage-trend [data-chart-plot]")
+
+    view
+    |> form("#battery-trend-dates", %{"from" => "2023-06-12", "to" => "2023-06-11"})
+    |> render_submit()
+
+    assert has_element?(view, "#trend-date-error", "开始日期不能晚于结束日期")
+
+    view
+    |> form("#battery-trend-dates", %{"from" => "2023-06-11", "to" => "2023-06-11"})
+    |> render_submit()
+
+    assert_patch(view, "/battery?car=#{car.id}&days=7&from=2023-06-11&to=2023-06-11")
+    assert has_element?(view, "#pack-voltage-trend [data-chart-value]", "412.55 V")
+    render_click(view, "refresh_battery")
+    assert has_element?(view, "#pack-voltage-trend [data-chart-label]", "2023-06-11 00:00:00.000")
+    view |> element("button[phx-value-span='6h']") |> render_click()
+    assert_patch(view, "/battery?car=#{car.id}&days=7&span=6h")
+    assert has_element?(view, "#pack-voltage-trend .trend-plot__empty")
+  end
+
+  test "tire chart supports independent wheel histories and only computes a simultaneous spread",
+       %{conn: conn, car: car, position: pos} do
+    alias TeslaMate.TeslaFleet.SignalTrends
+
+    for {field, n} <-
+          Enum.with_index(~w(TpmsPressureFl TpmsPressureFr TpmsPressureRl TpmsPressureRr)) do
+      value = 2.8 + n * 0.1
+      SignalTrends.record(car.id, field, value, pos.date)
+
+      Repo.insert_all("fleet_readings", [
+        %{
+          field: field,
+          car_id: car.id,
+          data: %{"invalid" => false, "value" => value},
+          measured_at: pos.date,
+          received_at: pos.date
+        }
+      ])
+    end
+
+    {:ok, view, _} = live(conn, "/tires?car=#{car.id}")
+    assert has_element?(view, "#tire-trends .tire-spread", "0.30 bar")
+    assert has_element?(view, "#tire-trends button[phx-value-span='7d'][aria-pressed=true]")
+    assert has_element?(view, "#tire-trend-help", "仅一个采样时刻")
+    assert has_element?(view, "#tire-trend g.series-fr")
+    view |> element("button[phx-value-series=fl]") |> render_click()
+    refute has_element?(view, "#tire-trend g.series-fr")
+    assert has_element?(view, "#tire-trend [data-chart-value]", "左前 2.80 bar")
+
+    now = DateTime.add(DateTime.utc_now(), -5)
+    SignalTrends.record(car.id, "TpmsPressureFl", 2.63, now)
+
+    Repo.query!(
+      "UPDATE fleet_readings SET measured_at=$2,data=$3::jsonb WHERE field='TpmsPressureFl' AND car_id=$1",
+      [car.id, now, %{"value" => 2.63, "invalid" => false}]
+    )
+
+    token = :sys.get_state(view.pid).socket.assigns.battery_token
+    send(view.pid, {:battery_refresh, token})
+    render(view)
+    assert has_element?(view, "#tire-trend [data-chart-value]", "左前 2.63 bar")
+    refute has_element?(view, "#tire-trends .tire-spread")
+    refute has_element?(view, "#tire-trend g.series-fr")
+    view |> element("button[phx-value-span='24h']") |> render_click()
+    assert_patch(view, "/tires?car=#{car.id}&span=24h")
+    assert has_element?(view, "#tire-trends button[phx-value-span='24h'][aria-pressed=true]")
+    view |> element("button[phx-value-span='7d']") |> render_click()
+    assert_patch(view, "/tires?car=#{car.id}&span=7d")
+    assert has_element?(view, "#tire-trend g.series-fr")
+  end
+
   @tag auth: false
   test "battery requires sign-in", %{conn: conn} do
     assert conn |> get("/battery") |> redirected_to() == "/sign_in"
+    assert conn |> get("/tires") |> redirected_to() == "/sign_in"
   end
 
   @tag platform_role: :member
-  test "all three pages exclude another user's battery readings", %{conn: conn, car: car} do
-    for page <- ["battery", "charging", "driving"] do
+  test "vehicle pages exclude another user's readings", %{conn: conn, car: car} do
+    for page <- ["battery", "charging", "driving", "tires"] do
       {:ok, view, html} = live(conn, "/#{page}?car=#{car.id}")
       assert html =~ "尚未绑定车辆"
       refute has_element?(view, "##{page}-readings")
+      refute has_element?(view, ".battery-trends")
     end
   end
 
@@ -292,15 +409,17 @@ defmodule TeslaMateWeb.BatteryLiveTest do
   } do
     {:ok, _} = TeslaMate.AccountFixtures.grant(user, car)
     {:ok, battery, _} = live(conn, "/battery")
+    {:ok, tires, _} = live(conn, "/tires")
     {:ok, charging, _} = live(conn, "/charging")
     charging |> element("#charge-cost-edit-#{charge.id}") |> render_click()
 
     :ok = TeslaMate.AccountFixtures.revoke(user, car)
 
-    for view <- [battery, charging] do
+    for view <- [battery, charging, tires] do
       view |> element("#battery-refresh-now") |> render_click()
       assert render(view) =~ "尚未绑定车辆"
       refute has_element?(view, ".battery-readings")
+      refute has_element?(view, ".battery-trends")
     end
 
     refute has_element?(charging, "#charge-cost-form")

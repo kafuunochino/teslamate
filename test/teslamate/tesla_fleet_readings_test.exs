@@ -35,6 +35,44 @@ defmodule TeslaMate.TeslaFleet.ReadingsTest do
   defp payload(value, time),
     do: Jason.encode!(%{"value" => value, "created_at" => DateTime.to_iso8601(time)})
 
+  test "charts accept only authorized numeric signals, store late changes once and never trigger capture",
+       %{car: car, now: now} do
+    alias TeslaMate.TeslaFleet.SignalTrends
+    Phoenix.PubSub.subscribe(TeslaMate.PubSub, "fleet:window:#{car.id}")
+
+    for {field, value} <- [
+          {"InsideTemp", -6.5},
+          {"PackVoltage", 379.13},
+          {"TpmsPressureFl", 2.875},
+          {"TpmsPressureFr", 2.8},
+          {"TpmsPressureRl", 2.7},
+          {"TpmsPressureRr", 2.7}
+        ] do
+      assert :ignored = Readings.ingest("UNKNOWN", field, payload(value, now))
+      assert :ok = Readings.ingest(@vin, field, payload(value, DateTime.add(now, -2)))
+      assert :ok = Readings.ingest(@vin, field, payload(value, DateTime.add(now, -2)))
+      assert :ok = Readings.ingest(@vin, field, payload(value + 0.2, DateTime.add(now, -9)))
+    end
+
+    assert :ok = Readings.ingest(@vin, "TpmsPressureFr", payload(-1, DateTime.add(now, -1)))
+    assert :ok = Readings.ingest(@vin, "TpmsPressureRl", payload("100", DateTime.add(now, -1)))
+    assert :ok = Readings.ingest(@vin, "ChargerVoltage", payload(220, DateTime.add(now, -1)))
+    assert :ok = Readings.ingest(@vin, "PackVoltage", payload(1700, DateTime.add(now, -1)))
+
+    temp = SignalTrends.history(car.id, %{}, :battery, now)
+    assert temp.series.inside_temp.count == 2
+    assert temp.series.pack_voltage.count == 2
+    assert temp.series.pack_voltage.low.value == 379.13
+    wheels = SignalTrends.history(car.id, %{}, :tires, now)
+    assert Enum.all?(wheels.series, fn {_, data} -> data.count == 2 end)
+
+    assert %{fl: %{value: 2.875, fresh?: true}, fr: nil, rl: nil, rr: %{value: 2.7}} =
+             SignalTrends.latest_tires(car.id, now)
+
+    assert SignalTrends.latest_tires(car.id + 1, now) == %{fl: nil, fr: nil, rl: nil, rr: nil}
+    refute_received {:fleet_signal, _, _}
+  end
+
   test "only recent, valid drive and charge transitions can confirm activity", %{
     car: car,
     now: now

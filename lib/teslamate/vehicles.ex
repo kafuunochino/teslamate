@@ -239,7 +239,7 @@ defmodule TeslaMate.Vehicles do
         fallback_vehicles()
 
       {:error, reason} ->
-        Logger.warning("Could not get vehicles: #{inspect(reason)}")
+        Logger.warning("Could not get vehicles: #{inspect(TeslaApi.Error.category(reason))}")
         fallback_vehicles()
 
       {:ok, []} ->

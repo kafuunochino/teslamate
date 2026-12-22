@@ -1,140 +1,120 @@
 defmodule TeslaMate.Vault do
-  use Cloak.Vault,
-    otp_app: :teslamate
-
-  defmodule Encrypted.Binary do
-    use Cloak.Ecto.Binary, vault: TeslaMate.Vault
-  end
-
+  @moduledoc """
+  Authenticated credential storage using OTP. Keep the existing AES.GCM.V1
+  envelope so upgrades and rollbacks can both read the same database.
+  """
+  use GenServer
   require Logger
 
-  # With AES.GCM, 12-byte IV length is necessary for interoperability reasons.
-  # See https://github.com/danielberkompas/cloak/issues/93
-  @iv_length 12
+  @header <<1, 10, "AES.GCM.V1">>
+  @aad "AES256GCM"
 
-  @doc """
-  The default cipher used to encrypt values is AES-265 in GCM mode.
+  defmodule Encrypted.Binary do
+    use Ecto.Type
 
-  A random IV is generated for every encryption, and prepends the key tag, IV,
-  and ciphertag to the beginning of the ciphertext:
+    def type, do: :binary
+    def cast(value), do: Ecto.Type.cast(:binary, value)
 
-  +----------------------------------------------------------+----------------------+
-  |                          HEADER                          |         BODY         |
-  +-------------------+---------------+----------------------+----------------------+
-  | Key Tag (n bytes) | IV (12 bytes) | Ciphertag (16 bytes) | Ciphertext (n bytes) |
-  +-------------------+---------------+----------------------+----------------------+
-            |_________________________________
-                                              |
-  +---------------+-----------------+-------------------+
-  | Type (1 byte) | Length (1 byte) | Key Tag (n bytes) |
-  +---------------+-----------------+-------------------+
+    def dump(nil), do: {:ok, nil}
+    def dump(value), do: TeslaMate.Vault.encrypt(value)
 
-  The `Key Tag` component of the header consists of a `Type`, `Length`, and
-  `Value` triplet for easy decoding.
+    def load(nil), do: {:ok, nil}
 
-  For more information see `Cloak.Ciphers.AES.GCM`.
-  """
-  def default_cipher(key) do
-    {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: key, iv_length: @iv_length}
-  end
-
-  def encryption_key_provided? do
-    case get_encryption_key_from_config() do
-      {:ok, _key} -> true
-      :error -> false
-    end
-  end
-
-  @impl GenServer
-  def init(config) do
-    encryption_key =
-      with :error <- get_encryption_key_from_config(),
-           :error <- get_encryption_key_from(System.tmp_dir()),
-           :error <- get_encryption_key_from(import_dir()) do
-        key_length = 48 + :rand.uniform(16)
-        random_key = generate_random_key(key_length)
-
-        Logger.warning("""
-        \n------------------------------------------------------------------------------
-        No ENCRYPTION_KEY was found to encrypt and securely store your API tokens.
-
-        Therefore, the following randomly generated key will be used instead for this
-        session:
-
-
-        #{pad(random_key, 80)}
-
-
-        Create an environment variable named "ENCRYPTION_KEY" with the value set to
-        the key above (or choose your own) and pass it to the application from now on.
-
-        OTHERWISE, A LOGIN WITH YOUR API TOKENS WILL BE REQUIRED AFTER EVERY RESTART!
-        ------------------------------------------------------------------------------
-        """)
-
-        random_key
-      else
-        {:ok, key} -> key
+    def load(value) do
+      case TeslaMate.Vault.decrypt(value) do
+        {:ok, _} = result -> result
+        :error -> raise "Could not authenticate stored credentials. Check ENCRYPTION_KEY."
       end
-
-    config =
-      Keyword.put(config, :ciphers,
-        default: default_cipher(:crypto.hash(:sha256, encryption_key))
-      )
-
-    {:ok, config}
-  end
-
-  defp pad(string, width) do
-    case String.length(string) do
-      len when len < width ->
-        string
-        |> String.pad_leading(div(width - len, 2) + len)
-        |> String.pad_trailing(width)
-
-      _ ->
-        string
     end
   end
 
-  defp get_encryption_key_from_config do
-    Application.get_env(:teslamate, TeslaMate.Vault)
-    |> Access.fetch!(:key)
-    |> case do
-      key when is_binary(key) and byte_size(key) > 0 -> {:ok, key}
-      _ -> :error
+  def start_link(_opts \\ []), do: GenServer.start_link(__MODULE__, [], name: __MODULE__)
+
+  def encrypt(value) when is_binary(value), do: request({:encrypt, value})
+  def encrypt(_), do: :error
+  def decrypt(value) when is_binary(value), do: request({:decrypt, value})
+  def decrypt(_), do: :error
+
+  # A failed GenServer.call ordinarily includes the request in the exit reason.
+  defp request(message) do
+    GenServer.call(__MODULE__, message)
+  catch
+    :exit, _ -> raise "Credential storage is unavailable"
+  end
+
+  @doc false
+  def encrypt_for_migration(value, secret)
+      when is_binary(value) and is_binary(secret) and byte_size(secret) > 0 do
+    seal(value, :crypto.hash(:sha256, secret))
+  end
+
+  def encryption_key_provided?, do: configured_key() != nil
+
+  @impl true
+  def init(_) do
+    case configured_key() || legacy_key(System.tmp_dir()) ||
+           legacy_key(System.get_env("IMPORT_DIR", "import")) do
+      nil ->
+        if Application.fetch_env!(:teslamate, __MODULE__)[:require_key] do
+          {:stop, "ENCRYPTION_KEY is required to protect stored credentials"}
+        else
+          Logger.warning("ENCRYPTION_KEY missing. Using a temporary development key.")
+          {:ok, :crypto.strong_rand_bytes(32)}
+        end
+
+      secret ->
+        {:ok, :crypto.hash(:sha256, secret)}
     end
   end
 
-  # the database migration writes the generated key into a tmp dir and a local
-  # 'import' dir if possible. The latter is likely a persistent volume for a
-  # lot of users of the Docker image.
-  # see priv/migrations/20220123131732_encrypt_api_tokens.exs
-  defp get_encryption_key_from(dir) do
-    with dir when is_binary(dir) <- dir,
-         path = Path.join(dir, "tm_encryption.key"),
-         {:ok, encryption_key} <- File.read(path) do
-      Logger.info("""
-      Restored encryption key from #{path}:
+  @impl true
+  def format_status(status) do
+    redacted = %{state: "[REDACTED]", message: "[REDACTED]", log: [], reason: :redacted}
+    Map.merge(status, Map.take(redacted, Map.keys(status)))
+  end
 
-      #{encryption_key}
-      """)
+  @impl true
+  def handle_call({:encrypt, value}, _, key), do: {:reply, seal(value, key), key}
+  def handle_call({:decrypt, value}, _, key), do: {:reply, open(value, key), key}
 
-      {:ok, encryption_key}
+  defp seal(value, key) do
+    iv = :crypto.strong_rand_bytes(12)
+    {ciphertext, tag} = :crypto.crypto_one_time_aead(:aes_256_gcm, key, iv, value, @aad, 16, true)
+    {:ok, @header <> iv <> tag <> ciphertext}
+  end
+
+  defp open(@header <> <<iv::binary-12, tag::binary-16, ciphertext::binary>>, key) do
+    case :crypto.crypto_one_time_aead(:aes_256_gcm, key, iv, ciphertext, @aad, tag, false) do
+      plaintext when is_binary(plaintext) -> {:ok, plaintext}
+      :error -> :error
+    end
+  end
+
+  defp open(_, _), do: :error
+
+  defp configured_key do
+    case Application.fetch_env!(:teslamate, __MODULE__)[:key] do
+      secret when is_binary(secret) and byte_size(secret) > 0 -> secret
+      _ -> nil
+    end
+  end
+
+  # Some old installations used a generated file. Never use a symlink or a
+  # file owned by another user in a shared temporary directory.
+  defp legacy_key(dir) when is_binary(dir) and dir != "" do
+    path = Path.join(dir, "tm_encryption.key")
+
+    with {:ok, %{uid: uid}} <- File.stat("/proc/self"),
+         {:ok, %{type: :regular, uid: ^uid, size: size, mode: mode}} when size in 1..4096 <-
+           File.lstat(path),
+         0 <- Bitwise.band(mode, 0o022),
+         {:ok, key} when byte_size(key) == size <- File.read(path) do
+      Logger.warning("Using a legacy key file. Set ENCRYPTION_KEY to the existing key.")
+      key
     else
-      _ -> :error
+      _ -> nil
     end
   end
 
-  defp import_dir do
-    path =
-      System.get_env("IMPORT_DIR", "import")
-      |> Path.absname()
-
-    if File.exists?(path), do: path
-  end
-
-  defp generate_random_key(length) when length > 31 do
-    :crypto.strong_rand_bytes(length) |> Base.encode64(padding: false) |> binary_part(0, length)
-  end
+  defp legacy_key(_), do: nil
 end

@@ -292,9 +292,10 @@
         <div class="data-card__header">
           <div>
             <p class="section-kicker">四轮监测</p>
-            <h2>轮胎压力</h2>
+            <h2>轮胎压力 · bar</h2>
           </div>
-          <span>bar</span>
+          <.link navigate={~p"/tires?car=#{@report.car.id}"}>胎压历史
+          <i class="mdi mdi-chevron-right" aria-hidden="true"></i></.link>
         </div>
         <div class="tyre-layout">
           <span><small>左前</small><strong><%= format_number(pressures[:fl], 2) %></strong></span>

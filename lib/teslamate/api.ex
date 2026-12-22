@@ -25,6 +25,13 @@ defmodule TeslaMate.Api do
     GenServer.start_link(__MODULE__, opts, name: name)
   end
 
+  # Pending login calls can contain credentials or a provider callback.
+  @impl true
+  def format_status(status) do
+    redacted = %{message: "[REDACTED]", log: [], reason: :redacted}
+    Map.merge(status, Map.take(redacted, Map.keys(status)))
+  end
+
   ## State
 
   def list_vehicles(name \\ @name) do
@@ -157,7 +164,7 @@ defmodule TeslaMate.Api do
         {{:standard, 5, :timer.minutes(10)}, {:reset, :timer.hours(9999)}}
       )
 
-    ^name = :ets.new(name, [:named_table, :set, :public, read_concurrency: true])
+    ^name = :ets.new(name, [:named_table, :set, :protected, read_concurrency: true])
     state = %State{name: name, deps: deps}
 
     state =
@@ -232,6 +239,12 @@ defmodule TeslaMate.Api do
     end
   end
 
+  def handle_call(:expire_auth, _from, %State{name: name} = state) do
+    :ets.delete(name, :auth)
+    if is_reference(state.refresh_timer), do: Process.cancel_timer(state.refresh_timer)
+    {:reply, :ok, %State{state | refresh_timer: nil}}
+  end
+
   def handle_call(:sign_out, _from, %State{name: name} = state) do
     :ets.delete(name, :auth)
     if is_reference(state.refresh_timer), do: Process.cancel_timer(state.refresh_timer)
@@ -265,7 +278,7 @@ defmodule TeslaMate.Api do
         end
 
       {:error, reason} ->
-        Logger.warning("Cannot refresh access token: #{inspect(reason)}")
+        Logger.warning("Cannot refresh access token: #{inspect(TeslaApi.Error.category(reason))}")
         {:noreply, state}
     end
   end
@@ -336,7 +349,7 @@ defmodule TeslaMate.Api do
 
         case :fuse.ask(fuse_name(name), :sync) do
           :blown ->
-            true = :ets.delete(name, :auth)
+            :ok = GenServer.call(name, :expire_auth, @timeout)
             {:error, :not_signed_in}
 
           :ok ->

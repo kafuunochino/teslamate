@@ -32,11 +32,9 @@ defmodule TeslaMate.HTTP do
   @spec build_proxy_opts_from_env(binary) :: {:ok, keyword} | {:none, []} | {:error, []}
   defp build_proxy_opts_from_env(var) do
     url = System.get_env(var)
-    Logger.info("[proxy] read #{var}=#{inspect(url)}")
 
     case url do
       nil ->
-        Logger.info("[proxy] #{var} unset -> fallback: no proxy")
         {:none, []}
 
       _ ->
@@ -44,29 +42,22 @@ defmodule TeslaMate.HTTP do
 
         cond do
           uri.scheme != "http" ->
-            Logger.warning(
-              "[proxy] #{var}=#{inspect(url)} unsupported scheme=#{inspect(uri.scheme)} (only http). fallback: no proxy"
-            )
+            Logger.warning("[proxy] #{var} unsupported scheme (only http). fallback: no proxy")
 
             {:error, []}
 
           is_nil(uri.host) or uri.host == "" ->
-            Logger.warning(
-              "[proxy] #{var}=#{inspect(url)} invalid URI: missing host. fallback: no proxy"
-            )
+            Logger.warning("[proxy] #{var} invalid URI: missing host. fallback: no proxy")
 
             {:error, []}
 
-          not is_integer(uri.port) ->
-            Logger.warning(
-              "[proxy] #{var}=#{inspect(url)} invalid URI: missing/invalid port. fallback: no proxy"
-            )
+          not is_integer(uri.port) or uri.port not in 1..65535 ->
+            Logger.warning("[proxy] #{var} invalid port. fallback: no proxy")
 
             {:error, []}
 
           true ->
             opts = [conn_opts: [proxy: {:http, uri.host, uri.port, []}]]
-            Logger.info("[proxy] set http proxy host=#{uri.host} port=#{uri.port}")
             {:ok, opts}
         end
     end

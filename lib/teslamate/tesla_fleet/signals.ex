@@ -387,6 +387,14 @@ defmodule TeslaMate.TeslaFleet.Signals do
 
   def accept?(key, vin), do: key not in @sensitive_fields or location_authorized?(vin)
 
+  def normalize(field, raw)
+      when field in ~w(TpmsPressureFl TpmsPressureFr TpmsPressureRl TpmsPressureRr) do
+    case cast_value(:real, raw) do
+      pressure when is_number(pressure) and pressure >= 0 and pressure <= 20 -> pressure
+      _ -> nil
+    end
+  end
+
   def normalize("VehicleSpeed", raw) do
     case cast_value(:real, raw) do
       speed when is_number(speed) and speed >= 0 and speed <= 250 -> speed
